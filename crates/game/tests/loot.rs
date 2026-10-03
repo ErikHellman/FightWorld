@@ -226,3 +226,53 @@ fn dying_players_drop_half_their_gold_half_their_bags_and_some_gear() {
     assert!(after.weapon.is_some());
     assert!(w.drain_inventories().iter().any(|(id, _)| *id == victim));
 }
+
+fn slot_of(w: &World, who: EntityId, item: u16) -> u8 {
+    bag(w, who).slots.iter().position(|s| s.is_some_and(|s| s.item == item)).unwrap() as u8
+}
+
+#[test]
+fn toggling_gear_does_not_heal() {
+    let mut w = world();
+    let me = join(&mut w, ClassId::Knight, 0.0, 0.0);
+    let shield = id("tower_shield");
+    w.give(me, shield, 1);
+    w.strike(me, 90.0);
+    assert_eq!(state(&w, me).hp, 50);
+    for _ in 0..3 {
+        w.order(me, Order::Equip(slot_of(&w, me, shield)));
+        assert_eq!(state(&w, me).hp, 70, "the missing health stays the same while worn");
+        w.order(me, Order::Unequip(EquipSlot::OffHand));
+        assert_eq!(state(&w, me).hp, 50);
+    }
+}
+
+#[test]
+fn taking_off_a_shield_never_kills() {
+    let mut w = world();
+    let me = join(&mut w, ClassId::Knight, 0.0, 0.0);
+    w.give(me, id("tower_shield"), 1);
+    w.order(me, Order::Equip(slot_of(&w, me, id("tower_shield"))));
+    let max = w.info(me).unwrap().max_hp;
+    w.strike(me, f32::from(max) - 5.0);
+    assert_eq!(state(&w, me).hp, 5);
+    w.drain_events();
+    w.order(me, Order::Unequip(EquipSlot::OffHand));
+    assert_eq!(state(&w, me).hp, 1, "the missing health is kept, but never fatal");
+    assert!(!w.drain_events().iter().any(|e| matches!(e, Event::Died { id, .. } if *id == me)));
+    assert!(w.self_state(me).unwrap().speed_factor > 0.0, "still alive");
+}
+
+#[test]
+fn a_trinket_changing_max_health_is_announced() {
+    let mut w = world();
+    let me = join(&mut w, ClassId::Rogue, 0.0, 0.0);
+    let before = w.info(me).unwrap().max_hp;
+    w.give(me, id("iron_key"), 1);
+    w.drain_changed();
+    w.order(me, Order::Equip(0));
+    let told = w.drain_changed();
+    assert_eq!(told.iter().find(|i| i.id == me).map(|i| i.max_hp), Some(before + 10));
+    w.order(me, Order::Unequip(EquipSlot::Trinket));
+    assert_eq!(w.drain_changed().iter().find(|i| i.id == me).map(|i| i.max_hp), Some(before));
+}

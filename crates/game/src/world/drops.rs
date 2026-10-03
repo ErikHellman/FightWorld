@@ -91,8 +91,8 @@ impl World {
         }
         self.dirty.insert(victim);
         // Only when the gear's worth changed: stats are otherwise already right.
-        if bonus != pilot.inventory.bonus() {
-            self.refresh_stats(victim);
+        if bonus != pilot.inventory.bonus() && self.refresh_stats(victim) {
+            self.changed.insert(victim);
         }
         self.scatter(x, z, losses.gold, losses.items);
     }
@@ -141,7 +141,9 @@ impl World {
         {
             self.changed.insert(id);
         }
-        self.refresh_stats(id);
+        if self.refresh_stats(id) {
+            self.changed.insert(id);
+        }
     }
 
     /// Takes the nearest drop within reach, if it fits.

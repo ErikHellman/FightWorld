@@ -73,18 +73,20 @@ impl World {
     }
 
     /// Recomputes a player's health, damage and regeneration from their level and what they wear.
-    /// Health gained from a higher maximum is added; a lower maximum only caps it.
-    pub(super) fn refresh_stats(&mut self, id: EntityId) {
-        let (Some(f), Some(pilot)) = (self.fighters.get_mut(&id), self.pilots.get(&id)) else { return };
-        let Body::Player { appearance } = f.body else { return };
+    /// The health a player is missing stays the same when the maximum changes, so swapping gear
+    /// neither heals nor kills. Returns whether the maximum health changed.
+    pub(super) fn refresh_stats(&mut self, id: EntityId) -> bool {
+        let (Some(f), Some(pilot)) = (self.fighters.get_mut(&id), self.pilots.get(&id)) else { return false };
+        let Body::Player { appearance } = f.body else { return false };
         let bonus = pilot.inventory.bonus();
         let old_max = f.max_hp;
         f.max_hp = (player_max_hp(appearance.class, f.level) + bonus.health).max(1.0);
         f.power = player_power(f.level) * (1.0 + bonus.damage);
         f.regen = RESOURCE_REGEN + bonus.regen;
         if f.alive() {
-            f.hp = (f.hp + (f.max_hp - old_max).max(0.0)).min(f.max_hp);
+            f.hp = (f.hp + (f.max_hp - old_max)).min(f.max_hp).max(1.0);
         }
+        f.max_hp != old_max
     }
 
     /// A player who slays another player counts a kill.
