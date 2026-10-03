@@ -19,7 +19,15 @@ async fn start() -> TestServer {
 
 /// Opens the game socket with a session cookie. Err holds the HTTP status of a refused upgrade.
 async fn open(server: &TestServer, cookie: Option<&str>) -> Result<Ws, u16> {
+    open_from(server, cookie, None).await
+}
+
+/// Like `open`, but as a browser page at `origin` would.
+async fn open_from(server: &TestServer, cookie: Option<&str>, origin: Option<&str>) -> Result<Ws, u16> {
     let mut request = server.ws.as_str().into_client_request().unwrap();
+    if let Some(origin) = origin {
+        request.headers_mut().insert("origin", origin.parse().unwrap());
+    }
     if let Some(cookie) = cookie {
         request.headers_mut().insert("cookie", cookie.parse().unwrap());
     }
@@ -226,5 +234,61 @@ async fn world_is_sent_right_after_welcome() {
             assert!(!world.models.is_empty());
         }
         other => panic!("expected World, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn pages_on_other_origins_cannot_open_the_socket() {
+    let server = start().await;
+    let (_ws, _, cookie) = join(&server, "Ada", ClassId::Knight).await;
+    assert_eq!(open_from(&server, Some(&cookie), Some("https://evil.example")).await.err(), Some(403));
+    assert_eq!(open_from(&server, Some(&cookie), Some("http://localhost.evil.example")).await.err(), Some(403));
+    assert!(open_from(&server, Some(&cookie), Some("http://localhost:8080")).await.is_ok());
+
+    // Without the dev login, other ports on localhost are other origins too.
+    let strict = common::start(Config { dev_login: false, ..Config::for_tests() }).await;
+    assert_eq!(open_from(&strict, None, Some("http://localhost:5173")).await.err(), Some(403));
+}
+
+/// Reads until the server closes the socket and returns the reason it gave, if any.
+async fn closing_reason(ws: &mut Ws) -> Option<String> {
+    let mut reason = None;
+    tokio::time::timeout(Duration::from_secs(3), async {
+        while let Some(msg) = recv(ws).await {
+            if let ServerMsg::Rejected { reason: r } = msg {
+                reason = Some(r);
+            }
+        }
+    })
+    .await
+    .expect("server did not close the connection");
+    reason
+}
+
+#[tokio::test]
+async fn signing_out_ends_the_game_connection() {
+    let server = start().await;
+    let (mut ws, _, cookie) = join(&server, "Ada", ClassId::Knight).await;
+    let response =
+        common::client().post(format!("{}/auth/logout", server.http)).header("cookie", &cookie).send().await.unwrap();
+    assert_eq!(response.status(), 204);
+    assert_eq!(closing_reason(&mut ws).await.as_deref(), Some("You signed out."));
+}
+
+#[tokio::test]
+async fn replacing_the_character_ends_the_game_connection() {
+    let server = start().await;
+    let (mut ws, _, cookie) = join(&server, "Ada", ClassId::Knight).await;
+    assert_eq!(save_character(&server, &cookie, &character("Grog", ClassId::Barbarian)).await.status(), 204);
+    assert_eq!(closing_reason(&mut ws).await.as_deref(), Some("Your character changed. Enter the world again."));
+    // The next connection plays the new character.
+    let (mut again, id) = connect(&server, &cookie).await;
+    loop {
+        if let Some(ServerMsg::Spawned { info }) = recv(&mut again).await
+            && info.id == id
+        {
+            assert_eq!(info.name, "Grog");
+            break;
+        }
     }
 }

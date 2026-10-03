@@ -24,18 +24,25 @@ async fn mock_token(
     Form(form): Form<Vec<(String, String)>>,
 ) -> Result<Json<Value>, StatusCode> {
     let get = |key: &str| form.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone());
-    if get("code").as_deref() != Some("good-code") || get("client_secret").as_deref() != Some("mock-secret") {
+    if get("client_secret").as_deref() != Some("mock-secret") {
         return Err(StatusCode::BAD_REQUEST);
     }
     *mock.verifier.lock().unwrap() = get("code_verifier");
-    Ok(Json(json!({ "access_token": "mock-access" })))
+    match get("code").as_deref() {
+        Some("good-code") => Ok(Json(json!({ "access_token": "mock-access" }))),
+        Some("nameless-code") => Ok(Json(json!({ "access_token": "mock-nameless" }))),
+        Some("tokenless-code") => Ok(Json(json!({ "token_type": "bearer" }))),
+        _ => Err(StatusCode::BAD_REQUEST),
+    }
 }
 
 async fn mock_userinfo(headers: axum::http::HeaderMap) -> Result<Json<Value>, StatusCode> {
-    if headers.get("authorization").and_then(|v| v.to_str().ok()) != Some("Bearer mock-access") {
-        return Err(StatusCode::UNAUTHORIZED);
+    match headers.get("authorization").and_then(|v| v.to_str().ok()) {
+        Some("Bearer mock-access") => Ok(Json(json!({ "id": 4242, "name": null, "login": "ada-l" }))),
+        // A provider answer that does not say who the user is.
+        Some("Bearer mock-nameless") => Ok(Json(json!({ "login": "ghost" }))),
+        _ => Err(StatusCode::UNAUTHORIZED),
     }
-    Ok(Json(json!({ "id": 4242, "name": null, "login": "ada-l" })))
 }
 
 async fn start_with_mock() -> (TestServer, Mock) {
@@ -114,6 +121,17 @@ async fn oauth_sign_in_creates_a_session() {
     assert_eq!(response.status(), 303);
     assert_eq!(location(&response), "/");
     let session = cookie_from(&response, "fw_session").expect("session cookie");
+    let cookies: Vec<&str> = response.headers().get_all("set-cookie").iter().map(|v| v.to_str().unwrap()).collect();
+    let session_cookie = cookies.iter().find(|c| c.starts_with("fw_session=")).unwrap();
+    assert!(
+        session_cookie.contains("HttpOnly")
+            && session_cookie.contains("SameSite=Lax")
+            && session_cookie.contains("Path=/;")
+    );
+    assert!(!session_cookie.contains("Secure"), "plain http must not set Secure");
+    // The pending sign-in is over: its cookie is cleared so the callback cannot be replayed from this browser.
+    let pending = cookies.iter().find(|c| c.starts_with("fw_oauth=")).expect("pending cookie is cleared");
+    assert!(pending.starts_with("fw_oauth=;") && pending.contains("Max-Age=0"));
 
     // The verifier sent to the provider matches the challenge from the first step.
     let verifier = mock.verifier.lock().unwrap().clone().expect("verifier was sent");
@@ -221,4 +239,31 @@ async fn logout_ends_the_session() {
     assert_eq!(response.status(), 204);
     assert!(response.headers()["set-cookie"].to_str().unwrap().contains("Max-Age=0"));
     assert_eq!(me(&server, &session).await.status(), 401);
+}
+
+#[tokio::test]
+async fn provider_answers_without_an_identity_are_reported() {
+    let (server, _) = start_with_mock().await;
+    for code in ["nameless-code", "tokenless-code"] {
+        let (state, _, oauth_cookie) = begin_login(&server).await;
+        let response = callback(&server, &format!("code={code}&state={state}"), Some(&oauth_cookie)).await;
+        assert_eq!(location(&response), "/?auth_error=provider", "{code}");
+        assert!(cookie_from(&response, "fw_session").is_none());
+    }
+}
+
+#[tokio::test]
+async fn cookies_are_secure_when_the_site_is_https() {
+    let server = common::start(Config { public_url: "https://play.example".into(), ..Config::for_tests() }).await;
+    let response =
+        client().post(format!("{}/auth/dev", server.http)).json(&json!({ "name": "Ada" })).send().await.unwrap();
+    assert!(response.headers()["set-cookie"].to_str().unwrap().contains("; Secure"));
+}
+
+#[tokio::test]
+async fn the_dev_route_does_not_exist_when_disabled() {
+    let (disabled, _) = start_with_mock().await;
+    let url = format!("{}/auth/dev", disabled.http);
+    assert_eq!(client().post(&url).body("not json").send().await.unwrap().status(), 404);
+    assert_eq!(client().post(&url).send().await.unwrap().status(), 404);
 }

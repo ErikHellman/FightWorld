@@ -90,3 +90,46 @@ async fn an_unknown_class_is_refused() {
     assert!(response.status().is_client_error());
     assert_eq!(me(&server, &cookie).await.character, None);
 }
+
+#[tokio::test]
+async fn lookalike_and_invisible_names_are_refused() {
+    let server = common::start(Config::for_tests()).await;
+    let ada = dev_login(&server, "ada").await;
+    let bo = dev_login(&server, "bo").await;
+    assert_eq!(save_character(&server, &ada, &character("Hero", ClassId::Knight)).await.status(), 204);
+    // A zero-width space does not make a different name.
+    assert_eq!(save_character(&server, &bo, &character("Hero\u{200B}", ClassId::Rogue)).await.status(), 409);
+    // Invisible characters do not count toward the minimum length.
+    assert_eq!(
+        save_character(&server, &bo, &character("\u{200B}\u{200B}\u{200B}", ClassId::Rogue)).await.status(),
+        400
+    );
+    assert_eq!(me(&server, &bo).await.character, None);
+}
+
+#[tokio::test]
+async fn requests_from_another_origin_are_refused() {
+    let server = common::start(Config::for_tests()).await;
+    let cookie = dev_login(&server, "ada").await;
+    let put = |origin: &'static str| {
+        client()
+            .put(format!("{}/api/character", server.http))
+            .header("cookie", &cookie)
+            .header("origin", origin)
+            .json(&character("Ada", ClassId::Mage))
+            .send()
+    };
+    assert_eq!(put("https://evil.example").await.unwrap().status(), 403);
+    assert_eq!(me(&server, &cookie).await.character, None);
+    assert_eq!(put("http://localhost:8080").await.unwrap().status(), 204);
+
+    let forged_logout = client()
+        .post(format!("{}/auth/logout", server.http))
+        .header("cookie", &cookie)
+        .header("origin", "https://evil.example")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(forged_logout.status(), 403);
+    assert!(me(&server, &cookie).await.character.is_some());
+}

@@ -8,7 +8,8 @@ use fightworld_protocol::{COLOR_SCHEMES, Character, Me};
 use serde_json::json;
 
 use crate::AppState;
-use crate::auth::current_account;
+use crate::auth::{FOREIGN_ORIGIN, current_account, origin_allowed};
+use crate::game_loop::Command;
 use crate::store::{Account, StoreError};
 
 pub fn routes() -> Router<AppState> {
@@ -63,8 +64,14 @@ async fn save_character(
     headers: HeaderMap,
     Json(character): Json<Character>,
 ) -> Result<StatusCode, ApiError> {
+    if !origin_allowed(&state, &headers) {
+        return Err(ApiError(StatusCode::FORBIDDEN, FOREIGN_ORIGIN));
+    }
     let account = require_account(&state, &headers).await?;
     let character = validate_character(character).map_err(|reason| ApiError(StatusCode::BAD_REQUEST, reason))?;
     state.store.save_character(account.id, &character).await?;
+    // A character already in the world is the old one; it has to come back in as the new one.
+    let kick = Command::Kick { account_id: account.id, reason: "Your character changed. Enter the world again." };
+    let _ = state.game.send(kick).await;
     Ok(StatusCode::NO_CONTENT)
 }

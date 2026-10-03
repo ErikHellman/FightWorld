@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
+use fightworld_game::world::name_key;
 use fightworld_protocol::{Appearance, Character, ClassId, Gender};
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
@@ -207,8 +208,8 @@ impl Store {
         match self {
             Store::Memory(memory) => {
                 let mut memory = memory.lock().unwrap();
-                let wanted = character.name.to_lowercase();
-                if memory.characters.iter().any(|(&owner, c)| owner != account_id && c.name.to_lowercase() == wanted) {
+                let wanted = name_key(&character.name);
+                if memory.characters.iter().any(|(&owner, c)| owner != account_id && name_key(&c.name) == wanted) {
                     return Err(StoreError::NameTaken);
                 }
                 memory.characters.insert(account_id, character.clone());
@@ -217,9 +218,11 @@ impl Store {
             Store::Postgres(pool) => {
                 let look = character.appearance;
                 let result = sqlx::query(
-                    "INSERT INTO characters (account_id, name, class, gender, color_scheme, show_headgear, show_back) \
-                     VALUES ($1, $2, $3, $4, $5, $6, $7) \
-                     ON CONFLICT (account_id) DO UPDATE SET name = EXCLUDED.name, class = EXCLUDED.class, \
+                    "INSERT INTO characters \
+                     (account_id, name, class, gender, color_scheme, show_headgear, show_back, name_key) \
+                     VALUES ($1, $2, $3, $4, $5, $6, $7, $8) \
+                     ON CONFLICT (account_id) DO UPDATE SET name = EXCLUDED.name, \
+                     name_key = EXCLUDED.name_key, class = EXCLUDED.class, \
                      gender = EXCLUDED.gender, color_scheme = EXCLUDED.color_scheme, \
                      show_headgear = EXCLUDED.show_headgear, show_back = EXCLUDED.show_back, updated_at = now()",
                 )
@@ -230,6 +233,7 @@ impl Store {
                 .bind(i16::from(look.color_scheme))
                 .bind(look.show_headgear)
                 .bind(look.show_back)
+                .bind(name_key(&character.name))
                 .execute(pool)
                 .await;
                 match result {

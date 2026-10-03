@@ -9,9 +9,24 @@ use tokio::sync::{mpsc, oneshot};
 use tokio::time::MissedTickBehavior;
 
 pub enum Command {
-    Join { account_id: i64, character: Character, out: mpsc::Sender<Vec<u8>>, reply: oneshot::Sender<EntityId> },
-    Input { id: EntityId, input: MoveInput },
-    Leave { id: EntityId },
+    Join {
+        account_id: i64,
+        character: Character,
+        out: mpsc::Sender<Vec<u8>>,
+        reply: oneshot::Sender<EntityId>,
+    },
+    Input {
+        id: EntityId,
+        input: MoveInput,
+    },
+    Leave {
+        id: EntityId,
+    },
+    /// Removes the account's character from the world, telling its connection why.
+    Kick {
+        account_id: i64,
+        reason: &'static str,
+    },
 }
 
 /// Capacity of each client's outgoing queue.
@@ -79,14 +94,7 @@ fn handle(world: &mut World, clients: &mut Clients, world_msg: &[u8], cmd: Comma
     match cmd {
         Command::Join { account_id, character, out, reply } => {
             // One connection per account: a newer one takes over.
-            let previous = clients.iter().find(|(_, client)| client.account_id == account_id).map(|(&id, _)| id);
-            if let Some(previous) = previous {
-                if let Some(client) = clients.get(&previous) {
-                    let notice = ServerMsg::Rejected { reason: "You signed in from another window.".into() };
-                    let _ = client.out.try_send(encode(&notice));
-                }
-                remove(world, clients, previous);
-            }
+            kick(world, clients, account_id, "You signed in from another window.");
             let id = world.add_player(&character.name, character.appearance);
             let welcome = ServerMsg::Welcome { your_id: id, tick_rate: TICK_RATE, player_speed: PLAYER_SPEED };
             let _ = out.try_send(encode(&welcome));
@@ -103,7 +111,18 @@ fn handle(world: &mut World, clients: &mut Clients, world_msg: &[u8], cmd: Comma
         }
         Command::Input { id, input } => world.queue_input(id, input),
         Command::Leave { id } => remove(world, clients, id),
+        Command::Kick { account_id, reason } => kick(world, clients, account_id, reason),
     }
+}
+
+fn kick(world: &mut World, clients: &mut Clients, account_id: i64, reason: &str) {
+    let Some(id) = clients.iter().find(|(_, client)| client.account_id == account_id).map(|(&id, _)| id) else {
+        return;
+    };
+    if let Some(client) = clients.get(&id) {
+        let _ = client.out.try_send(encode(&ServerMsg::Rejected { reason: reason.to_string() }));
+    }
+    remove(world, clients, id);
 }
 
 fn send_snapshots(world: &mut World, clients: &mut Clients) {

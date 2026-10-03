@@ -91,3 +91,14 @@ async fn character_names_are_unique_ignoring_case() {
         assert_eq!(store.character(b.id).await.unwrap(), None);
     }
 }
+
+#[tokio::test]
+async fn name_uniqueness_ignores_case_beyond_ascii() {
+    for store in stores().await {
+        let a = store.upsert_account("dev", &unique("sub"), "A").await.unwrap();
+        let b = store.upsert_account("dev", &unique("sub"), "B").await.unwrap();
+        let name = unique("Åsa");
+        store.save_character(a.id, &character(&name)).await.unwrap();
+        assert_eq!(store.save_character(b.id, &character(&name.to_uppercase())).await, Err(StoreError::NameTaken));
+    }
+}

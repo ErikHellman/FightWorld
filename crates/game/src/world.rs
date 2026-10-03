@@ -21,10 +21,34 @@ pub struct MoveInput {
     pub aim_z: f32,
 }
 
-/// Control characters removed, trimmed, at most 16 characters. May be empty.
+/// The visible part of a name: letters, digits, single spaces and `-`, `'`, `_`, starting and
+/// ending with a letter or digit, at most 16 characters. Everything else is dropped, including
+/// invisible and direction-changing characters that would let two names look alike. May be empty.
 pub fn clean_name(raw: &str) -> String {
-    let cleaned: String = raw.chars().filter(|c| !c.is_control()).collect();
-    cleaned.trim().chars().take(MAX_NAME_CHARS).collect()
+    let mut kept = String::new();
+    let mut space_pending = false;
+    for c in raw.chars() {
+        if c.is_control() {
+            continue;
+        }
+        if c.is_whitespace() {
+            space_pending = !kept.is_empty();
+        } else if c.is_alphanumeric() || matches!(c, '-' | '\'' | '_') {
+            if space_pending {
+                kept.push(' ');
+                space_pending = false;
+            }
+            kept.push(c);
+        }
+    }
+    let edge = |c: char| !c.is_alphanumeric();
+    let shortened: String = kept.trim_matches(edge).chars().take(MAX_NAME_CHARS).collect();
+    shortened.trim_end_matches(edge).to_string()
+}
+
+/// Two names with the same key are the same name to players.
+pub fn name_key(name: &str) -> String {
+    clean_name(name).to_lowercase()
 }
 
 pub fn sanitize_name(raw: &str) -> String {
@@ -305,6 +329,26 @@ mod tests {
         assert_eq!(sanitize_name("A\u{0007}d\na"), "Ada");
         assert_eq!(sanitize_name("abcdefghijklmnopqrstuvwxyz"), "abcdefghijklmnop");
         assert_eq!(sanitize_name("ÅÄÖåäö"), "ÅÄÖåäö");
+    }
+
+    #[test]
+    fn names_keep_only_visible_name_characters() {
+        // Zero-width and direction-override characters would make look-alike or blank names.
+        assert_eq!(clean_name("Hero\u{200B}"), "Hero");
+        assert_eq!(clean_name("\u{200B}\u{200D}\u{2060}"), "");
+        assert_eq!(clean_name("\u{202E}Hero"), "Hero");
+        assert_eq!(clean_name("So\u{00AD}ft"), "Soft");
+        assert_eq!(clean_name("<b>Hi</b>"), "bHib");
+        assert_eq!(clean_name("Sir   Jean-Luc  O'Neil_2"), "Sir Jean-Luc O'N");
+        assert_eq!(clean_name("  - Åsa -  "), "Åsa");
+        assert_eq!(clean_name("--''__"), "");
+        assert_eq!(clean_name("李小龙"), "李小龙");
+    }
+
+    #[test]
+    fn name_keys_ignore_case() {
+        assert_eq!(name_key("ÅSA Hero"), name_key("åsa hero"));
+        assert_ne!(name_key("Hero"), name_key("Hera"));
     }
 
     #[test]

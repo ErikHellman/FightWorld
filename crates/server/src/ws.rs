@@ -9,7 +9,7 @@ use futures_util::{SinkExt, StreamExt};
 use tokio::sync::{mpsc, oneshot};
 
 use crate::AppState;
-use crate::auth::current_account;
+use crate::auth::{FOREIGN_ORIGIN, current_account, origin_allowed};
 use crate::game_loop::{Command, OUT_QUEUE};
 
 const MAX_FRAME_BYTES: usize = 1024;
@@ -17,6 +17,9 @@ const MAX_FRAME_BYTES: usize = 1024;
 /// The game socket. The session cookie says who is connecting, and the stored
 /// character says what they play, so nothing is asked of the client.
 pub async fn ws_handler(ws: WebSocketUpgrade, State(state): State<AppState>, headers: HeaderMap) -> Response {
+    if !origin_allowed(&state, &headers) {
+        return (StatusCode::FORBIDDEN, FOREIGN_ORIGIN).into_response();
+    }
     let account = match current_account(&state, &headers).await {
         Ok(Some(account)) => account,
         Ok(None) => return (StatusCode::UNAUTHORIZED, "Sign in first.").into_response(),

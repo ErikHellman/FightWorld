@@ -3,13 +3,14 @@ use std::collections::HashMap;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{AppendHeaders, IntoResponse, Redirect, Response};
-use axum::routing::{get, post};
+use axum::routing::{any, get, post};
 use axum::{Json, Router};
 use fightworld_game::world::clean_name;
 use fightworld_protocol::ProviderInfo;
 use serde::Deserialize;
 
 use crate::AppState;
+use crate::game_loop::Command;
 use crate::oauth::Provider;
 use crate::secrets::{pkce_challenge, random_token};
 use crate::store::{Account, SESSION_SECONDS, StoreError};
@@ -19,10 +20,15 @@ pub const SESSION_COOKIE: &str = "fw_session";
 const OAUTH_COOKIE: &str = "fw_oauth";
 const OAUTH_SECONDS: i64 = 600;
 
-pub fn routes() -> Router<AppState> {
-    Router::new()
+/// With the dev login off, its path answers 404 to anything, like a route that was never there.
+pub fn routes(dev_login_enabled: bool) -> Router<AppState> {
+    let router = if dev_login_enabled {
+        Router::new().route("/auth/dev", post(dev_login))
+    } else {
+        Router::new().route("/auth/dev", any(|| async { StatusCode::NOT_FOUND }))
+    };
+    router
         .route("/auth/providers", get(providers))
-        .route("/auth/dev", post(dev_login))
         .route("/auth/logout", post(logout))
         .route("/auth/{provider}/login", get(login))
         .route("/auth/{provider}/callback", get(callback))
@@ -43,6 +49,30 @@ pub fn cookie_value(headers: &HeaderMap, name: &str) -> Option<String> {
 fn cookie(state: &AppState, name: &str, value: &str, path: &str, max_age: i64) -> String {
     let secure = if state.secure_cookies { "; Secure" } else { "" };
     format!("{name}={value}; Path={path}; Max-Age={max_age}; HttpOnly; SameSite=Lax{secure}")
+}
+
+pub const FOREIGN_ORIGIN: &str = "This request did not come from the game's own page.";
+
+fn is_local_origin(origin: &str) -> bool {
+    ["http://localhost", "http://127.0.0.1"].iter().any(|base| {
+        origin.strip_prefix(base).is_some_and(|rest| {
+            rest.is_empty()
+                || rest
+                    .strip_prefix(':')
+                    .is_some_and(|port| !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit()))
+        })
+    })
+}
+
+/// Whether the page making a request is the game itself. Browsers send `Origin` on WebSocket
+/// handshakes and on every request that changes something, so a page elsewhere, even on a
+/// sibling subdomain that shares our cookies, is refused. Requests without `Origin` come from
+/// non-browser clients, which hold no one else's cookies. With the dev login on, any local
+/// port is accepted so the Vite dev server works.
+pub fn origin_allowed(state: &AppState, headers: &HeaderMap) -> bool {
+    let Some(origin) = headers.get(header::ORIGIN) else { return true };
+    let Ok(origin) = origin.to_str() else { return false };
+    origin.eq_ignore_ascii_case(&state.public_url) || (state.dev_login && is_local_origin(origin))
 }
 
 /// The account the request's session cookie belongs to.
@@ -79,9 +109,9 @@ struct DevLogin {
     name: String,
 }
 
-async fn dev_login(State(state): State<AppState>, Json(body): Json<DevLogin>) -> Response {
-    if !state.dev_login {
-        return StatusCode::NOT_FOUND.into_response();
+async fn dev_login(State(state): State<AppState>, headers: HeaderMap, Json(body): Json<DevLogin>) -> Response {
+    if !origin_allowed(&state, &headers) {
+        return (StatusCode::FORBIDDEN, FOREIGN_ORIGIN).into_response();
     }
     let name = clean_name(&body.name);
     if name.is_empty() {
@@ -97,6 +127,13 @@ async fn dev_login(State(state): State<AppState>, Json(body): Json<DevLogin>) ->
 }
 
 async fn logout(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    if !origin_allowed(&state, &headers) {
+        return (StatusCode::FORBIDDEN, FOREIGN_ORIGIN).into_response();
+    }
+    // Signing out also leaves the world: a connection must not outlive its session.
+    if let Ok(Some(account)) = current_account(&state, &headers).await {
+        let _ = state.game.send(Command::Kick { account_id: account.id, reason: "You signed out." }).await;
+    }
     if let Some(token) = cookie_value(&headers, SESSION_COOKIE)
         && let Err(error) = state.store.delete_session(&token).await
     {
