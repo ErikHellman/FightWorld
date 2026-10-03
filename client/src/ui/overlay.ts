@@ -7,6 +7,7 @@ export interface ScreenPoint {
 interface Plate {
   root: HTMLElement;
   fill: HTMLElement;
+  status: HTMLElement;
 }
 
 /** Things drawn over the 3D view at world positions: nameplates and damage numbers. */
@@ -28,9 +29,10 @@ export class Overlay {
     const bar = document.createElement("div");
     const fill = document.createElement("i");
     bar.append(fill);
-    root.append(label, bar);
+    const status = document.createElement("em");
+    root.append(status, label, bar);
     this.layer.append(root);
-    this.plates.set(id, { root, fill });
+    this.plates.set(id, { root, fill, status });
   }
 
   remove(id: number): void {
@@ -38,11 +40,12 @@ export class Overlay {
     this.plates.delete(id);
   }
 
-  place(id: number, at: ScreenPoint, hpFraction: number): void {
+  place(id: number, at: ScreenPoint, hpFraction: number, status: string): void {
     const plate = this.plates.get(id);
     if (!plate) return;
     plate.root.hidden = !at.visible;
     plate.root.style.transform = `translate(${at.x}px, ${at.y}px) translate(-50%, -100%)`;
+    if (plate.status.textContent !== status) plate.status.textContent = status;
     plate.fill.style.width = `${Math.max(0, Math.min(1, hpFraction)) * 100}%`;
   }
 

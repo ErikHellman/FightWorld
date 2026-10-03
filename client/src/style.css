@@ -65,3 +65,4 @@ html, body { margin: 0; height: 100%; overflow: hidden; font-family: system-ui, 
   padding: 14px 22px; background: rgba(42, 28, 18, 0.85); color: #fff8e7; border-radius: 12px; font-size: 20px; font-weight: 700;
 }
 .hud-died[hidden] { display: none; }
+.plate em { display: block; font-style: normal; font-size: 11px; font-weight: 700; color: #ffe08a; text-shadow: 0 1px 2px #000, 0 0 3px #000; min-height: 13px; }

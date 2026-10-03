@@ -31,6 +31,8 @@ const SPAWN_RADIUS: f32 = 4.0;
 /// How far in front of the character projectiles and deployables appear.
 const MUZZLE: f32 = 0.8;
 const DEPLOY_DISTANCE: f32 = 1.5;
+/// How long a skill or dodge pressed during another action is remembered.
+const ACTION_BUFFER_SECONDS: f32 = 0.3;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct MoveInput {
@@ -123,6 +125,8 @@ struct Player {
     statuses: Statuses,
     dash: Option<Dash>,
     pending: Option<Pending>,
+    /// A skill or dodge pressed while busy, and the seconds it stays remembered.
+    buffered: Option<(MoveInput, f32)>,
     /// Seconds until respawn; `None` while alive.
     dead_for: Option<f32>,
 }
@@ -229,33 +233,41 @@ pub struct World {
     events: Vec<Event>,
 }
 
+#[derive(PartialEq)]
+enum Start {
+    Started,
+    /// Another action is still running; the press may be worth remembering.
+    Busy,
+    Refused,
+}
+
 /// Tries to start an action for a player. Refusals are silent and cost nothing.
-fn start_action(p: &mut Player, id: EntityId, input: &MoveInput, events: &mut Vec<Event>) {
+fn start_action(p: &mut Player, id: EntityId, input: &MoveInput, events: &mut Vec<Event>) -> Start {
     let slot = match input.action {
-        Action::None => return,
+        Action::None => return Start::Refused,
         Action::Attack => 0,
         Action::Skill1 => 1,
         Action::Skill2 => 2,
         Action::Skill3 => 3,
         Action::Dodge => SLOT_DODGE,
     };
-    if p.statuses.has(StatusKind::Stun)
-        || p.lock > 0.0
-        || p.dash.is_some()
-        || p.pending.is_some()
-        || p.cooldowns[slot] > 0.0
-    {
-        return;
+    if p.statuses.has(StatusKind::Stun) {
+        return Start::Refused;
     }
     let kit = kit(p.appearance.class);
     let def: &'static SkillDef = match slot {
         0 => &kit.attack,
         SLOT_DODGE => &DODGE,
-        _ if p.level < SKILL_UNLOCK_LEVELS[slot - 1] => return,
+        _ if p.level < SKILL_UNLOCK_LEVELS[slot - 1] => return Start::Refused,
         _ => &kit.skills[slot - 1],
     };
-    if p.resource < def.cost {
-        return;
+    // A rooted player cannot roll, leap or blink, so they are not charged for trying.
+    let moves = matches!(def.effect, Effect::Dash { .. } | Effect::Teleport { .. });
+    if (moves && p.statuses.has(StatusKind::Root)) || p.cooldowns[slot] > 0.0 || p.resource < def.cost {
+        return Start::Refused;
+    }
+    if p.lock > 0.0 || p.dash.is_some() || p.pending.is_some() {
+        return Start::Busy;
     }
     p.resource -= def.cost;
     p.cooldowns[slot] = def.cooldown;
@@ -271,6 +283,7 @@ fn start_action(p: &mut Player, id: EntityId, input: &MoveInput, events: &mut Ve
     p.action_facing = if slot == SLOT_DODGE && (mx != 0.0 || mz != 0.0) { mx.atan2(mz) } else { p.facing };
     p.pending = Some(Pending { left: def.windup, effect: &def.effect });
     events.push(Event::Action { id, anim: def.anim });
+    Start::Started
 }
 
 fn job(p: &Player, id: EntityId, effect: &'static Effect) -> Job {
@@ -331,6 +344,7 @@ impl World {
                 statuses,
                 dash: None,
                 pending: None,
+                buffered: None,
                 dead_for: None,
             },
         );
@@ -385,6 +399,10 @@ impl World {
 
         if let Some(left) = p.dead_for.as_mut() {
             *left -= TICK_DT;
+            // Acknowledge what arrives while dead so the client does not replay it after respawn.
+            if let Some(last) = p.inputs.back() {
+                p.last_input_seq = last.seq;
+            }
             p.inputs.clear();
             p.moving = false;
             return;
@@ -413,7 +431,19 @@ impl World {
             p.x = x;
             p.z = z;
             p.last_input_seq = input.seq;
-            start_action(p, id, &input, events);
+            match start_action(p, id, &input, events) {
+                Start::Started => p.buffered = None,
+                // A held attack repeats by itself; only skills and the dodge are worth remembering.
+                Start::Busy if input.action != Action::Attack => p.buffered = Some((input, ACTION_BUFFER_SECONDS)),
+                _ => {}
+            }
+        }
+        // A press made while busy starts as soon as the character is free, if that is soon.
+        if let Some((input, left)) = p.buffered.take() {
+            let left = left - TICK_DT;
+            if left > 0.0 && start_action(p, id, &input, events) == Start::Busy {
+                p.buffered = Some((input, left));
+            }
         }
         if applied {
             p.idle_ticks = 0;
@@ -564,6 +594,7 @@ impl World {
             p.statuses.clear();
             p.dash = None;
             p.pending = None;
+            p.buffered = None;
             p.moving = false;
             p.inputs.clear();
             // A killer who has left the world gets no credit.
@@ -577,6 +608,12 @@ impl World {
             && p.targetable()
         {
             p.statuses.add(kind, secs);
+            if kind == StatusKind::Stun {
+                // A stun interrupts: the swing being wound up or the leap in progress is lost.
+                p.pending = None;
+                p.dash = None;
+                p.buffered = None;
+            }
         }
     }
 

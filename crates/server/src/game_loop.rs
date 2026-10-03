@@ -31,9 +31,10 @@ pub enum Command {
 }
 
 /// Capacity of each client's outgoing queue.
-pub const OUT_QUEUE: usize = 128;
-/// Slots kept free for messages that must arrive (world, spawns); snapshots never use them.
-const SNAPSHOT_RESERVE: usize = 64;
+pub const OUT_QUEUE: usize = 512;
+/// Slots kept free for messages that must arrive (world, spawns, combat events); snapshots
+/// never use them. Sized so a fight's per-tick events fit for the whole starvation grace.
+const SNAPSHOT_RESERVE: usize = 448;
 /// Ticks a client may go without room for a snapshot before it is dropped (10 seconds).
 const MAX_STARVED_TICKS: u32 = 200;
 
@@ -199,6 +200,14 @@ mod tests {
         // The reserve is kept for messages that must not be lost, such as the world itself.
         assert_eq!(snapshot_action(SNAPSHOT_RESERVE, 0), SnapshotAction::Skip);
         assert_eq!(snapshot_action(0, MAX_STARVED_TICKS - 1), SnapshotAction::Skip);
+    }
+
+    #[test]
+    fn must_arrive_messages_have_room_for_the_whole_grace_period() {
+        // A fight produces an Events message on nearly every tick; a client that stalls must
+        // be dropped by the starvation rule, not by running out of room for those.
+        const { assert!(SNAPSHOT_RESERVE as u32 >= MAX_STARVED_TICKS + 64) };
+        const { assert!(OUT_QUEUE > SNAPSHOT_RESERVE + 32) };
     }
 
     #[test]

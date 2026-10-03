@@ -9,6 +9,7 @@ import type { EntityView } from "../render/entityView";
 import { type GameScene, createScene } from "../render/scene";
 import { type Hud, createHud } from "../ui/hud";
 import { Overlay } from "../ui/overlay";
+import { FLAG, statusLabel } from "../ui/status";
 import { firstOnly } from "./firstOnly";
 import { consumeSteps } from "./fixedStep";
 import { Input } from "./input";
@@ -17,8 +18,7 @@ import { type MoveEnv, Predictor, moveEnvFromWorld } from "./prediction";
 
 const INTERP_DELAY_MS = 100;
 const MAX_STEPS_PER_FRAME = 5;
-// Mirrors FLAG_DEAD in crates/protocol.
-const FLAG_DEAD = 1;
+const FLAG_DEAD = FLAG.dead;
 /** Where nameplates and damage numbers sit above the ground. */
 const PLATE_HEIGHT = 3.3;
 const DAMAGE_HEIGHT = 2.4;
@@ -206,7 +206,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
       entity.view.update(frameDt);
       const plateAt = world.toScreen(entity.x, y + PLATE_HEIGHT, entity.z);
       plateAt.visible &&= entity.view.object.visible;
-      overlay.place(id, plateAt, entity.hp / Math.max(1, entity.info.max_hp));
+      overlay.place(id, plateAt, entity.hp / Math.max(1, entity.info.max_hp), statusLabel(entity.flags));
     }
 
     effects?.update(frameDt);

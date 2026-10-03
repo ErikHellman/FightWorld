@@ -129,22 +129,132 @@ fn actions_are_refused_while_stunned_dead_or_unaffordable() {
 }
 
 #[test]
-fn an_unaffordable_skill_changes_nothing() {
+fn an_unaffordable_action_changes_nothing() {
+    let mut w = world();
+    let engineer = join(&mut w, ClassId::Engineer, 0.0, 0.0, 0.0);
+    // Turret 40, Bomb 30 and Field Repair 35 cost more than a full bar, less what regenerates meanwhile.
+    for action in [Action::Skill1, Action::Skill2, Action::Skill3] {
+        act(&mut w, engineer, action);
+        run(&mut w, 0.6);
+    }
+    let before = w.self_state(engineer).unwrap();
+    assert!(before.resource < 20.0, "resource {}", before.resource);
+    assert_eq!(before.cooldowns[4], 0.0, "the dodge itself is ready");
+    w.drain_events();
+    act(&mut w, engineer, Action::Dodge);
+    assert!(!w.drain_events().iter().any(|e| matches!(e, Event::Action { .. })));
+    let after = w.self_state(engineer).unwrap();
+    assert!(after.resource >= before.resource);
+    assert_eq!(after.cooldowns[4], 0.0);
+    assert_eq!(after.speed_factor, 1.0);
+}
+
+#[test]
+fn a_stun_interrupts_a_windup_and_a_dash() {
     let mut w = world();
     let knight = join(&mut w, ClassId::Knight, 0.0, 0.0, 0.0);
-    // Three skills in a row cost 80; the Shield Bash cooldown (7 s) is over long before
-    // 25 resource has come back, so the fourth press finds the skill ready but unaffordable.
-    for action in [Action::Skill1, Action::Skill2, Action::Skill3] {
-        act(&mut w, knight, action);
-        run(&mut w, 0.8);
-    }
-    w.set_level(knight, 6);
-    let before = w.self_state(knight).unwrap();
-    assert!(before.resource < 45.0 && before.cooldowns[1] > 0.0);
+    let barbarian = join(&mut w, ClassId::Barbarian, 0.0, 2.0, PI);
+    // The barbarian starts a chop (0.35 s wind-up); the bash (0.2 s) lands first.
+    act(&mut w, barbarian, Action::Attack);
+    act(&mut w, knight, Action::Skill1);
+    run(&mut w, 0.6);
+    assert_eq!(hp(&w, knight), 140, "the interrupted chop must not land");
+    assert_eq!(hp(&w, barbarian), 150 - 10);
+
+    // A leap in progress stops where it is stunned and does not strike.
+    let leaper = join(&mut w, ClassId::Barbarian, 50.0, -6.0, 0.0);
+    let guard = join(&mut w, ClassId::Knight, 50.0, 2.0, PI);
+    act(&mut w, leaper, Action::Skill1);
+    // Timed so the bash lands while the leaper is in the air and already within reach.
+    run(&mut w, 0.1);
+    act(&mut w, guard, Action::Skill1);
+    run(&mut w, 1.0);
+    assert_eq!(hp(&w, guard), 140);
+    assert!(has(&w, leaper, FLAG_STUNNED));
+    assert!(state(&w, leaper).z < 0.5, "the leap carried on to {}", state(&w, leaper).z);
+}
+
+#[test]
+fn rooted_players_are_not_charged_for_movement_skills() {
+    let mut w = world();
+    let druid = join(&mut w, ClassId::Druid, 0.0, 0.0, 0.0);
+    let mage = join(&mut w, ClassId::Mage, 0.0, 5.0, PI);
+    act(&mut w, druid, Action::Skill2);
+    run(&mut w, 1.0);
+    assert_eq!(w.self_state(mage).unwrap().speed_factor, 0.0);
+    let before = w.self_state(mage).unwrap();
     w.drain_events();
+    for action in [Action::Dodge, Action::Skill3] {
+        act(&mut w, mage, action);
+    }
+    assert!(!w.drain_events().iter().any(|e| matches!(e, Event::Action { id, .. } if *id == mage)));
+    let after = w.self_state(mage).unwrap();
+    assert!(after.resource >= before.resource);
+    assert_eq!((after.cooldowns[3], after.cooldowns[4]), (0.0, 0.0));
+    assert_eq!(state(&w, mage).z, 5.0);
+}
+
+#[test]
+fn a_skill_pressed_during_an_attack_fires_when_the_attack_is_over() {
+    let mut w = world();
+    let knight = join(&mut w, ClassId::Knight, 0.0, 0.0, 0.0);
+    let target = join(&mut w, ClassId::Knight, 0.0, 2.0, 0.0);
+    act(&mut w, knight, Action::Attack);
+    run(&mut w, 0.2);
+    // Mid-swing: the press is remembered, not lost.
     act(&mut w, knight, Action::Skill2);
-    assert!(w.drain_events().is_empty(), "Whirlwind is on cooldown");
-    assert!(w.self_state(knight).unwrap().resource >= before.resource);
+    assert!((w.self_state(knight).unwrap().resource - MAX_RESOURCE).abs() < 1e-3, "nothing is charged yet");
+    run(&mut w, 0.8);
+    assert_eq!(hp(&w, target), 140 - 14 - 22);
+    let me = w.self_state(knight).unwrap();
+    assert!(me.cooldowns[2] > 7.0);
+    assert!(me.resource < MAX_RESOURCE - 25.0 && me.resource > MAX_RESOURCE - 36.0, "charged exactly once");
+
+    // A press is only remembered briefly: one made long before the lock ends is dropped.
+    let slow = join(&mut w, ClassId::Ranger, 80.0, 0.0, 0.0);
+    act(&mut w, slow, Action::Skill1);
+    act(&mut w, slow, Action::Skill2);
+    run(&mut w, 2.0);
+    assert_eq!(w.self_state(slow).unwrap().cooldowns[2], 0.0, "0.8 s of lock outlasts the 0.3 s memory");
+}
+
+#[test]
+fn inputs_sent_while_dead_are_acknowledged_but_not_applied() {
+    let mut w = world();
+    let barbarian = join(&mut w, ClassId::Barbarian, 0.0, 0.0, 0.0);
+    let mage = join(&mut w, ClassId::Mage, 0.0, 2.0, 0.0);
+    for _ in 0..5 {
+        act(&mut w, barbarian, Action::Attack);
+        run(&mut w, 0.95);
+    }
+    assert!(has(&w, mage, FLAG_DEAD));
+    for seq in 40..43 {
+        w.queue_input(mage, MoveInput { seq, move_x: 1.0, move_z: 0.0, aim_x: 0.0, aim_z: 0.0, action: Action::None });
+    }
+    w.tick();
+    // Acknowledging them lets the client forget them instead of replaying them after respawn.
+    assert_eq!(w.last_input_seq(mage), Some(42));
+    assert_eq!(state(&w, mage).x, 0.0);
+}
+
+#[test]
+fn a_kill_by_someone_who_left_has_no_killer() {
+    let mut w = world();
+    let engineer = join(&mut w, ClassId::Engineer, 0.0, 0.0, 0.0);
+    let barbarian = join(&mut w, ClassId::Barbarian, 0.0, 8.0, 0.0);
+    let mage = join(&mut w, ClassId::Mage, 0.0, 10.0, 0.0);
+    for _ in 0..4 {
+        act(&mut w, barbarian, Action::Attack);
+        run(&mut w, 0.95);
+    }
+    assert_eq!(hp(&w, mage), 90 - 72);
+    act(&mut w, engineer, Action::Skill2);
+    run(&mut w, 0.35);
+    w.drain_events();
+    w.remove_player(engineer);
+    run(&mut w, 2.0);
+    assert!(has(&w, mage, FLAG_DEAD));
+    assert!(w.drain_events().contains(&Event::Died { id: mage, killer: None }));
 }
 
 #[test]

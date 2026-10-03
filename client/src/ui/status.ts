@@ -1,0 +1,27 @@
+// Mirrors the FLAG_* constants in crates/protocol/src/lib.rs.
+export const FLAG = {
+  dead: 1,
+  stunned: 2,
+  protected: 4,
+  blocking: 8,
+  enraged: 16,
+  hindered: 32,
+  stealth: 64,
+} as const;
+
+const LABELS: [number, string][] = [
+  [FLAG.stunned, "Stunned"],
+  [FLAG.protected, "Protected"],
+  [FLAG.blocking, "Blocking"],
+  [FLAG.enraged, "Enraged"],
+  [FLAG.hindered, "Slowed"],
+  [FLAG.stealth, "Hidden"],
+];
+
+/** What a nameplate says about an entity's condition; empty for nothing special or dead. */
+export function statusLabel(flags: number): string {
+  if (flags & FLAG.dead) return "";
+  return LABELS.filter(([flag]) => flags & flag)
+    .map(([, label]) => label)
+    .join(" · ");
+}
