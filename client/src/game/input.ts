@@ -1,4 +1,6 @@
 import * as THREE from "three";
+import type { Action } from "../protocol/Action";
+import { ActionQueue } from "./actionQueue";
 import type { Vec2 } from "./prediction";
 
 const KEYS: Record<string, Vec2> = {
@@ -15,12 +17,43 @@ export class Input {
   private ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 
   private listeners = new AbortController();
+  private actions = new ActionQueue();
 
   constructor(canvas: HTMLCanvasElement) {
     const signal = this.listeners.signal;
     window.addEventListener("keydown", (e) => this.down.add(e.code), { signal });
     window.addEventListener("keyup", (e) => this.down.delete(e.code), { signal });
-    window.addEventListener("blur", () => this.down.clear(), { signal });
+    window.addEventListener(
+      "blur",
+      () => {
+        this.down.clear();
+        this.actions.holdAttack(false);
+      },
+      { signal },
+    );
+    window.addEventListener(
+      "keydown",
+      (e) => {
+        if (e.repeat) return;
+        if (e.code === "KeyQ") this.actions.press("Skill2");
+        else if (e.code === "KeyE") this.actions.press("Skill3");
+        else if (e.code === "Space") {
+          e.preventDefault();
+          this.actions.press("Dodge");
+        }
+      },
+      { signal },
+    );
+    canvas.addEventListener(
+      "mousedown",
+      (e) => {
+        if (e.button === 0) this.actions.holdAttack(true);
+        else if (e.button === 2) this.actions.press("Skill1");
+      },
+      { signal },
+    );
+    window.addEventListener("mouseup", (e) => e.button === 0 && this.actions.holdAttack(false), { signal });
+    canvas.addEventListener("contextmenu", (e) => e.preventDefault(), { signal });
     canvas.addEventListener(
       "mousemove",
       (e) => {
@@ -29,6 +62,11 @@ export class Input {
       },
       { signal },
     );
+  }
+
+  /** The action for this input step: a pressed skill or dodge, or the held attack. */
+  takeAction(): Action {
+    return this.actions.take();
   }
 
   dispose(): void {

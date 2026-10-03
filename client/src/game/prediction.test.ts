@@ -93,6 +93,47 @@ describe("Predictor", () => {
     p.applyLocal(1, 0);
     expect(p.renderPos(0.5).x).toBeCloseTo(0.175);
   });
+
+  it("moves at the server's speed factor", () => {
+    const p = new Predictor(field(100), 7, 0.05, { x: 0, z: 0 });
+    p.speedFactor = 0.5;
+    p.applyLocal(1, 0);
+    expect(p.pos.x).toBeCloseTo(0.175);
+    p.speedFactor = 0;
+    p.applyLocal(1, 0);
+    expect(p.pos.x).toBeCloseTo(0.175);
+  });
+
+  it("eases a small server correction in instead of popping", () => {
+    const p = new Predictor(field(100), 7, 0.05, { x: 0, z: 0 });
+    p.applyLocal(1, 0);
+    const shown = p.renderPos(1).x;
+    p.reconcile({ x: 1.35, z: 0 }, 1);
+    expect(p.pos.x).toBeCloseTo(1.35);
+    expect(p.renderPos(1).x).toBeCloseTo(shown);
+    p.decay(0.05);
+    const easing = p.renderPos(1).x;
+    expect(easing).toBeGreaterThan(shown);
+    expect(easing).toBeLessThan(1.35);
+    p.decay(2);
+    expect(p.renderPos(1).x).toBeCloseTo(1.35, 3);
+  });
+
+  it("snaps to a large correction such as a respawn", () => {
+    const p = new Predictor(field(100), 7, 0.05, { x: 0, z: 0 });
+    p.applyLocal(1, 0);
+    p.reconcile({ x: 60, z: -40 }, 1);
+    expect(p.renderPos(1)).toEqual({ x: 60, z: -40 });
+    expect(p.renderPos(0)).toEqual({ x: 60, z: -40 });
+  });
+
+  it("does not drift when the server agrees", () => {
+    const p = new Predictor(field(100), 7, 0.05, { x: 0, z: 0 });
+    p.applyLocal(1, 0);
+    p.reconcile({ x: 0.35, z: 0 }, 1);
+    expect(p.renderPos(1).x).toBeCloseTo(0.35);
+    expect(p.renderPos(0).x).toBeCloseTo(0);
+  });
 });
 
 describe("agreement with the server", () => {

@@ -83,9 +83,18 @@ interface PendingInput {
   moveZ: number;
 }
 
+/** Corrections at least this large are teleports: show them at once. */
+const SNAP_DISTANCE = 6;
+/** How quickly a small correction is eased in, per second. */
+const EASE_RATE = 14;
+
 export class Predictor {
   pos: Vec2;
+  /** The server's movement speed multiplier for this player (statuses, dashes, death). */
+  speedFactor = 1;
   private prev: Vec2;
+  /** What is shown minus what is true; shrinks to zero so corrections do not pop. */
+  private offset: Vec2 = { x: 0, z: 0 };
   private pending: PendingInput[] = [];
   private seq = 0;
   private env: MoveEnv;
@@ -100,12 +109,16 @@ export class Predictor {
     this.prev = start;
   }
 
+  private step(pos: Vec2, moveX: number, moveZ: number): Vec2 {
+    return stepPosition(this.env, pos, moveX, moveZ, this.speed * this.speedFactor, this.dt);
+  }
+
   /** Applies one fixed step locally and returns its sequence number. */
   applyLocal(moveX: number, moveZ: number): number {
     this.seq += 1;
     this.pending.push({ seq: this.seq, moveX, moveZ });
     this.prev = this.pos;
-    this.pos = stepPosition(this.env, this.pos, moveX, moveZ, this.speed, this.dt);
+    this.pos = this.step(this.pos, moveX, moveZ);
     return this.seq;
   }
 
@@ -113,16 +126,31 @@ export class Predictor {
   reconcile(serverPos: Vec2, lastSeq: number): void {
     this.pending = this.pending.filter((p) => p.seq > lastSeq);
     let pos = serverPos;
-    for (const p of this.pending) {
-      pos = stepPosition(this.env, pos, p.moveX, p.moveZ, this.speed, this.dt);
+    for (const p of this.pending) pos = this.step(pos, p.moveX, p.moveZ);
+    const dx = pos.x - this.pos.x;
+    const dz = pos.z - this.pos.z;
+    if (Math.hypot(dx, dz) >= SNAP_DISTANCE) {
+      this.prev = pos;
+      this.offset = { x: 0, z: 0 };
+    } else {
+      // Shift the interpolation start with the correction and carry the difference as an
+      // offset, so the picture stays where it was and eases toward the truth.
+      this.prev = { x: this.prev.x + dx, z: this.prev.z + dz };
+      this.offset = { x: this.offset.x - dx, z: this.offset.z - dz };
     }
     this.pos = pos;
   }
 
+  /** Call once per frame. */
+  decay(dt: number): void {
+    const keep = Math.exp(-EASE_RATE * dt);
+    this.offset = { x: this.offset.x * keep, z: this.offset.z * keep };
+  }
+
   renderPos(alpha: number): Vec2 {
     return {
-      x: this.prev.x + (this.pos.x - this.prev.x) * alpha,
-      z: this.prev.z + (this.pos.z - this.prev.z) * alpha,
+      x: this.prev.x + (this.pos.x - this.prev.x) * alpha + this.offset.x,
+      z: this.prev.z + (this.pos.z - this.prev.z) * alpha + this.offset.z,
     };
   }
 }
