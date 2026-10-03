@@ -5,7 +5,7 @@ use fightworld_game::map::WorldMap;
 use fightworld_game::monsters::defs::{level_at, monster};
 use fightworld_game::monsters::spawn::{SPAWN_CLEARANCE, in_habitat, population_target};
 use fightworld_game::movement::TICK_DT;
-use fightworld_game::world::World;
+use fightworld_game::world::{VIEW_RADIUS, World};
 use fightworld_protocol::{Appearance, Body, ClassId, EntityId, EntityInfo, EntityState, FLAG_DEAD, MonsterKind};
 
 const NIGHT: f32 = DAWN_SECONDS + DAY_SECONDS + DUSK_SECONDS + 1.0;
@@ -178,4 +178,42 @@ fn night_brings_werewolves_and_stronger_monsters_and_dawn_sends_wolves_home() {
     assert!(!census(&w).contains_key(&MonsterKind::Werewolf), "werewolves linger by day");
     let gone = w.drain_roster().despawned;
     assert!(wolves.iter().all(|id| gone.contains(id)));
+}
+
+#[test]
+fn nothing_spawns_where_a_player_could_see_it() {
+    const { assert!(SPAWN_CLEARANCE >= VIEW_RADIUS, "monsters would pop into view") }
+}
+
+#[test]
+fn a_spawn_with_no_free_spot_does_not_spend_the_interval() {
+    let mut w = world(WorldMap::empty(250.0));
+    // Players on a grid watch every spot of the map.
+    let players: Vec<EntityId> = (-2..=2)
+        .flat_map(|i| (-2..=2).map(move |j| (i as f32 * 100.0, j as f32 * 100.0)))
+        .map(|(x, z)| join(&mut w, x, z))
+        .collect();
+    run(&mut w, 5.0);
+    assert_eq!(living(&w), 0, "nothing can spawn in sight of everyone");
+    // As soon as the ground clears, the next tick brings a monster instead of waiting out an interval.
+    for &p in &players {
+        w.place(p, 0.0, 0.0, 0.0);
+    }
+    run(&mut w, 0.1);
+    assert!(living(&w) >= 1, "the failed tries held the spawner back");
+}
+
+#[test]
+fn a_werewolf_in_sight_of_a_player_waits_for_dawn_to_pass_unseen() {
+    let mut w = world(WorldMap::empty(250.0));
+    let player = join(&mut w, 190.0, 0.0);
+    w.set_clock(NIGHT);
+    // Out of the werewolf's aggro range, within sight.
+    let wolf = w.add_monster(MonsterKind::Werewolf, 150.0, 0.0, 1);
+    w.set_clock(DAWN_SECONDS + 1.0);
+    run(&mut w, 1.0);
+    assert!(w.infos().iter().any(|i| i.id == wolf), "it vanished in front of the player");
+    assert!(w.remove_player(player));
+    w.tick();
+    assert!(!w.infos().iter().any(|i| i.id == wolf), "and slips away once unobserved");
 }

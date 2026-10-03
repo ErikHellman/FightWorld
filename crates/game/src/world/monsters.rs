@@ -7,11 +7,13 @@ use fightworld_protocol::{Body, EntityId, MonsterKind};
 use super::fighter::{Fighter, Job, Start, advance_actions, begin};
 use super::{Roster, World};
 use crate::combat::status::StatusKind;
+use crate::creeks::dist_to_segment;
 use crate::map::WorldMap;
 use crate::monsters::defs::{Habitat, MAX_LEVEL, MonsterDef, damage_factor, max_hp_at, monster};
-use crate::monsters::spawn::habitat_point;
+use crate::monsters::spawn::{WILDS_INNER, habitat_point, in_habitat};
 use crate::movement::TICK_DT;
 use crate::rng::Rng;
+use crate::zones::{VILLAGE, ZONES};
 
 /// Strolls stay within this distance of home.
 pub const WANDER_RADIUS: f32 = 10.0;
@@ -59,6 +61,12 @@ fn walk(f: &mut Fighter, map: &WorldMap, goal: Option<(f32, f32)>, push: (f32, f
     moved
 }
 
+/// Whether the straight walk from (x, z) to `spot` stays out of the village, as far off as the wilds begin.
+fn skirts_village(x: f32, z: f32, spot: (f32, f32)) -> bool {
+    let village = &ZONES[VILLAGE];
+    dist_to_segment(village.x, village.z, x, z, spot.0, spot.1) >= WILDS_INNER
+}
+
 /// Where an idle monster heads: on with its stroll until it arrives, then a rest, then a new spot near
 /// home (anywhere, for roamers). `None` while resting.
 fn stroll(brain: &mut Brain, rng: &mut Rng, map: &WorldMap, x: f32, z: f32) -> Option<(f32, f32)> {
@@ -79,7 +87,9 @@ fn stroll(brain: &mut Brain, rng: &mut Rng, map: &WorldMap, x: f32, z: f32) -> O
         let (angle, distance) = (rng.range(0.0, TAU), WANDER_RADIUS * rng.unit().sqrt());
         (brain.home.0 + angle.cos() * distance, brain.home.1 + angle.sin() * distance)
     };
-    if map.blocked(spot.0, spot.1, brain.def.radius) {
+    let unfit =
+        brain.def.roams && !(in_habitat(Habitat::Anywhere, spot.0, spot.1, map.radius) && skirts_village(x, z, spot));
+    if unfit || map.blocked(spot.0, spot.1, brain.def.radius) {
         brain.rest = 1.0;
         return None;
     }

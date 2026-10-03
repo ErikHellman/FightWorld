@@ -170,6 +170,9 @@ impl World {
             if let Some(pilot) = self.pilots.get_mut(&target) {
                 pilot.inputs.clear();
             }
+            if let Some(brain) = self.brains.get_mut(&target) {
+                brain.target = None;
+            }
             // A killer who has left the world gets no credit.
             let killer = source.filter(|s| *s != target && self.fighters.contains_key(s));
             self.events.push(Event::Died { id: target, killer });

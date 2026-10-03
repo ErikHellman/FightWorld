@@ -13,8 +13,9 @@ const PER_PLAYER: usize = 2;
 /// Seconds between spawns while the world is below its population.
 pub const SPAWN_INTERVAL: f32 = 1.0;
 pub const NIGHT_SPAWN_INTERVAL: f32 = 0.6;
-/// No monster appears closer than this to a living player.
-pub const SPAWN_CLEARANCE: f32 = 35.0;
+/// No monster appears closer than this to a living player: as far as the client draws (`VIEW_RADIUS`),
+/// so they never pop into view.
+pub const SPAWN_CLEARANCE: f32 = 80.0;
 /// The wilds, and the ground roaming bosses cover, start this far from the village centre.
 pub const WILDS_INNER: f32 = 70.0;
 /// Depth of the forest-edge band inside the playable radius.

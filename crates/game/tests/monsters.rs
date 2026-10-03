@@ -2,6 +2,8 @@ use std::f32::consts::PI;
 
 use fightworld_game::map::WorldMap;
 use fightworld_game::monsters::defs::MAX_LEVEL;
+use fightworld_game::monsters::spawn::WILDS_INNER;
+use fightworld_game::movement::TICK_DT;
 use fightworld_game::world::{CORPSE_SECONDS, MoveInput, WANDER_RADIUS, World};
 use fightworld_protocol::{
     Action, Anim, Appearance, Body, ClassId, EntityId, EntityState, Event, FLAG_DEAD, FLAG_STUNNED, MonsterKind,
@@ -173,6 +175,7 @@ fn dead_monsters_lie_still_then_disappear() {
         }
     }
     assert!(dead(&w, minion));
+    assert_eq!(w.target_of(minion), None, "a corpse hunts nobody");
     let events = w.drain_events();
     assert!(events.contains(&Event::Died { id: minion, killer: Some(knight) }));
     run(&mut w, CORPSE_SECONDS - 0.5);
@@ -306,4 +309,19 @@ fn a_crowd_of_monsters_spreads_out() {
             assert!(distance(&w, *a, *b) >= 0.8, "{a} and {b} overlap");
         }
     }
+}
+
+#[test]
+fn a_roaming_boss_keeps_out_of_the_village() {
+    let mut w = world();
+    let knight = w.add_monster(MonsterKind::BlackKnight, 150.0, 0.0, 1);
+    let mut roamed = 0.0f32;
+    for _ in 0..(600.0 / TICK_DT) as u32 {
+        w.tick();
+        let s = state(&w, knight).unwrap();
+        let from_village = s.x.hypot(s.z);
+        assert!(from_village >= WILDS_INNER - 1.0, "it strolled into the village, {from_village} from the centre");
+        roamed = roamed.max((s.x - 150.0).hypot(s.z));
+    }
+    assert!(roamed > 40.0, "it roams, but got only {roamed} away");
 }

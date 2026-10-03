@@ -325,7 +325,7 @@ pub static MONSTERS: [MonsterDef; 11] = [
                 Anim::Chop,
                 Effect::Dash { distance: 6.0, duration: 0.3, invulnerable: false, then: Some(&arc(2.6, 0.9, 12.0)) },
             ),
-            min_range: 4.0,
+            min_range: 5.5,
             max_range: 8.0,
         }),
         habitat: Habitat::Wilds,
