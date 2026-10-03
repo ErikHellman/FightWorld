@@ -1,6 +1,9 @@
 //! Pure game simulation. No I/O.
 
+pub mod collision;
 pub mod creeks;
+pub mod layout;
+pub mod models;
 pub mod movement;
 pub mod noise;
 pub mod rng;

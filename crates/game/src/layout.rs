@@ -1,0 +1,220 @@
+use std::f32::consts::TAU;
+
+use fightworld_protocol::Placement;
+
+use crate::collision::{Circle, ColliderGrid};
+use crate::creeks::{CREEK_POINTS, Creek, dist_to_creeks};
+use crate::models::{MODELS, model_index};
+use crate::rng::Rng;
+use crate::terrain::CREEK_OUTER;
+use crate::zones::{FARM, GRAVEYARD, HOMESTEADS, TEMPLE, TOWERS, VILLAGE, ZONES};
+
+const TREES: [&str; 6] =
+    ["Tree_1_A_Color1", "Tree_2_A_Color1", "Tree_3_A_Color1", "Tree_4_A_Color1", "Tree_5_A_Color1", "Tree_7_A_Color1"];
+const ROCKS: [&str; 2] = ["Rock_1_A_Color1", "Rock_3_A_Color1"];
+const BUSHES: [&str; 2] = ["Bush_2_A_Color1", "Bush_4_A_Color1"];
+const GRASS: [&str; 2] = ["Grass_1_A_Color1", "Grass_2_A_Color1"];
+const FLAX: [&str; 2] = ["flax_flower_A", "flax_flower_B"];
+const HOMES: [&str; 2] = ["building_home_A_blue", "building_home_B_blue"];
+
+/// (model, angle in degrees, distance from the village centre)
+const VILLAGE_RING: [(&str, f32, f32); 9] = [
+    ("building_tavern_blue", 270.0, 26.0),
+    ("building_market_blue", 200.0, 27.0),
+    ("building_blacksmith_blue", 340.0, 27.0),
+    ("building_home_A_blue", 20.0, 27.0),
+    ("building_home_B_blue", 62.0, 27.0),
+    ("building_home_A_blue", 110.0, 27.0),
+    ("building_home_B_blue", 152.0, 27.0),
+    ("building_home_A_blue", 238.0, 33.0),
+    ("building_home_B_blue", 303.0, 33.0),
+];
+
+struct Builder<'a> {
+    placements: Vec<Placement>,
+    colliders: ColliderGrid,
+    creeks: &'a [Creek],
+}
+
+/// Rotation that turns a model's front (+Z) at (x, z) toward (tx, tz).
+fn facing(x: f32, z: f32, tx: f32, tz: f32) -> f32 {
+    (tx - x).atan2(tz - z)
+}
+
+impl Builder<'_> {
+    fn add(&mut self, name: &str, x: f32, z: f32, rot: f32, size: f32) {
+        let index = model_index(name);
+        let spec = &MODELS[index as usize];
+        let collider = spec.collider * size;
+        self.placements.push(Placement { model: index, x, z, rot, scale: spec.scale * size, collider });
+        if collider > 0.0 {
+            self.colliders.insert(Circle { x, z, r: collider });
+        }
+    }
+
+    /// True when a circle of radius `r` touches no obstacle and no creek bank.
+    fn free(&self, x: f32, z: f32, r: f32) -> bool {
+        !self.colliders.overlaps(x, z, r) && dist_to_creeks(self.creeks, x, z) > CREEK_OUTER + r
+    }
+
+    fn village(&mut self) {
+        let (cx, cz) = (ZONES[VILLAGE].x, ZONES[VILLAGE].z);
+        for (name, degrees, distance) in VILLAGE_RING {
+            let angle = degrees.to_radians();
+            let (x, z) = (cx + angle.cos() * distance, cz + angle.sin() * distance);
+            self.add(name, x, z, facing(x, z, cx, cz), 1.0);
+        }
+        self.add("building_well_blue", cx, cz + 11.0, 0.0, 1.0);
+        self.add("barrel", cx + 5.5, cz - 20.5, 0.4, 1.0);
+        self.add("barrel", cx + 7.0, cz - 20.0, 1.9, 1.0);
+        self.add("crate_A_big", cx - 5.8, cz - 20.6, 0.3, 1.0);
+    }
+
+    fn farm(&mut self, rng: &mut Rng) {
+        let (cx, cz) = (ZONES[FARM].x, ZONES[FARM].z);
+        self.add("building_windmill_blue", cx, cz - 16.0, facing(cx, cz - 16.0, cx, cz), 1.0);
+        self.add("building_home_A_blue", cx - 18.0, cz - 8.0, facing(cx - 18.0, cz - 8.0, cx, cz), 1.0);
+        for i in 0..3 {
+            for j in 0..2 {
+                self.add("building_grain", cx - 10.0 + i as f32 * 12.5, cz + 4.0 + j as f32 * 14.0, 0.0, 1.0);
+            }
+        }
+        self.add("scarecrow", cx - 3.7, cz + 11.0, 0.3, 1.0);
+        self.add("wheelbarrow", cx + 4.0, cz - 10.0, 1.2, 1.0);
+        self.add("trough", cx - 13.0, cz - 1.0, 0.0, 1.0);
+        for _ in 0..6 {
+            for _ in 0..20 {
+                let (x, z) = (cx + rng.range(-28.0, 28.0), cz + rng.range(-24.0, 0.0));
+                if self.free(x, z, 1.4) {
+                    self.add("haybale", x, z, rng.range(0.0, TAU), 1.0);
+                    break;
+                }
+            }
+        }
+    }
+
+    fn temple(&mut self) {
+        let (cx, cz) = (ZONES[TEMPLE].x, ZONES[TEMPLE].z);
+        let (vx, vz) = (ZONES[VILLAGE].x, ZONES[VILLAGE].z);
+        self.add("building_church_blue", cx, cz, facing(cx, cz, vx, vz), 1.0);
+        for side in [-1.0, 1.0] {
+            let (x, z) = (cx + side * 14.0, cz + 7.0);
+            self.add("building_shrine_blue", x, z, facing(x, z, vx, vz), 1.0);
+        }
+    }
+
+    fn graveyard(&mut self) {
+        let (cx, cz) = (ZONES[GRAVEYARD].x, ZONES[GRAVEYARD].z);
+        self.add("crypt", cx - 10.0, cz - 9.0, 0.0, 1.0);
+        self.add("crypt", cx + 10.0, cz - 9.0, 0.0, 1.0);
+        let stones = ["grave_A", "gravestone", "grave_B"];
+        for i in 0..5 {
+            for j in 0..3 {
+                self.add(stones[(i + j) % 3], cx - 12.5 + i as f32 * 6.25, cz + 3.0 + j as f32 * 5.5, 0.0, 1.0);
+            }
+        }
+    }
+
+    fn homesteads(&mut self, rng: &mut Rng) {
+        for (k, index) in HOMESTEADS.into_iter().enumerate() {
+            let (x, z) = (ZONES[index].x, ZONES[index].z);
+            self.add(HOMES[k % 2], x, z, rng.range(0.0, TAU), 1.0);
+            self.add("barrel", x + 4.6, z + 1.0, rng.range(0.0, TAU), 1.0);
+            self.add("crate_A_big", x + 4.4, z - 1.4, rng.range(0.0, TAU), 1.0);
+            self.add("haybale", x - 5.2, z + 2.0, rng.range(0.0, TAU), 1.0);
+        }
+        for index in TOWERS {
+            self.add("building_watchtower_blue", ZONES[index].x, ZONES[index].z, 0.0, 1.0);
+        }
+    }
+
+    /// A mill beside the first creek, at the point nearest the village.
+    fn watermill(&mut self) {
+        let Some(creek) = self.creeks.first() else { return };
+        let (vx, vz) = (ZONES[VILLAGE].x, ZONES[VILLAGE].z);
+        let mut best = 10;
+        for i in 10..CREEK_POINTS - 10 {
+            if (creek[i].0 - vx).hypot(creek[i].1 - vz) < (creek[best].0 - vx).hypot(creek[best].1 - vz) {
+                best = i;
+            }
+        }
+        let (px, pz) = creek[best];
+        let (tx, tz) = (creek[best + 1].0 - creek[best - 1].0, creek[best + 1].1 - creek[best - 1].1);
+        let len = tx.hypot(tz).max(1e-3);
+        let (nx, nz) = (-tz / len, tx / len);
+        let spec = &MODELS[model_index("building_watermill_blue") as usize];
+        for side in [1.0, -1.0] {
+            let (x, z) = (px + nx * side * 10.0, pz + nz * side * 10.0);
+            if !self.colliders.overlaps(x, z, spec.collider) {
+                self.add("building_watermill_blue", x, z, facing(x, z, px, pz), 1.0);
+                return;
+            }
+        }
+    }
+
+    fn forest_ring(&mut self, rng: &mut Rng, radius: f32, depth: f32) {
+        let mut r = radius + 3.0;
+        while r < radius + depth {
+            let count = (TAU * r / 5.5) as usize;
+            for i in 0..count {
+                let angle = i as f32 / count as f32 * TAU + rng.range(-0.004, 0.004);
+                let distance = r + rng.range(-1.5, 1.5);
+                let (x, z) = (angle.cos() * distance, angle.sin() * distance);
+                let name = TREES[rng.pick(TREES.len())];
+                let (rot, size) = (rng.range(0.0, TAU), rng.range(0.9, 1.5));
+                if dist_to_creeks(self.creeks, x, z) > CREEK_OUTER + 1.0 {
+                    self.add(name, x, z, rot, size);
+                }
+            }
+            r += 5.0;
+        }
+    }
+
+    /// Places up to `count` models at random free spots inside the playable circle.
+    fn scatter(
+        &mut self,
+        rng: &mut Rng,
+        radius: f32,
+        count: usize,
+        names: &[&str],
+        sizes: (f32, f32),
+        clearance: f32,
+        avoid_zones: bool,
+    ) {
+        let mut placed = 0;
+        for _ in 0..count * 20 {
+            if placed == count {
+                break;
+            }
+            let (angle, distance) = (rng.range(0.0, TAU), (radius - 4.0) * rng.unit().sqrt());
+            let (x, z) = (angle.cos() * distance, angle.sin() * distance);
+            let name = names[rng.pick(names.len())];
+            let (rot, size) = (rng.range(0.0, TAU), rng.range(sizes.0, sizes.1));
+            let in_zone = ZONES.iter().any(|zone| (x - zone.x).hypot(z - zone.z) < zone.radius + 3.0);
+            if (avoid_zones && in_zone) || !self.free(x, z, clearance) {
+                continue;
+            }
+            self.add(name, x, z, rot, size);
+            placed += 1;
+        }
+    }
+}
+
+/// Everything standing in the world: buildings by zone, the forest wall, then scattered nature.
+pub fn generate(rng: &mut Rng, radius: f32, forest_depth: f32, creeks: &[Creek]) -> (Vec<Placement>, ColliderGrid) {
+    let mut b = Builder { placements: Vec::new(), colliders: ColliderGrid::default(), creeks };
+    b.village();
+    b.farm(rng);
+    b.temple();
+    b.graveyard();
+    b.homesteads(rng);
+    b.watermill();
+    b.forest_ring(rng, radius, forest_depth);
+    b.scatter(rng, radius, 260, &TREES, (0.9, 1.5), 1.5, true);
+    b.scatter(rng, radius, 90, &ROCKS, (0.7, 1.4), 1.2, true);
+    b.scatter(rng, radius, 160, &BUSHES, (0.7, 1.3), 0.8, true);
+    b.scatter(rng, radius, 1100, &GRASS, (0.8, 1.4), 0.3, false);
+    b.scatter(rng, radius, 300, &FLAX, (0.8, 1.2), 0.3, false);
+    b.scatter(rng, radius, 800, &["proc_flower"], (0.8, 1.3), 0.3, false);
+    (b.placements, b.colliders)
+}
