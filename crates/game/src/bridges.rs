@@ -12,9 +12,9 @@ pub const BRIDGE_MODEL: &str = "building_bridge_A";
 /// The model at size 1 runs this far along +Z and -Z from its middle.
 const MODEL_HALF_LENGTH: f32 = 0.962;
 /// Half the width of the deck between its edges, at size 1.
-const MODEL_HALF_WIDTH: f32 = 0.56;
+const MODEL_HALF_WIDTH: f32 = 0.33;
 /// How far the middle of the deck stands above its ends, at size 1.
-const MODEL_RISE: f32 = 0.24;
+const MODEL_RISE: f32 = 0.15;
 /// Nothing is placed this close to a bridge's ends, so the way on and off is open.
 pub const BRIDGE_CLEARANCE: f32 = 3.0;
 /// Bridges keep this far inside the world's edge, clear of the forest.
@@ -41,7 +41,8 @@ pub fn on_bridge(bridges: &[Bridge], x: f32, z: f32) -> bool {
 pub fn height_on(bridges: &[Bridge], x: f32, z: f32) -> Option<f32> {
     let b = bridges.iter().find(|b| covers(b, x, z))?;
     let t = local(b, x, z).0 / b.half_length;
-    Some(b.base + b.rise * (1.0 - t * t))
+    // Nearly level over the water, falling away to the banks.
+    Some(b.base + b.rise * (1.0 - t.powi(4)))
 }
 
 /// Whether a circle of radius `r` at (x, z) would crowd a bridge or the way onto it.

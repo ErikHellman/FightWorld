@@ -20,7 +20,7 @@ describe("bridges", () => {
   it("the deck arches from the banks", () => {
     expect(deckHeight([straight], 10, -5)).toBe(3.5);
     expect(deckHeight([straight], 10, 1)).toBeCloseTo(2);
-    expect(deckHeight([straight], 11, -2)).toBeCloseTo(2 + 1.5 * 0.75);
+    expect(deckHeight([straight], 11, -2)).toBeCloseTo(2 + 1.5 * 0.9375);
     expect(deckHeight([straight], 20, -5)).toBeNull();
   });
 });

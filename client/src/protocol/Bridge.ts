@@ -2,7 +2,7 @@
 
 /**
  * A bridge over a creek: a rectangle lying along `rot` in which nobody wades, and whose deck
- * arches from `base` at both ends to `base + rise` in the middle.
+ * rises from `base` at both ends to `base + rise` over the water.
  */
 export type Bridge = { 
 /**

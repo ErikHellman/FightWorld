@@ -41,7 +41,7 @@ fn the_deck_arches_from_the_banks() {
     assert_eq!(height_on(&[b], 10.0, -5.0), Some(3.5));
     assert!((height_on(&[b], 10.0, 1.0).unwrap() - 2.0).abs() < 1e-5);
     let half = height_on(&[b], 11.0, -2.0).unwrap();
-    assert!((half - (2.0 + 1.5 * 0.75)).abs() < 1e-5, "{half}");
+    assert!((half - (2.0 + 1.5 * 0.9375)).abs() < 1e-5, "{half}");
     assert_eq!(height_on(&[b], 20.0, -5.0), None);
 }
 

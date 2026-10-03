@@ -26,5 +26,5 @@ export function deckHeight(bridges: Bridge[], x: number, z: number): number | nu
   const b = bridges.find((b) => covers(b, x, z));
   if (!b) return null;
   const t = local(b, x, z).along / b.half_length;
-  return b.base + b.rise * (1 - t * t);
+  return b.base + b.rise * (1 - t ** 4);
 }
