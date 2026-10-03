@@ -1,10 +1,11 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
+use fightworld_game::combat::defs::MAX_RESOURCE;
 use fightworld_game::map::WorldMap;
 use fightworld_game::movement::{PLAYER_SPEED, TICK_DT, TICK_RATE};
 use fightworld_game::world::{MoveInput, World};
-use fightworld_protocol::{Character, EntityId, SelfState, ServerMsg, encode};
+use fightworld_protocol::{Character, EntityId, ServerMsg, encode};
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::MissedTickBehavior;
 
@@ -82,6 +83,10 @@ pub fn spawn_game(map: WorldMap) -> mpsc::Sender<Command> {
                 },
                 _ = interval.tick() => {
                     world.tick();
+                    let events = world.drain_events();
+                    if !events.is_empty() {
+                        broadcast(&mut world, &mut clients, &ServerMsg::Events { events });
+                    }
                     send_snapshots(&mut world, &mut clients);
                 }
             }
@@ -100,11 +105,15 @@ fn handle(world: &mut World, clients: &mut Clients, world_msg: &[u8], cmd: Comma
                 your_id: id,
                 tick_rate: TICK_RATE,
                 player_speed: PLAYER_SPEED,
-                max_resource: 0.0,
-                kit: Vec::new(),
+                max_resource: MAX_RESOURCE,
+                kit: World::kit_info(character.appearance.class),
             };
             let _ = out.try_send(encode(&welcome));
             let _ = out.try_send(world_msg.to_vec());
+            let deployed = world.deployed();
+            if !deployed.is_empty() {
+                let _ = out.try_send(encode(&ServerMsg::Events { events: deployed }));
+            }
             for info in world.infos() {
                 if info.id != id {
                     let _ = out.try_send(encode(&ServerMsg::Spawned { info }));
@@ -132,18 +141,18 @@ fn kick(world: &mut World, clients: &mut Clients, account_id: i64, reason: &str)
 }
 
 fn send_snapshots(world: &mut World, clients: &mut Clients) {
-    let entities = world.states();
     let tick = world.tick_count();
     let mut dead = vec![];
     for (&id, client) in clients.iter_mut() {
         match snapshot_action(client.out.capacity(), client.starved_ticks) {
             SnapshotAction::Send => {
                 client.starved_ticks = 0;
+                let Some(you) = world.self_state(id) else { continue };
                 let msg = ServerMsg::Snapshot {
                     tick,
                     last_input_seq: world.last_input_seq(id).unwrap_or(0),
-                    you: SelfState { resource: 0.0, cooldowns: [0.0; 5], speed_factor: 1.0 },
-                    entities: entities.clone(),
+                    you,
+                    entities: world.states_for(id),
                 };
                 if client.out.try_send(encode(&msg)).is_err() {
                     dead.push(id);

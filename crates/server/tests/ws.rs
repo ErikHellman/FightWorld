@@ -3,7 +3,7 @@ mod common;
 use std::time::Duration;
 
 use common::{TestServer, character, dev_login, save_character};
-use fightworld_protocol::{Action, ClassId, ClientMsg, EntityState, ServerMsg, decode, encode};
+use fightworld_protocol::{Action, ClassId, ClientMsg, EntityState, Event, ServerMsg, decode, encode};
 use fightworld_server::config::Config;
 use futures_util::{SinkExt, StreamExt};
 use tokio::net::TcpStream;
@@ -292,4 +292,61 @@ async fn replacing_the_character_ends_the_game_connection() {
             break;
         }
     }
+}
+
+#[tokio::test]
+async fn welcome_describes_the_kit() {
+    let server = start().await;
+    let cookie = dev_login(&server, "ada").await;
+    save_character(&server, &cookie, &character("Ada", ClassId::Mage)).await;
+    let mut ws = open(&server, Some(&cookie)).await.unwrap();
+    match recv(&mut ws).await {
+        Some(ServerMsg::Welcome { max_resource, kit, .. }) => {
+            assert_eq!(max_resource, 100.0);
+            let names: Vec<&str> = kit.iter().map(|s| s.name.as_str()).collect();
+            assert_eq!(names, ["Arcane Bolt", "Fireball", "Frost Nova", "Blink", "Dodge"]);
+        }
+        other => panic!("expected Welcome, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn a_shot_hurts_another_player_and_everyone_hears_about_it() {
+    let server = start().await;
+    let (mut mage, mage_id, _) = join(&server, "Ada", ClassId::Mage).await;
+    let (mut knight, knight_id, _) = join(&server, "Bob", ClassId::Knight).await;
+
+    let (_, entities) = snapshot_where(&mut mage, |_, e| e.len() == 2).await;
+    let (me, them) = (find(&entities, mage_id).clone(), find(&entities, knight_id).clone());
+    assert_eq!(them.hp, 140);
+
+    // Keep casting at the knight; the first bolts are absorbed by spawn protection.
+    let mut seq = 0;
+    let mut heard_damage = false;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    while !heard_damage {
+        assert!(tokio::time::Instant::now() < deadline, "no damage within 10 seconds");
+        seq += 1;
+        let aim = ClientMsg::Input {
+            seq,
+            move_x: 0.0,
+            move_z: 0.0,
+            aim_x: them.x - me.x,
+            aim_z: them.z - me.z,
+            action: Action::Attack,
+        };
+        send(&mut mage, &aim).await;
+        match recv(&mut mage).await {
+            Some(ServerMsg::Events { events }) => {
+                heard_damage = events
+                    .iter()
+                    .any(|e| matches!(e, Event::Damage { target, amount: 15, .. } if *target == knight_id));
+            }
+            Some(ServerMsg::Snapshot { you, .. }) => assert!(you.resource > 0.0),
+            _ => {}
+        }
+    }
+    // The victim sees its own health drop and hears the same event.
+    let (_, seen) = snapshot_where(&mut knight, |_, e| find(e, knight_id).hp < 140).await;
+    assert_eq!(find(&seen, knight_id).hp % 15, 140 % 15);
 }
