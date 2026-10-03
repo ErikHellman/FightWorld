@@ -3,6 +3,7 @@ mod common;
 use std::time::Duration;
 
 use common::{TestServer, character, dev_login, save_character};
+use fightworld_game::tavern::TAVERN;
 use fightworld_protocol::{
     Action, Body, ClassId, ClientMsg, EntityState, Event, FLAG_DEAD, InventoryView, ServerMsg, decode, encode,
 };
@@ -428,6 +429,51 @@ async fn monsters_appear_in_a_generated_world() {
             && let Body::Monster { .. } = info.body
         {
             assert!(info.level >= 1 && info.max_hp > 0 && !info.name.is_empty());
+            break;
+        }
+    }
+}
+
+/// Walks `id` toward the tavern's entrance until a snapshot shows it inside.
+async fn walk_into_the_tavern(ws: &mut Ws, id: u32) {
+    for seq in 1..=400 {
+        let (_, entities) = snapshot_where(ws, |_, es| es.iter().any(|e| e.id == id)).await;
+        let me = find(&entities, id);
+        if me.z > TAVERN.z - TAVERN.half_depth {
+            return;
+        }
+        let (dx, dz) = (TAVERN.entrance.x - me.x, TAVERN.entrance.z - me.z);
+        let len = dx.hypot(dz).max(1e-3);
+        let (move_x, move_z) = (dx / len, dz / len);
+        send(ws, &ClientMsg::Input { seq, move_x, move_z, aim_x: move_x, aim_z: move_z, action: Action::None }).await;
+    }
+    panic!("never reached the tavern");
+}
+
+#[tokio::test]
+async fn a_player_who_leaves_from_the_tavern_keeps_everything() {
+    let server = start().await;
+    let (mut ws, id, cookie) = join(&server, "Ada", ClassId::Knight).await;
+    walk_into_the_tavern(&mut ws, id).await;
+    send(&mut ws, &ClientMsg::LeaveGame).await;
+    loop {
+        match recv(&mut ws).await {
+            Some(ServerMsg::Rejected { reason }) => {
+                assert!(reason.contains("saved"), "{reason}");
+                break;
+            }
+            Some(ServerMsg::Events { events }) => {
+                assert!(!events.iter().any(|e| matches!(e, Event::Died { id: dead, .. } if *dead == id)));
+            }
+            Some(_) => {}
+            None => panic!("closed without a reason"),
+        }
+    }
+    expect_closed(&mut ws).await;
+    let (mut again, _) = connect(&server, &cookie).await;
+    loop {
+        if let Some(ServerMsg::Inventory { inventory }) = recv(&mut again).await {
+            assert!(inventory.offhand.is_some(), "the shield was not lost");
             break;
         }
     }

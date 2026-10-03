@@ -1,6 +1,7 @@
+use fightworld_game::items::defs::find;
 use fightworld_game::map::WorldMap;
 use fightworld_game::tavern::TAVERN;
-use fightworld_game::world::{MoveInput, SPAWN_PROTECTION_SECONDS, World};
+use fightworld_game::world::{LINGER_SECONDS, MoveInput, SPAWN_PROTECTION_SECONDS, World};
 use fightworld_protocol::{Action, Appearance, ClassId, EntityId, EntityState, Event, FLAG_PROTECTED, MonsterKind};
 
 fn world() -> World {
@@ -120,4 +121,34 @@ fn a_player_inside_cannot_dodge_or_use_skills_either() {
     }
     assert!(!w.drain_events().iter().any(|e| matches!(e, Event::Action { .. })));
     assert_eq!(w.self_state(id).unwrap().cooldowns, [0.0; 5]);
+}
+
+#[test]
+fn a_character_that_drops_or_signs_out_in_the_tavern_departs_unharmed() {
+    for sign_out in [false, true] {
+        let mut w = world();
+        let id = join_inside(&mut w, 0.0);
+        w.give_gold(id, 200);
+        w.give(id, find("gem").unwrap(), 3);
+        let before = w.progress(id).unwrap();
+        if sign_out {
+            w.leave(id);
+        } else {
+            w.disconnect(id);
+            run(&mut w, LINGER_SECONDS + 0.5);
+        }
+        let departed = w.drain_departed();
+        assert_eq!(departed, vec![(id, before)], "sign_out = {sign_out}");
+        assert!(!w.drain_events().iter().any(|e| matches!(e, Event::Died { .. })));
+    }
+}
+
+#[test]
+fn signing_out_outside_still_costs_the_death_drops() {
+    let mut w = world();
+    let id = join_at(&mut w, 0.0, 0.0);
+    w.give_gold(id, 200);
+    w.leave(id);
+    let (_, progress) = w.drain_departed().pop().unwrap();
+    assert_eq!(progress.inventory.gold, 100);
 }

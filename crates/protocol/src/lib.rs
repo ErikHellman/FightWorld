@@ -418,6 +418,8 @@ pub enum ClientMsg {
     UsePotion {
         kind: PotionKind,
     },
+    /// Saves and leaves the world; only heeded in the tavern.
+    LeaveGame,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -848,6 +850,7 @@ mod tests {
             ClientMsg::Unequip { slot: EquipSlot::OffHand },
             ClientMsg::DropItem { slot: 15 },
             ClientMsg::UsePotion { kind: PotionKind::Health },
+            ClientMsg::LeaveGame,
         ] {
             assert_eq!(decode::<ClientMsg>(&encode(&msg)).unwrap(), msg);
         }
