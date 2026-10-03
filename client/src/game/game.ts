@@ -169,11 +169,13 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
     // Nothing to frame until the first snapshot has placed our own character.
     if (!world || !predictor || !me) return;
     const dead = (me.flags & FLAG_DEAD) !== 0;
+    const turn = input.takeTurn();
+    world.turn(turn.dx, turn.dy);
 
     const r = consumeSteps(acc + frameDt, dt, MAX_STEPS_PER_FRAME);
     acc = r.remainder;
     for (let i = 0; i < r.steps; i++) {
-      const move = input.moveDir();
+      const move = input.moveDir(world.yaw);
       aim = input.aimDir(world.camera, predictor.pos, world.heightAt(predictor.pos.x, predictor.pos.z));
       const seq = predictor.applyLocal(move.x, move.z);
       const action = input.takeAction();
@@ -181,7 +183,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
     }
     predictor.decay(frameDt);
     const p = predictor.renderPos(acc / dt);
-    const move = input.moveDir();
+    const move = input.moveDir(world.yaw);
     me.x = p.x;
     me.z = p.z;
     if (!dead) me.view.object.rotation.y = Math.atan2(aim.x, aim.z);

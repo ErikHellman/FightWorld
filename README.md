@@ -43,6 +43,7 @@ TEST_DATABASE_URL=postgres://postgres:test@localhost:5433/postgres cargo test -p
 | Right click, Q, E | The three class skills |
 | Space | Dodge roll (brief invulnerability) |
 | Mouse wheel | Zoom |
+| Shift + mouse | Turn the camera |
 
 Skills cost the blue resource, which refills by itself. Dying costs nothing yet; you respawn after 5 seconds with 3 seconds of protection that ends when you attack. Every skill's numbers live in `crates/game/src/combat/defs.rs`.
 

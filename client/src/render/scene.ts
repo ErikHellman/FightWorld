@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { DISTANCE, Orbit, orbitOffset } from "../game/orbit";
 import type { WorldData } from "../protocol/WorldData";
 import { Heightfield } from "../world/heightfield";
 import { updateFade } from "./fade";
@@ -8,8 +9,6 @@ import { buildTerrain } from "./terrain";
 import { buildWater } from "./water";
 
 const SKY = 0x9fd8f5;
-const CAMERA_HEIGHT = 26;
-const CAMERA_BACK = 28;
 const MIN_ZOOM = 0.6;
 const MAX_ZOOM = 1.6;
 
@@ -19,6 +18,10 @@ export interface GameScene {
   heightAt(x: number, z: number): number;
   render(timeSeconds: number): void;
   follow(x: number, z: number): void;
+  /** Orbit the camera around the player by a mouse movement in pixels. */
+  turn(dx: number, dy: number): void;
+  /** The camera's heading around the player; 0 looks along -Z. */
+  readonly yaw: number;
   /** Where a world point appears on screen, in CSS pixels. */
   toScreen(x: number, y: number, z: number): { x: number; y: number; visible: boolean };
   dispose(): void;
@@ -41,6 +44,7 @@ export function createScene(canvas: HTMLCanvasElement, world: WorldData, props: 
   scene.add(buildTerrain(hf, world), water.mesh, buildProps(world, hf, props), buildFlowers(world, hf));
 
   const camera = new THREE.PerspectiveCamera(40, 1, 0.5, 400);
+  const orbit = new Orbit();
   let zoom = 1;
   const onWheel = (e: WheelEvent) => {
     e.preventDefault();
@@ -70,11 +74,16 @@ export function createScene(canvas: HTMLCanvasElement, world: WorldData, props: 
     },
     follow: (x, z) => {
       const y = hf.heightAt(x, z);
-      camera.position.set(x, y + CAMERA_HEIGHT * zoom, z + CAMERA_BACK * zoom);
+      const o = orbitOffset(orbit.yaw, orbit.pitch, DISTANCE * zoom);
+      camera.position.set(x + o.x, y + o.y, z + o.z);
       camera.lookAt(x, y + 1, z);
       camera.updateMatrixWorld();
       renderer.getDrawingBufferSize(bufferSize);
       updateFade(camera, bufferSize, chest.set(x, y + 1.2, z));
+    },
+    turn: (dx, dy) => orbit.turn(dx, dy),
+    get yaw() {
+      return orbit.yaw;
     },
     toScreen: (x, y, z) => {
       projected.set(x, y, z).project(camera);

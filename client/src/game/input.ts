@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import type { Action } from "../protocol/Action";
 import { ActionQueue } from "./actionQueue";
+import { toWorld } from "./orbit";
 import type { Vec2 } from "./prediction";
 
 const KEYS: Record<string, Vec2> = {
@@ -18,8 +19,11 @@ export class Input {
 
   private listeners = new AbortController();
   private actions = new ActionQueue();
+  /** Shift is held: mouse movement turns the camera and the aim stays where it was. */
+  private turning = false;
+  private turn = { dx: 0, dy: 0 };
 
-  constructor(canvas: HTMLCanvasElement) {
+  constructor(private canvas: HTMLCanvasElement) {
     const signal = this.listeners.signal;
     window.addEventListener("keydown", (e) => this.down.add(e.code), { signal });
     window.addEventListener("keyup", (e) => this.down.delete(e.code), { signal });
@@ -28,6 +32,7 @@ export class Input {
       () => {
         this.down.clear();
         this.actions.holdAttack(false);
+        this.stopTurning();
       },
       { signal },
     );
@@ -35,12 +40,46 @@ export class Input {
       "keydown",
       (e) => {
         if (e.repeat) return;
-        if (e.code === "KeyQ") this.actions.press("Skill2");
+        if (e.code === "ShiftLeft" || e.code === "ShiftRight") this.startTurning();
+        else if (e.code === "KeyQ") this.actions.press("Skill2");
         else if (e.code === "KeyE") this.actions.press("Skill3");
         else if (e.code === "Space") {
           e.preventDefault();
           this.actions.press("Dodge");
         }
+      },
+      { signal },
+    );
+    window.addEventListener(
+      "keyup",
+      (e) => {
+        if (e.code !== "ShiftLeft" && e.code !== "ShiftRight") return;
+        // The other Shift key keeps turning.
+        if (!this.down.has("ShiftLeft") && !this.down.has("ShiftRight")) this.stopTurning();
+      },
+      { signal },
+    );
+    // Esc or the browser can drop the lock at any time; a lock that lands after Shift
+    // was released is given straight back.
+    document.addEventListener(
+      "pointerlockchange",
+      () => {
+        if (document.pointerLockElement === canvas) {
+          if (!this.turning) document.exitPointerLock();
+        } else {
+          this.turning = false;
+        }
+      },
+      { signal },
+    );
+    // Locked or not, the raw deltas turn the camera; without the lock the cursor can
+    // wander off the canvas, so listen on the window.
+    window.addEventListener(
+      "mousemove",
+      (e) => {
+        if (!this.turning) return;
+        this.turn.dx += e.movementX;
+        this.turn.dy += e.movementY;
       },
       { signal },
     );
@@ -57,6 +96,7 @@ export class Input {
     canvas.addEventListener(
       "mousemove",
       (e) => {
+        if (this.turning) return;
         const r = canvas.getBoundingClientRect();
         this.mouse.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
       },
@@ -69,12 +109,36 @@ export class Input {
     return this.actions.take();
   }
 
+  /** Mouse movement in pixels spent turning the camera since the last call. */
+  takeTurn(): { dx: number; dy: number } {
+    const t = this.turn;
+    this.turn = { dx: 0, dy: 0 };
+    return t;
+  }
+
   dispose(): void {
+    this.stopTurning();
     this.listeners.abort();
   }
 
-  /** Movement direction in world space; the camera looks along -Z so W is -Z. */
-  moveDir(): Vec2 {
+  private startTurning(): void {
+    this.turning = true;
+    // Hiding and pinning the cursor keeps the aim under it while the world turns.
+    // Without the lock, turning still works from the deltas.
+    try {
+      Promise.resolve(this.canvas.requestPointerLock()).catch(() => {});
+    } catch {
+      // Not supported here.
+    }
+  }
+
+  private stopTurning(): void {
+    this.turning = false;
+    if (document.pointerLockElement === this.canvas) document.exitPointerLock();
+  }
+
+  /** Movement direction in world space; W moves up the screen for a camera at `yaw`. */
+  moveDir(yaw: number): Vec2 {
     let x = 0;
     let z = 0;
     for (const [code, d] of Object.entries(KEYS)) {
@@ -84,7 +148,7 @@ export class Input {
       }
     }
     const len = Math.hypot(x, z);
-    return len > 0 ? { x: x / len, z: z / len } : { x: 0, z: 0 };
+    return len > 0 ? toWorld({ x: x / len, z: z / len }, yaw) : { x: 0, z: 0 };
   }
 
   /** Direction from `from` to the point under the cursor on a horizontal plane at height `y`. */

@@ -60,7 +60,7 @@ Assets: `/Users/hellman/Documents/The Complete KayKit Collection v7` (CC0). Refe
 - Farm dressing: `building_grain`, haybale, wheelbarrow, trough (Hexagon props), carrot/lettuce/dirt_plot (Mystery Series 6, Farmers), flax flowers (Mixed Bag) plus instanced procedural flowers.
 - Layout zones: central village with tavern, farm, temple, graveyard with crypts, scattered homesteads. Buildings are solid colliders.
 - Tavern: door trigger moves the player to a separate interior zone built from `KAYKIT/KayKit Dungeon Pack 1.1/Assets/gltf/` (floor_wood, walls, bartop, keg, tables, candles). No combat or damage inside, no monsters, innkeeper NPC with shop, safe "Leave game". 3 s spawn protection on exit and on respawn.
-- Camera: fixed-angle isometric follow, scroll zoom, occluding trees/roofs fade.
+- Camera: follow camera turned with Shift + mouse, scroll zoom, occluding trees/roofs fade.
 - Clock: 24 real minutes per day (dawn 3, day 12, dusk 3, night 6), server-owned; client blends sun, sky, fog, and lights windows/torches at night. Night slightly raises monster spawn rate and level.
 - Rain: random, 3–6 minutes, a few times per hour; particles and darker light; cosmetic.
 
