@@ -1,5 +1,6 @@
 import type { Assets } from "../assets/load";
 import { Connection } from "../net/connection";
+import type { DayLengths } from "../protocol/DayLengths";
 import type { EntityInfo } from "../protocol/EntityInfo";
 import type { Event } from "../protocol/Event";
 import type { InventoryView } from "../protocol/InventoryView";
@@ -11,15 +12,22 @@ import { Drops } from "../render/drops";
 import { Effects } from "../render/effects";
 import type { EntityView, Held } from "../render/entityView";
 import { type GameScene, createScene } from "../render/scene";
+import { skyAt } from "../render/sky";
 import { label } from "../ui/bindings";
+import { createChat } from "../ui/chat";
+import { clockText } from "../ui/clock";
 import { type Hud, createHud } from "../ui/hud";
 import { createInventoryPanel } from "../ui/inventory";
 import { createItemIcons } from "../ui/itemIcons";
+import { createKillFeed, killLine } from "../ui/killFeed";
+import { createLeaderboard } from "../ui/leaderboard";
+import { type Minimap, createMinimap } from "../ui/minimap";
 import { Overlay } from "../ui/overlay";
 import { createShopPanel } from "../ui/shop";
 import { FLAG, plateName, statusLabel } from "../ui/status";
 import { arrivalYaw, inRoom } from "../world/tavern";
 import { firstOnly } from "./firstOnly";
+import { DayClock } from "./dayClock";
 import { consumeSteps } from "./fixedStep";
 import { Input } from "./input";
 import { SnapshotBuffer } from "./interpolation";
@@ -32,6 +40,8 @@ const FLAG_DEAD = FLAG.dead;
 /** Where nameplates and damage numbers sit above the ground. */
 const PLATE_HEIGHT = 3.3;
 const DAMAGE_HEIGHT = 2.4;
+/** Seconds the rain takes to set in or to clear. */
+const RAIN_FADE_SECONDS = 8;
 
 interface Entity {
   info: EntityInfo;
@@ -56,6 +66,19 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
   const icons = createItemIcons(assets.props);
   const panel = createInventoryPanel(hudRoot, (msg) => conn.send(msg), icons);
   const shop = createShopPanel(hudRoot, (msg) => conn.send(msg), icons);
+  const chat = createChat(
+    hudRoot,
+    (text) => conn.send({ type: "Chat", text }),
+    () => {
+      if (stopped) return;
+      input.typing = false;
+      // Back to the fight, unless a menu was open underneath.
+      if (!panel.open && !shop.open && input.device === "keyboard") input.capture();
+    },
+  );
+  const feed = createKillFeed(hudRoot);
+  const board = createLeaderboard(hudRoot, () => entities.get(myId)?.info.name ?? null);
+  let minimap: Minimap | null = null;
   let stopped = false;
   // The server closes the socket right after a rejection; keep the first reason.
   // Tear everything down so a later login starts from a clean canvas.
@@ -66,6 +89,10 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
     hud?.dispose();
     panel.dispose();
     shop.dispose();
+    chat.dispose();
+    feed.dispose();
+    board.dispose();
+    minimap?.dispose();
     icons.dispose();
     drops?.dispose();
     world?.dispose();
@@ -73,6 +100,12 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
   });
   let world: GameScene | null = null;
   let tavern: TavernData | null = null;
+  let day: DayLengths | null = null;
+  let dayClock: DayClock | null = null;
+  /** What the server last said of the sky; it may speak before the world has arrived. */
+  let sky = { seconds: 0, raining: false, heardAt: performance.now() };
+  /** How hard it rains on screen, easing toward what the server says. */
+  let rain = 0;
   let effects: Effects | null = null;
   let drops: Drops | null = null;
   let env: MoveEnv | null = null;
@@ -133,6 +166,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
   };
   // Clicking the world leaves the bags and the shop.
   input.onCaptureClick = () => {
+    chat.close();
     panel.close();
     shop.close();
     input.menuOpen = false;
@@ -145,6 +179,12 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
     } else if (command === "Inventory") {
       if (panel.open) closeMenus();
       else openMenu(panel);
+    } else if (command === "Leaderboard") board.toggle();
+    else if (command === "Minimap") minimap?.cycle();
+    else if (command === "Chat") {
+      input.typing = true;
+      input.release();
+      chat.open();
     } else if (command === "HealthPotion") conn.send({ type: "UsePotion", kind: "Health" });
     else if (command === "ResourcePotion") conn.send({ type: "UsePotion", kind: "Resource" });
   };
@@ -189,9 +229,15 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
       case "DropGone":
         drops?.handle(event);
         break;
-      case "Died":
+      case "Died": {
+        // Snapshots carry the dead flag; the feed tells who fell to whom.
+        const victim = entities.get(event.id)?.info;
+        const killer = event.killer === null ? null : (entities.get(event.killer)?.info ?? null);
+        const line = victim ? killLine(victim, killer) : null;
+        if (line) feed.add(line);
+        break;
+      }
       case "Respawned":
-        // Snapshots carry the dead flag; nothing else to do yet.
         break;
       default:
         effects?.handle(event);
@@ -212,10 +258,25 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
         env = moveEnvFromWorld(msg.world);
         world = createScene(canvas, msg.world, assets.props, assets.npc("Innkeeper"));
         tavern = msg.world.tavern;
+        day = msg.world.day;
+        dayClock = new DayClock(day.dawn + day.day + day.dusk + day.night);
+        dayClock.sync(sky.seconds, sky.heardAt);
+        rain = sky.raining ? 1 : 0;
         effects = new Effects(world.scene, world.heightAt, assets.props);
         drops = new Drops(world.scene, world.heightAt, assets.props, () => items);
         hud = createHud(hudRoot, kit, maxResource);
+        minimap = createMinimap(hudRoot, msg.world);
         hud.setDevice(input.device);
+        break;
+      case "Sky":
+        sky = { seconds: msg.seconds, raining: msg.raining, heardAt: performance.now() };
+        dayClock?.sync(sky.seconds, sky.heardAt);
+        break;
+      case "Chat":
+        chat.add(msg.from, msg.text);
+        break;
+      case "Leaderboard":
+        board.render(msg.entries);
         break;
       case "Rejected":
         end(msg.reason);
@@ -355,7 +416,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
     if (!dead) me.view.object.rotation.y = Math.atan2(aim.x, aim.z);
     me.view.setMoving(!dead && predictor.speedFactor > 0 && (move.x !== 0 || move.z !== 0));
     world.follow(p.x, p.z);
-    const menuOpen = panel.open || shop.open;
+    const menuOpen = panel.open || shop.open || chat.typing;
     // A pad plays without the mouse.
     hud?.setCaptured(input.captured || (input.device !== "keyboard" && !menuOpen), menuOpen);
 
@@ -380,12 +441,29 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
       overlay.place(id, plateAt, entity.hp / Math.max(1, entity.info.max_hp), statusLabel(entity.flags));
     }
 
+    const dots = [];
+    for (const [id, entity] of entities) {
+      const dead = (entity.flags & FLAG_DEAD) !== 0;
+      if (id !== myId && !dead && entity.view.object.visible) {
+        dots.push({ x: entity.x, z: entity.z, monster: entity.info.body.type === "Monster" });
+      }
+    }
+    minimap?.draw(p.x, p.z, aim.x, aim.z, dots);
+
     effects?.update(frameDt);
     drops?.update(frameDt);
     const near = dead ? null : drops?.nearest(p.x, p.z);
     const key = label("PickUp", input.device);
     hud?.setPrompt(nearInnkeeper(p.x, p.z) ? `${key}  Trade with the innkeeper` : near ? `${key}  Pick up ${near.label}` : "");
     hud?.setNotice(indoors ? "The Tavern \u2014 no fighting here. The innkeeper trades, and lets you leave the game safely." : "");
+    if (day && dayClock) {
+      const target = sky.raining ? 1 : 0;
+      rain += Math.max(-1, Math.min(1, (target - rain) * RAIN_FADE_SECONDS)) * (frameDt / RAIN_FADE_SECONDS);
+      rain = Math.max(0, Math.min(1, rain));
+      const seconds = dayClock.at(now);
+      world.setSky(skyAt(seconds, day, rain), rain);
+      hud?.setClock(clockText(seconds, day, sky.raining));
+    }
     world.render(now / 1000);
   };
   requestAnimationFrame(frame);

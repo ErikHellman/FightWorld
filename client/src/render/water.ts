@@ -11,18 +11,21 @@ void main() {
 
 const FRAGMENT = `
 uniform float uTime;
+uniform float uLight;
 varying vec2 vUv;
 void main() {
   float ripple = sin(vUv.y * 5.0 - uTime * 2.0 + sin(vUv.x * 6.2832) * 1.5) * 0.5 + 0.5;
   float bank = smoothstep(0.0, 0.25, 1.0 - abs(vUv.x - 0.5) * 2.0);
   vec3 color = mix(vec3(0.22, 0.58, 0.82), vec3(0.62, 0.88, 0.96), ripple * 0.35);
-  gl_FragColor = vec4(color, 0.82 * bank);
+  gl_FragColor = vec4(color * uLight, 0.82 * bank);
   #include <colorspace_fragment>
 }`;
 
 export interface Water {
   mesh: THREE.Mesh;
   update(timeSeconds: number): void;
+  /** The shader is unlit, so the sky tells it how bright the day is: 1 at noon. */
+  setLight(light: number): void;
 }
 
 /** A flat ribbon of water along each creek, sitting just above the bed. */
@@ -55,7 +58,7 @@ export function buildWater(hf: Heightfield, world: WorldData): Water {
   geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
   geometry.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
   geometry.setIndex(indices);
-  const uniforms = { uTime: { value: 0 } };
+  const uniforms = { uTime: { value: 0 }, uLight: { value: 1 } };
   const material = new THREE.ShaderMaterial({
     uniforms,
     vertexShader: VERTEX,
@@ -68,6 +71,9 @@ export function buildWater(hf: Heightfield, world: WorldData): Water {
     mesh: new THREE.Mesh(geometry, material),
     update: (timeSeconds) => {
       uniforms.uTime.value = timeSeconds;
+    },
+    setLight: (light) => {
+      uniforms.uLight.value = light;
     },
   };
 }

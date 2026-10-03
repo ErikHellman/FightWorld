@@ -104,6 +104,12 @@ impl World {
         std::mem::take(&mut self.changed).into_iter().filter_map(|id| self.info(id)).collect()
     }
 
+    /// A player's level, XP toward the next and kills: what the leaderboard ranks by.
+    pub fn standing(&self, id: EntityId) -> Option<(u32, u32, u32)> {
+        let (f, pilot) = (self.fighters.get(&id)?, self.pilots.get(&id)?);
+        Some((f.level, pilot.xp, pilot.kills))
+    }
+
     /// Players this player has slain.
     pub fn kills(&self, id: EntityId) -> Option<u32> {
         self.pilots.get(&id).map(|p| p.kills)

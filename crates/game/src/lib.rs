@@ -1,11 +1,14 @@
 //! Pure game simulation. No I/O.
 
+pub mod bridges;
+pub mod chat;
 pub mod clock;
 pub mod collision;
 pub mod combat;
 pub mod creeks;
 pub mod items;
 pub mod layout;
+pub mod leaderboard;
 pub mod map;
 pub mod models;
 pub mod monsters;
@@ -15,5 +18,6 @@ pub mod progress;
 pub mod rng;
 pub mod tavern;
 pub mod terrain;
+pub mod weather;
 pub mod world;
 pub mod zones;
