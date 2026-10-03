@@ -12,6 +12,8 @@ pub struct Config {
     /// The address players use, e.g. `https://play.example.com`. OAuth redirects go here.
     pub public_url: String,
     pub providers: Vec<Provider>,
+    /// Seconds a disconnected character stays in the world.
+    pub linger_seconds: f32,
 }
 
 fn env(name: &str) -> Option<String> {
@@ -46,6 +48,7 @@ impl Config {
                 .trim_end_matches('/')
                 .to_string(),
             providers,
+            linger_seconds: fightworld_game::world::LINGER_SECONDS,
         }
     }
 
@@ -58,6 +61,7 @@ impl Config {
             database_url: None,
             public_url: "http://localhost:8080".into(),
             providers: Vec::new(),
+            linger_seconds: 1.0,
         }
     }
 }

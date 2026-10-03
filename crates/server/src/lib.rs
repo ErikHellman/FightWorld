@@ -7,6 +7,7 @@ use tokio::sync::mpsc;
 use tower_http::services::{ServeDir, ServeFile};
 
 use crate::config::Config;
+use crate::game_loop::GameOptions;
 use crate::oauth::Provider;
 use crate::store::Store;
 
@@ -33,8 +34,14 @@ pub struct AppState {
     pub http: reqwest::Client,
 }
 
-/// Connects the store, starts the game loop and builds the router.
-pub async fn app(config: Config) -> Result<Router, String> {
+/// The running server: its routes, and the game loop's command channel.
+pub struct App {
+    pub router: Router,
+    pub game: mpsc::Sender<game_loop::Command>,
+}
+
+/// Connects the store, starts the saver and the game loop, and builds the router.
+pub async fn build(config: Config) -> Result<App, String> {
     let store = match &config.database_url {
         Some(url) => Store::postgres(url).await.map_err(|error| format!("database: {error:?}"))?,
         None => {
@@ -46,9 +53,11 @@ pub async fn app(config: Config) -> Result<Router, String> {
         Some(seed) => WorldMap::generate(seed),
         None => WorldMap::empty(WORLD_RADIUS),
     };
+    let options = GameOptions { monsters: config.world_seed.is_some(), linger_seconds: config.linger_seconds };
+    let game = game_loop::spawn_game(map, options, saver::spawn_saver(store.clone()));
     let http = reqwest::Client::builder().build().map_err(|error| format!("http client: {error}"))?;
     let state = AppState {
-        game: game_loop::spawn_game(map, config.world_seed.is_some()),
+        game: game.clone(),
         store,
         dev_login: config.dev_login,
         providers: Arc::new(config.providers),
@@ -57,11 +66,17 @@ pub async fn app(config: Config) -> Result<Router, String> {
         http,
     };
     let index = config.static_dir.join("index.html");
-    Ok(Router::new()
+    let router = Router::new()
         .route("/healthz", get(|| async { "ok" }))
         .route("/ws", get(ws::ws_handler))
         .merge(auth::routes(config.dev_login))
         .merge(api::routes())
         .fallback_service(ServeDir::new(&config.static_dir).fallback(ServeFile::new(index)))
-        .with_state(state))
+        .with_state(state);
+    Ok(App { router, game })
+}
+
+/// The router alone, for tests.
+pub async fn app(config: Config) -> Result<Router, String> {
+    Ok(build(config).await?.router)
 }

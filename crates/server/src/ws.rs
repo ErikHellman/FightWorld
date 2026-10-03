@@ -2,7 +2,7 @@ use axum::extract::State;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use fightworld_game::world::MoveInput;
+use fightworld_game::world::{MoveInput, Order, Progress};
 use fightworld_protocol::{Character, ClientMsg, decode};
 use futures_util::stream::SplitStream;
 use futures_util::{SinkExt, StreamExt};
@@ -10,7 +10,9 @@ use tokio::sync::{mpsc, oneshot};
 
 use crate::AppState;
 use crate::auth::{FOREIGN_ORIGIN, current_account, origin_allowed};
-use crate::game_loop::{Command, OUT_QUEUE};
+use crate::game_loop::{Command, Joined, OUT_QUEUE};
+use crate::progress::to_game;
+use crate::store::StoredProgress;
 
 const MAX_FRAME_BYTES: usize = 1024;
 
@@ -36,18 +38,27 @@ pub async fn ws_handler(ws: WebSocketUpgrade, State(state): State<AppState>, hea
             return StatusCode::INTERNAL_SERVER_ERROR.into_response();
         }
     };
-    ws.max_message_size(MAX_FRAME_BYTES).on_upgrade(move |socket| handle_socket(socket, state, account.id, character))
+    let stored = match state.store.progress(account.id).await {
+        Ok(stored) => stored.unwrap_or_else(StoredProgress::fresh),
+        Err(error) => {
+            tracing::error!("progress lookup failed: {error:?}");
+            return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+        }
+    };
+    let progress = to_game(&stored, character.appearance.class);
+    ws.max_message_size(MAX_FRAME_BYTES)
+        .on_upgrade(move |socket| handle_socket(socket, state, account.id, character, progress))
 }
 
-async fn handle_socket(socket: WebSocket, state: AppState, account_id: i64, character: Character) {
+async fn handle_socket(socket: WebSocket, state: AppState, account_id: i64, character: Character, progress: Progress) {
     let (mut sink, mut stream) = socket.split();
 
     let (out_tx, mut out_rx) = mpsc::channel::<Vec<u8>>(OUT_QUEUE);
     let (reply_tx, reply_rx) = oneshot::channel();
-    if state.game.send(Command::Join { account_id, character, out: out_tx, reply: reply_tx }).await.is_err() {
+    if state.game.send(Command::Join { account_id, character, progress, out: out_tx, reply: reply_tx }).await.is_err() {
         return;
     }
-    let Ok(id) = reply_rx.await else { return };
+    let Ok(Joined { conn, .. }) = reply_rx.await else { return };
 
     // Ends when the game loop drops this client's sender.
     let writer = tokio::spawn(async move {
@@ -60,19 +71,22 @@ async fn handle_socket(socket: WebSocket, state: AppState, account_id: i64, char
     });
 
     while let Some(msg) = next_client_msg(&mut stream).await {
-        #[allow(clippy::single_match)]
-        match msg {
+        let cmd = match msg {
             ClientMsg::Input { seq, move_x, move_z, aim_x, aim_z, action } => {
-                let input = MoveInput { seq, move_x, move_z, aim_x, aim_z, action };
-                if state.game.send(Command::Input { id, input }).await.is_err() {
-                    break;
-                }
+                Command::Input { conn, input: MoveInput { seq, move_x, move_z, aim_x, aim_z, action } }
             }
-            _ => {}
+            ClientMsg::PickUp => Command::Order { conn, order: Order::PickUp },
+            ClientMsg::Equip { slot } => Command::Order { conn, order: Order::Equip(slot) },
+            ClientMsg::Unequip { slot } => Command::Order { conn, order: Order::Unequip(slot) },
+            ClientMsg::DropItem { slot } => Command::Order { conn, order: Order::Drop(slot) },
+            ClientMsg::UsePotion { kind } => Command::Order { conn, order: Order::UsePotion(kind) },
+        };
+        if state.game.send(cmd).await.is_err() {
+            break;
         }
     }
 
-    let _ = state.game.send(Command::Leave { id }).await;
+    let _ = state.game.send(Command::Leave { conn }).await;
     let _ = writer.await;
 }
 

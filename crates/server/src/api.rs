@@ -71,7 +71,11 @@ async fn save_character(
     let character = validate_character(character).map_err(|reason| ApiError(StatusCode::BAD_REQUEST, reason))?;
     state.store.save_character(account.id, &character).await?;
     // A character already in the world is the old one; it has to come back in as the new one.
-    let kick = Command::Kick { account_id: account.id, reason: "Your character changed. Enter the world again." };
+    let kick = Command::Kick {
+        account_id: account.id,
+        reason: "Your character changed. Enter the world again.",
+        forfeit: false,
+    };
     let _ = state.game.send(kick).await;
     Ok(StatusCode::NO_CONTENT)
 }

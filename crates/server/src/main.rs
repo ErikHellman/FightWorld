@@ -1,7 +1,8 @@
 use std::net::SocketAddr;
 
-use fightworld_server::app;
 use fightworld_server::config::Config;
+use fightworld_server::game_loop::Command;
+use fightworld_server::{App, build};
 
 #[tokio::main]
 async fn main() {
@@ -28,8 +29,8 @@ async fn main() {
         );
         std::process::exit(1);
     }
-    let router = match app(config).await {
-        Ok(router) => router,
+    let App { router, game } = match build(config).await {
+        Ok(app) => app,
         Err(error) => {
             tracing::error!("could not start: {error}");
             std::process::exit(1);
@@ -44,4 +45,12 @@ async fn main() {
         })
         .await
         .expect("server error");
+
+    let (reply, saved) = tokio::sync::oneshot::channel();
+    if game.send(Command::SaveAll { reply }).await.is_ok()
+        && tokio::time::timeout(std::time::Duration::from_secs(5), saved).await.is_err()
+    {
+        tracing::error!("saving everyone at shutdown took too long");
+    }
+    tracing::info!("saved and stopped");
 }

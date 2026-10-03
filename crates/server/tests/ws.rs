@@ -3,7 +3,9 @@ mod common;
 use std::time::Duration;
 
 use common::{TestServer, character, dev_login, save_character};
-use fightworld_protocol::{Action, Body, ClassId, ClientMsg, EntityState, Event, ServerMsg, decode, encode};
+use fightworld_protocol::{
+    Action, Body, ClassId, ClientMsg, EntityState, Event, FLAG_DEAD, InventoryView, ServerMsg, decode, encode,
+};
 use fightworld_server::config::Config;
 use futures_util::{SinkExt, StreamExt};
 use tokio::net::TcpStream;
@@ -177,11 +179,11 @@ async fn joiner_is_told_about_existing_players_and_leavers() {
 }
 
 #[tokio::test]
-async fn a_second_connection_replaces_the_first() {
+async fn a_second_connection_takes_over_the_same_character() {
     let server = start().await;
     let (mut first, first_id, cookie) = join(&server, "Ada", ClassId::Knight).await;
     let (mut second, second_id) = connect(&server, &cookie).await;
-    assert_ne!(first_id, second_id);
+    assert_eq!(first_id, second_id, "the same character, not a new one");
 
     let mut told = false;
     while let Some(msg) = recv(&mut first).await {
@@ -191,8 +193,70 @@ async fn a_second_connection_replaces_the_first() {
         }
     }
     assert!(told, "the first connection was closed without an explanation");
-    let (_, entities) = snapshot_where(&mut second, |_, e| e.iter().all(|s| s.id != first_id)).await;
-    assert_eq!(entities.len(), 1);
+    // The first connection closing does not start the grace: well after it would have run out,
+    // the character is still there and alive.
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    let (_, entities) = snapshot_where(&mut second, |_, e| e.len() == 1).await;
+    assert_eq!(entities[0].id, second_id);
+    assert_eq!(entities[0].flags & FLAG_DEAD, 0);
+}
+
+/// Reads until the server sends the player's inventory.
+async fn inventory(ws: &mut Ws) -> InventoryView {
+    loop {
+        match recv(ws).await.expect("the connection closed before an inventory arrived") {
+            ServerMsg::Inventory { inventory } => return inventory,
+            _ => continue,
+        }
+    }
+}
+
+#[tokio::test]
+async fn the_catalogue_and_the_starter_kit_arrive_on_joining() {
+    let server = start().await;
+    let cookie = dev_login(&server, "ada").await;
+    save_character(&server, &cookie, &character("Ada", ClassId::Knight)).await;
+    let mut ws = open(&server, Some(&cookie)).await.unwrap();
+    let Some(ServerMsg::Welcome { items, kit, .. }) = recv(&mut ws).await else { panic!("expected Welcome") };
+    assert!(items.len() > 40);
+    assert!(items.iter().enumerate().all(|(i, item)| usize::from(item.id) == i));
+    assert_eq!(kit.iter().map(|s| s.unlock_level).collect::<Vec<_>>(), [1, 1, 3, 6, 1]);
+    let bag = inventory(&mut ws).await;
+    assert_eq!(bag.slots.len(), 16);
+    let weapon = bag.weapon.expect("a starter weapon");
+    assert_eq!(items[usize::from(weapon)].name, "Sword");
+}
+
+#[tokio::test]
+async fn reconnecting_within_the_grace_resumes_the_same_character() {
+    let server = start().await;
+    let (ws, id, cookie) = join(&server, "Ada", ClassId::Mage).await;
+    drop(ws);
+    let (mut again, again_id) = connect(&server, &cookie).await;
+    assert_eq!(again_id, id);
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    let (_, entities) = snapshot_where(&mut again, |_, e| !e.is_empty()).await;
+    assert_eq!(find(&entities, id).flags & FLAG_DEAD, 0, "it did not die at the end of the grace");
+}
+
+#[tokio::test]
+async fn signing_out_in_the_world_costs_the_death_drops() {
+    let server = start().await;
+    let (mut ws, _, cookie) = join(&server, "Ada", ClassId::Knight).await;
+    assert!(inventory(&mut ws).await.offhand.is_some());
+    let response =
+        common::client().post(format!("{}/auth/logout", server.http)).header("cookie", &cookie).send().await.unwrap();
+    assert_eq!(response.status(), 204);
+    expect_closed(&mut ws).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+
+    // The same dev account signs in again and finds its character poorer: the shield was the only
+    // worn item it could lose (a starter weapon is never lost).
+    let cookie = dev_login(&server, "Ada").await;
+    let (mut ws, _) = connect(&server, &cookie).await;
+    let bag = inventory(&mut ws).await;
+    assert_eq!(bag.offhand, None);
+    assert!(bag.weapon.is_some());
 }
 
 #[tokio::test]
