@@ -175,7 +175,7 @@ describe("the tavern", () => {
   });
 
   it("walks through the entrance and back out, as the server does", () => {
-    const p = new Predictor(field(250), 7, 0.05, { x: 0, z: -20.5 });
+    const p = new Predictor(field(250), 7, 0.05, { x: TAVERN.entrance.x, z: -20.5 });
     p.applyLocal(0, -1);
     expect(p.pos).toEqual({ x: TAVERN.entrance.to_x, z: TAVERN.entrance.to_z });
     const out = new Predictor(field(250), 7, 0.05, { x: 0, z: 994.2 });
@@ -184,15 +184,15 @@ describe("the tavern", () => {
   });
 
   it("shows a jump through a door at once, not as a streak across the map", () => {
-    const p = new Predictor(field(250), 7, 0.05, { x: 0, z: -20.5 });
+    const p = new Predictor(field(250), 7, 0.05, { x: TAVERN.entrance.x, z: -20.5 });
     p.applyLocal(0, -1);
     expect(p.renderPos(0)).toEqual({ x: TAVERN.entrance.to_x, z: TAVERN.entrance.to_z });
   });
 
   it("replays a door the server has not seen yet", () => {
-    const p = new Predictor(field(250), 7, 0.05, { x: 0, z: -20.5 });
+    const p = new Predictor(field(250), 7, 0.05, { x: TAVERN.entrance.x, z: -20.5 });
     p.applyLocal(0, -1);
-    p.reconcile({ x: 0, z: -20.5 }, 0);
+    p.reconcile({ x: TAVERN.entrance.x, z: -20.5 }, 0);
     expect(p.pos).toEqual({ x: TAVERN.entrance.to_x, z: TAVERN.entrance.to_z });
   });
 });

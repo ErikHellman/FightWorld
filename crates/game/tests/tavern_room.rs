@@ -61,7 +61,7 @@ fn the_tavern_stands_where_its_entrance_expects() {
     let gap = (TAVERN.entrance.x - tavern.x).hypot(TAVERN.entrance.z - tavern.z) - closest;
     assert!((0.0..TAVERN.entrance.radius).contains(&gap), "gap {gap}");
     // ...and walking straight at the door gets there.
-    let (mut x, mut z) = (TAVERN.entrance.to_x, -16.0);
+    let (mut x, mut z) = (TAVERN.entrance.x, -16.0);
     assert!(!map.blocked(TAVERN.exit.to_x, TAVERN.exit.to_z, PLAYER_RADIUS + 0.5));
     for _ in 0..100 {
         (x, z) = map.step(x, z, 0.0, -1.0, 7.0, 0.05);

@@ -16,7 +16,7 @@ describe("tavern", () => {
   });
 
   it("finds the doorway someone stands in, and never at an arrival", () => {
-    expect(passage(TAVERN, 0, -21.3)).toBe(TAVERN.entrance);
+    expect(passage(TAVERN, TAVERN.entrance.x, -21.3)).toBe(TAVERN.entrance);
     expect(passage(TAVERN, 0.5, 993.2)).toBe(TAVERN.exit);
     expect(passage(TAVERN, 0, 1000)).toBeNull();
     expect(passage(TAVERN, TAVERN.entrance.to_x, TAVERN.entrance.to_z)).toBeNull();
