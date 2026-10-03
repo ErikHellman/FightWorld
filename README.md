@@ -102,3 +102,7 @@ cd client && npm test
 ## Assets
 
 `node tools/import-assets/import.mjs` copies the files the game uses from the KayKit collection (set `KAYKIT_DIR` to its location) into `client/public/assets`. KayKit assets are by Kay Lousberg (www.kaylousberg.com), licensed CC0.
+
+## UI style
+
+The menus, panels and HUD follow the KayKit look: cream surfaces, thick brown outlines and a solid lip under anything raised. The colours and shapes are the custom properties at the top of `client/src/style.css`; use those rather than new hex values. Item pictures are drawn in the browser from each item's own model (`client/src/ui/itemIcons.ts`). The font is Fredoka (SIL Open Font License), bundled through `@fontsource-variable/fredoka`.

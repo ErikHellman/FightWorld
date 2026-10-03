@@ -18,6 +18,7 @@ import { createChat } from "../ui/chat";
 import { clockText } from "../ui/clock";
 import { type Hud, createHud } from "../ui/hud";
 import { createInventoryPanel } from "../ui/inventory";
+import { createItemIcons } from "../ui/itemIcons";
 import { createKillFeed, killLine } from "../ui/killFeed";
 import { createLeaderboard } from "../ui/leaderboard";
 import { type Minimap, createMinimap } from "../ui/minimap";
@@ -62,8 +63,9 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
   const overlay = new Overlay(hudRoot);
   let hud: Hud | null = null;
   const conn = new Connection();
-  const panel = createInventoryPanel(hudRoot, (msg) => conn.send(msg));
-  const shop = createShopPanel(hudRoot, (msg) => conn.send(msg));
+  const icons = createItemIcons(assets.props);
+  const panel = createInventoryPanel(hudRoot, (msg) => conn.send(msg), icons);
+  const shop = createShopPanel(hudRoot, (msg) => conn.send(msg), icons);
   const chat = createChat(
     hudRoot,
     (text) => conn.send({ type: "Chat", text }),
@@ -91,6 +93,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
     feed.dispose();
     board.dispose();
     minimap?.dispose();
+    icons.dispose();
     drops?.dispose();
     world?.dispose();
     onEnded(reason);
