@@ -1,6 +1,7 @@
+use fightworld_game::world::name_key;
 use fightworld_protocol::{Appearance, Character, ClassId, Gender};
 use fightworld_server::secrets::random_token;
-use fightworld_server::store::{Store, StoreError};
+use fightworld_server::store::{Store, StoreError, StoredItems, StoredProgress};
 
 /// The in-memory store always; PostgreSQL too when TEST_DATABASE_URL is set.
 async fn stores() -> Vec<Store> {
@@ -100,5 +101,41 @@ async fn name_uniqueness_ignores_case_beyond_ascii() {
         let name = unique("Åsa");
         store.save_character(a.id, &character(&name)).await.unwrap();
         assert_eq!(store.save_character(b.id, &character(&name.to_uppercase())).await, Err(StoreError::NameTaken));
+    }
+}
+
+#[tokio::test]
+async fn progress_is_saved_loaded_and_reset_by_a_new_character() {
+    for store in stores().await {
+        let account = store.upsert_account("dev", &unique("sub"), "Ada").await.unwrap();
+        assert_eq!(store.progress(account.id).await.unwrap(), None, "no character, no progress");
+        let name = unique("Hero");
+        store.save_character(account.id, &character(&name)).await.unwrap();
+        assert_eq!(store.progress(account.id).await.unwrap(), Some(StoredProgress::fresh()));
+
+        let saved = StoredProgress {
+            level: 9,
+            xp: 77,
+            gold: 1234,
+            kills: 3,
+            items: Some(StoredItems {
+                slots: vec![Some(("gem".into(), 2)), None],
+                weapon: Some("hunters_bow".into()),
+                offhand: None,
+                trinket: Some("lucky_coin".into()),
+            }),
+        };
+        store.save_progress(account.id, &name_key(&name), &saved).await.unwrap();
+        assert_eq!(store.progress(account.id).await.unwrap(), Some(saved.clone()));
+
+        store.save_character(account.id, &character(&unique("Other"))).await.unwrap();
+        assert_eq!(
+            store.progress(account.id).await.unwrap(),
+            Some(StoredProgress::fresh()),
+            "a new character starts afresh"
+        );
+        // A late save for the replaced character changes nothing.
+        store.save_progress(account.id, &name_key(&name), &saved).await.unwrap();
+        assert_eq!(store.progress(account.id).await.unwrap(), Some(StoredProgress::fresh()));
     }
 }

@@ -4,6 +4,7 @@ use std::time::{Duration, SystemTime};
 
 use fightworld_game::world::name_key;
 use fightworld_protocol::{Appearance, Character, ClassId, Gender};
+use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 
@@ -39,6 +40,7 @@ pub struct Memory {
     /// token hash -> (account id, expiry)
     sessions: HashMap<String, (i64, SystemTime)>,
     characters: HashMap<i64, Character>,
+    progress: HashMap<i64, StoredProgress>,
 }
 
 /// Accounts, sessions and characters. PostgreSQL in production; memory for tests and
@@ -47,6 +49,54 @@ pub struct Memory {
 pub enum Store {
     Memory(Arc<Mutex<Memory>>),
     Postgres(PgPool),
+}
+
+/// The items a character carries, by item key.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct StoredItems {
+    /// One entry per bag slot: (item key, count), or null for an empty slot.
+    pub slots: Vec<Option<(String, u8)>>,
+    pub weapon: Option<String>,
+    pub offhand: Option<String>,
+    pub trinket: Option<String>,
+}
+
+/// A character's earnings as stored.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StoredProgress {
+    pub level: u32,
+    pub xp: u32,
+    pub gold: u32,
+    pub kills: u32,
+    /// `None` until the character is first saved: it still carries the starter kit.
+    pub items: Option<StoredItems>,
+}
+
+impl StoredProgress {
+    pub fn fresh() -> Self {
+        Self { level: 1, xp: 0, gold: 0, kills: 0, items: None }
+    }
+}
+
+type ProgressRow = (i32, i64, i64, i32, Option<String>);
+
+/// Reads numbers back defensively: a negative or oversized value becomes 0 or the maximum.
+fn progress_from_row((level, xp, gold, kills, inventory): ProgressRow) -> StoredProgress {
+    let items = inventory.and_then(|json| match serde_json::from_str(&json) {
+        Ok(items) => Some(items),
+        Err(error) => {
+            // A broken inventory must not lock a player out; they get the starter kit instead.
+            tracing::error!("unreadable inventory: {error}");
+            None
+        }
+    });
+    StoredProgress {
+        level: u32::try_from(level).unwrap_or(1),
+        xp: u32::try_from(xp.max(0)).unwrap_or(u32::MAX),
+        gold: u32::try_from(gold.max(0)).unwrap_or(u32::MAX),
+        kills: u32::try_from(kills).unwrap_or(0),
+        items,
+    }
 }
 
 type CharacterRow = (String, String, String, i16, bool, bool);
@@ -213,6 +263,7 @@ impl Store {
                     return Err(StoreError::NameTaken);
                 }
                 memory.characters.insert(account_id, character.clone());
+                memory.progress.remove(&account_id);
                 Ok(())
             }
             Store::Postgres(pool) => {
@@ -224,7 +275,8 @@ impl Store {
                      ON CONFLICT (account_id) DO UPDATE SET name = EXCLUDED.name, \
                      name_key = EXCLUDED.name_key, class = EXCLUDED.class, \
                      gender = EXCLUDED.gender, color_scheme = EXCLUDED.color_scheme, \
-                     show_headgear = EXCLUDED.show_headgear, show_back = EXCLUDED.show_back, updated_at = now()",
+                     show_headgear = EXCLUDED.show_headgear, show_back = EXCLUDED.show_back, \
+                     level = 1, xp = 0, gold = 0, kills = 0, inventory = NULL, updated_at = now()",
                 )
                 .bind(account_id)
                 .bind(&character.name)
@@ -243,6 +295,66 @@ impl Store {
                     }
                     Err(error) => Err(error.into()),
                 }
+            }
+        }
+    }
+
+    /// The progress of the account's character; `None` when it has no character.
+    pub async fn progress(&self, account_id: i64) -> Result<Option<StoredProgress>, StoreError> {
+        match self {
+            Store::Memory(memory) => {
+                let memory = memory.lock().unwrap();
+                if !memory.characters.contains_key(&account_id) {
+                    return Ok(None);
+                }
+                Ok(Some(memory.progress.get(&account_id).cloned().unwrap_or_else(StoredProgress::fresh)))
+            }
+            Store::Postgres(pool) => {
+                let row: Option<ProgressRow> = sqlx::query_as(
+                    "SELECT level, xp, gold, kills, inventory::text FROM characters WHERE account_id = $1",
+                )
+                .bind(account_id)
+                .fetch_optional(pool)
+                .await?;
+                Ok(row.map(progress_from_row))
+            }
+        }
+    }
+
+    /// Saves progress for the account's character, if that character still goes by `wanted_key`
+    /// (a character replaced in the meantime is left alone).
+    pub async fn save_progress(
+        &self,
+        account_id: i64,
+        wanted_key: &str,
+        progress: &StoredProgress,
+    ) -> Result<(), StoreError> {
+        match self {
+            Store::Memory(memory) => {
+                let mut memory = memory.lock().unwrap();
+                let current = memory.characters.get(&account_id).map(|c| name_key(&c.name));
+                if current.as_deref() == Some(wanted_key) {
+                    memory.progress.insert(account_id, progress.clone());
+                }
+                Ok(())
+            }
+            Store::Postgres(pool) => {
+                let inventory =
+                    progress.items.as_ref().map(|items| serde_json::to_string(items).expect("items serialise"));
+                sqlx::query(
+                    "UPDATE characters SET level = $3, xp = $4, gold = $5, kills = $6, inventory = $7::jsonb, \
+                     updated_at = now() WHERE account_id = $1 AND name_key = $2",
+                )
+                .bind(account_id)
+                .bind(wanted_key)
+                .bind(i32::try_from(progress.level).unwrap_or(i32::MAX))
+                .bind(i64::from(progress.xp))
+                .bind(i64::from(progress.gold))
+                .bind(i32::try_from(progress.kills).unwrap_or(i32::MAX))
+                .bind(inventory)
+                .execute(pool)
+                .await?;
+                Ok(())
             }
         }
     }

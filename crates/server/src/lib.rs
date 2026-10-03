@@ -15,6 +15,8 @@ pub mod auth;
 pub mod config;
 pub mod game_loop;
 pub mod oauth;
+pub mod progress;
+pub mod saver;
 pub mod secrets;
 pub mod store;
 pub mod ws;
