@@ -6,6 +6,7 @@ import type { InventoryView } from "../protocol/InventoryView";
 import type { ItemInfo } from "../protocol/ItemInfo";
 import type { ServerMsg } from "../protocol/ServerMsg";
 import type { SkillInfo } from "../protocol/SkillInfo";
+import type { TavernData } from "../protocol/TavernData";
 import { Drops } from "../render/drops";
 import { Effects } from "../render/effects";
 import type { EntityView, Held } from "../render/entityView";
@@ -14,6 +15,7 @@ import { type Hud, createHud } from "../ui/hud";
 import { createInventoryPanel } from "../ui/inventory";
 import { Overlay } from "../ui/overlay";
 import { FLAG, plateName, statusLabel } from "../ui/status";
+import { arrivalYaw, inRoom } from "../world/tavern";
 import { firstOnly } from "./firstOnly";
 import { consumeSteps } from "./fixedStep";
 import { Input } from "./input";
@@ -63,6 +65,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
     onEnded(reason);
   });
   let world: GameScene | null = null;
+  let tavern: TavernData | null = null;
   let effects: Effects | null = null;
   let drops: Drops | null = null;
   let env: MoveEnv | null = null;
@@ -154,7 +157,8 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
         break;
       case "World":
         env = moveEnvFromWorld(msg.world);
-        world = createScene(canvas, msg.world, assets.props);
+        world = createScene(canvas, msg.world, assets.props, assets.npc("Innkeeper"));
+        tavern = msg.world.tavern;
         effects = new Effects(world.scene, world.heightAt, assets.props);
         drops = new Drops(world.scene, world.heightAt, assets.props, () => items);
         hud = createHud(hudRoot, kit, maxResource);
@@ -251,6 +255,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
   let acc = 0;
   // Start looking where the camera does, away from it.
   let aim = forward(0);
+  let indoors = false;
 
   const frame = (now: number) => {
     if (stopped) return;
@@ -276,6 +281,14 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
     }
     predictor.decay(frameDt);
     const p = predictor.renderPos(acc / dt);
+    const inside = tavern !== null && inRoom(tavern, p.x, p.z);
+    if (inside !== indoors) {
+      indoors = inside;
+      world.setIndoors(inside);
+      // Look the way the door leads, so the room (or the plaza) opens up in front of the player.
+      if (tavern) world.setYaw(arrivalYaw(inside ? tavern.entrance : tavern.exit));
+      aim = forward(world.yaw);
+    }
     const move = input.moveDir(world.yaw);
     me.x = p.x;
     me.z = p.z;

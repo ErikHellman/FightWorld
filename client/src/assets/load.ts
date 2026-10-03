@@ -1,8 +1,9 @@
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { loadCharacterFactory } from "../render/characters";
 import { LARGE_ACTIONS, MEDIUM_ACTIONS, loadClips, requiredClips } from "../render/clips";
-import type { MonsterFactory, ViewFactory } from "../render/entityView";
+import type { EntityView, MonsterFactory, ViewFactory } from "../render/entityView";
 import { loadMonsterFactory } from "../render/monsters";
+import { loadNpcFactory } from "../render/npcs";
 import { type PropLibrary, loadProps } from "../render/props";
 import type { Manifest } from "./manifest";
 
@@ -10,6 +11,8 @@ export interface Assets {
   characters: ViewFactory;
   monsters: MonsterFactory;
   props: PropLibrary;
+  /** A scenery character by its name in the manifest's `npcs`. */
+  npc: (name: string) => EntityView;
 }
 
 export async function loadAssets(): Promise<Assets> {
@@ -20,9 +23,10 @@ export async function loadAssets(): Promise<Assets> {
     loadClips(manifest.animations, loader, requiredClips(MEDIUM_ACTIONS)),
     loadClips(manifest.large_animations, loader, requiredClips(LARGE_ACTIONS)),
   ]);
-  const [characters, monsters] = await Promise.all([
+  const [characters, monsters, npc] = await Promise.all([
     loadCharacterFactory(manifest, loader, props, medium),
     loadMonsterFactory(manifest, loader, props, { medium, large }),
+    loadNpcFactory(manifest.npcs, loader, medium),
   ]);
-  return { characters, monsters, props };
+  return { characters, monsters, props, npc };
 }

@@ -1,11 +1,10 @@
 import * as THREE from "three";
 import type { WorldData } from "../protocol/WorldData";
-import type { Heightfield } from "../world/heightfield";
 
 const PETALS = [0xff6f91, 0xffd166, 0xffffff, 0xc77dff, 0xff9f1c, 0x74c0fc];
 
 /** KayKit has a single flower model, so meadow flowers are built here: a stem and a coloured head. */
-export function buildFlowers(world: WorldData, hf: Heightfield): THREE.Group {
+export function buildFlowers(world: WorldData, heightAt: (x: number, z: number) => number): THREE.Group {
   const group = new THREE.Group();
   const index = world.models.findIndex((m) => m.name === "proc_flower");
   const placements = world.placements.filter((p) => p.model === index);
@@ -22,7 +21,7 @@ export function buildFlowers(world: WorldData, hf: Heightfield): THREE.Group {
   const color = new THREE.Color();
   placements.forEach((p, i) => {
     rotation.setFromAxisAngle(up, p.rot);
-    matrix.compose(new THREE.Vector3(p.x, hf.heightAt(p.x, p.z), p.z), rotation, new THREE.Vector3().setScalar(p.scale));
+    matrix.compose(new THREE.Vector3(p.x, heightAt(p.x, p.z), p.z), rotation, new THREE.Vector3().setScalar(p.scale));
     stems.setMatrixAt(i, matrix);
     heads.setMatrixAt(i, matrix);
     // Pick a petal colour that is stable for this flower.
