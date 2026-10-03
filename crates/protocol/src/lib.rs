@@ -209,6 +209,21 @@ pub struct Character {
     pub appearance: Appearance,
 }
 
+/// One row of the leaderboard.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct LeaderboardEntry {
+    pub name: String,
+    pub class: ClassId,
+    pub level: u32,
+    /// XP earned toward the next level.
+    pub xp: u32,
+    /// Players this character has slain.
+    pub kills: u32,
+    /// In the world right now.
+    pub online: bool,
+}
+
 /// A way to sign in, as listed by `GET /auth/providers`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export)]
@@ -624,6 +639,10 @@ pub enum ServerMsg {
     Chat {
         from: String,
         text: String,
+    },
+    /// The highest characters, best first. Sent on joining and whenever it changes.
+    Leaderboard {
+        entries: Vec<LeaderboardEntry>,
     },
 }
 

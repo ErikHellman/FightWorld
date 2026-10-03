@@ -8,6 +8,7 @@ pub mod combat;
 pub mod creeks;
 pub mod items;
 pub mod layout;
+pub mod leaderboard;
 pub mod map;
 pub mod models;
 pub mod monsters;

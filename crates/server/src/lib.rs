@@ -3,6 +3,7 @@ use std::sync::Arc;
 use axum::Router;
 use axum::routing::get;
 use fightworld_game::map::{WORLD_RADIUS, WorldMap};
+use fightworld_protocol::LeaderboardEntry;
 use tokio::sync::mpsc;
 use tower_http::services::{ServeDir, ServeFile};
 
@@ -21,6 +22,10 @@ pub mod saver;
 pub mod secrets;
 pub mod store;
 pub mod ws;
+
+/// Stored characters the leaderboard starts from: twice what it shows, so that rows which leave
+/// it (a re-rolled character) have others to take their place.
+const LEADERBOARD_SEED_ROWS: u32 = 40;
 
 #[derive(Clone)]
 pub struct AppState {
@@ -53,7 +58,24 @@ pub async fn build(config: Config) -> Result<App, String> {
         Some(seed) => WorldMap::generate(seed),
         None => WorldMap::empty(WORLD_RADIUS),
     };
-    let options = GameOptions { monsters: config.world_seed.is_some(), linger_seconds: config.linger_seconds };
+    let ranked =
+        store.top_characters(LEADERBOARD_SEED_ROWS).await.map_err(|error| format!("leaderboard: {error:?}"))?;
+    let standings = ranked
+        .into_iter()
+        .map(|r| {
+            let entry = LeaderboardEntry {
+                name: r.name,
+                class: r.class,
+                level: r.level,
+                xp: r.xp,
+                kills: r.kills,
+                online: false,
+            };
+            (r.account_id, entry)
+        })
+        .collect();
+    let options =
+        GameOptions { monsters: config.world_seed.is_some(), linger_seconds: config.linger_seconds, standings };
     let game = game_loop::spawn_game(map, options, saver::spawn_saver(store.clone()));
     let http = reqwest::Client::builder().build().map_err(|error| format!("http client: {error}"))?;
     let state = AppState {
