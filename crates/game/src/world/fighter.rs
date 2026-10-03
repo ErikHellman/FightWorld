@@ -38,6 +38,8 @@ pub(super) struct Fighter {
     pub radius: f32,
     /// Multiplier on the damage its actions deal.
     pub power: f32,
+    /// Resource regained per second.
+    pub regen: f32,
     pub x: f32,
     pub z: f32,
     pub facing: f32,
@@ -70,6 +72,7 @@ impl Fighter {
             max_hp,
             radius,
             power: 1.0,
+            regen: RESOURCE_REGEN,
             x: 0.0,
             z: 0.0,
             facing: 0.0,
@@ -111,7 +114,7 @@ impl Fighter {
         }
         self.lock = (self.lock - dt).max(0.0);
         self.hp = (self.hp + self.statuses.tick(dt)).min(self.max_hp);
-        self.resource = (self.resource + RESOURCE_REGEN * dt).min(MAX_RESOURCE);
+        self.resource = (self.resource + self.regen * dt).min(MAX_RESOURCE);
     }
 
     /// Loses the swing being wound up, the leap in progress and any remembered press.

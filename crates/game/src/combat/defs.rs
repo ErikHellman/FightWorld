@@ -7,8 +7,8 @@ pub const MAX_RESOURCE: f32 = 100.0;
 pub const RESOURCE_REGEN: f32 = 8.0;
 /// Level at which each of the three skills unlocks.
 pub const SKILL_UNLOCK_LEVELS: [u32; 3] = [1, 3, 6];
-/// Until levelling exists (Plan 6) every character has all its skills.
-pub const STARTING_LEVEL: u32 = 6;
+/// New characters start here; skills unlock at SKILL_UNLOCK_LEVELS.
+pub const STARTING_LEVEL: u32 = 1;
 /// Index of the dodge in cooldown arrays: attack is 0, skills are 1-3.
 pub const SLOT_DODGE: usize = 4;
 /// Share of damage that gets through a block.

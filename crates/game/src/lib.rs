@@ -11,6 +11,7 @@ pub mod models;
 pub mod monsters;
 pub mod movement;
 pub mod noise;
+pub mod progress;
 pub mod rng;
 pub mod terrain;
 pub mod world;

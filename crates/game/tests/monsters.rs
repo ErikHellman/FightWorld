@@ -17,6 +17,7 @@ fn world() -> World {
 /// A player of `class` at (x, z) facing `facing` (0 is +Z), with spawn protection already over.
 fn join(w: &mut World, class: ClassId, x: f32, z: f32, facing: f32) -> EntityId {
     let id = w.add_player("P", Appearance { class, color_scheme: 0, show_headgear: true, show_back: true });
+    w.set_level(id, 6);
     w.place(id, x, z, facing);
     w.end_protection(id);
     id

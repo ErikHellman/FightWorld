@@ -163,19 +163,11 @@ impl World {
         let amount = if f.statuses.has(StatusKind::Block) { amount * BLOCK_FACTOR } else { amount };
         let amount = amount.round().max(1.0).min(f.hp.ceil());
         f.hp = (f.hp - amount).max(0.0);
-        self.events.push(Event::Damage { target, amount: amount as u16, x: f.x, z: f.z });
-        if f.hp <= 0.0 {
-            let player = self.pilots.contains_key(&target);
-            f.die(if player { RESPAWN_SECONDS } else { CORPSE_SECONDS });
-            if let Some(pilot) = self.pilots.get_mut(&target) {
-                pilot.inputs.clear();
-            }
-            if let Some(brain) = self.brains.get_mut(&target) {
-                brain.target = None;
-            }
-            // A killer who has left the world gets no credit.
-            let killer = source.filter(|s| *s != target && self.fighters.contains_key(s));
-            self.events.push(Event::Died { id: target, killer });
+        let (x, z, died) = (f.x, f.z, f.hp <= 0.0);
+        self.events.push(Event::Damage { target, amount: amount as u16, x, z });
+        self.remember(source, target, amount);
+        if died {
+            self.kill(target, source);
         } else if let Some(source) = source
             && self.pilots.contains_key(&source)
             && let Some(brain) = self.brains.get_mut(&target)
@@ -184,6 +176,26 @@ impl World {
             // A monster hit by a player while it fights nobody turns on them, however far away they are.
             brain.target = Some(source);
         }
+    }
+
+    /// Everything a death sets off: the fall, the credit and the XP.
+    pub(super) fn kill(&mut self, target: EntityId, source: Option<EntityId>) {
+        let player = self.pilots.contains_key(&target);
+        if let Some(f) = self.fighters.get_mut(&target) {
+            f.hp = 0.0;
+            f.die(if player { RESPAWN_SECONDS } else { CORPSE_SECONDS });
+        }
+        if let Some(pilot) = self.pilots.get_mut(&target) {
+            pilot.inputs.clear();
+        }
+        if let Some(brain) = self.brains.get_mut(&target) {
+            brain.target = None;
+        }
+        // A killer who has left the world gets no credit.
+        let killer = source.filter(|s| *s != target && self.fighters.contains_key(s));
+        self.events.push(Event::Died { id: target, killer });
+        self.award_xp(target);
+        self.count_kill(killer, target);
     }
 
     fn afflict(&mut self, target: EntityId, kind: StatusKind, secs: f32) {

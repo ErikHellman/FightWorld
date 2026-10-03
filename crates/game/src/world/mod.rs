@@ -3,9 +3,10 @@
 mod combat;
 mod fighter;
 mod monsters;
+mod progression;
 mod spawner;
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use fightworld_protocol::{
     Action, Appearance, Body, ClassId, EntityId, EntityInfo, EntityState, Event, MonsterKind, SelfState, SkillInfo,
@@ -14,12 +15,15 @@ use fightworld_protocol::{
 use crate::clock::{Clock, START_SECONDS};
 use crate::combat::defs::{DODGE, SKILL_UNLOCK_LEVELS, STARTING_LEVEL, kit};
 use crate::combat::status::StatusKind;
+use crate::items::inventory::Inventory;
 use crate::map::{PLAYER_RADIUS, WorldMap};
 use crate::movement::{PLAYER_SPEED, TICK_DT};
+use crate::progress::xp_to_next;
 use crate::rng::Rng;
 use combat::{Deployable, Projectile};
 use fighter::{Fighter, Job, Start, advance_actions, start_action};
 use monsters::Brain;
+use progression::DamageLog;
 
 pub use monsters::WANDER_RADIUS;
 
@@ -97,6 +101,10 @@ struct Pilot {
     input_credit: usize,
     idle_ticks: u32,
     last_input_seq: u32,
+    xp: u32,
+    /// Players this one has slain.
+    kills: u32,
+    inventory: Inventory,
 }
 
 pub struct World {
@@ -124,6 +132,10 @@ pub struct World {
     spawn_cooldown: f32,
     /// Kinds that may not spawn yet, with the seconds left.
     respawn_delays: BTreeMap<MonsterKind, f32>,
+    /// Who has hurt each fighter lately.
+    damage_log: BTreeMap<EntityId, DamageLog>,
+    /// Players whose level or held gear changed since the last `drain_changed`.
+    changed: BTreeSet<EntityId>,
 }
 
 impl World {
@@ -146,6 +158,8 @@ impl World {
             spawning: false,
             spawn_cooldown: 0.0,
             respawn_delays: BTreeMap::new(),
+            damage_log: BTreeMap::new(),
+            changed: BTreeSet::new(),
         }
     }
 
@@ -181,9 +195,17 @@ impl World {
         (f.x, f.z) = (angle.cos() * SPAWN_RADIUS, angle.sin() * SPAWN_RADIUS);
         f.statuses.add(StatusKind::Invulnerable, SPAWN_PROTECTION_SECONDS);
         self.fighters.insert(id, f);
-        let pilot =
-            Pilot { inputs: VecDeque::new(), input_credit: MAX_INPUTS_PER_TICK, idle_ticks: 0, last_input_seq: 0 };
+        let pilot = Pilot {
+            inputs: VecDeque::new(),
+            input_credit: MAX_INPUTS_PER_TICK,
+            idle_ticks: 0,
+            last_input_seq: 0,
+            xp: 0,
+            kills: 0,
+            inventory: Inventory::starter(appearance.class),
+        };
         self.pilots.insert(id, pilot);
+        self.refresh_stats(id);
         id
     }
 
@@ -235,6 +257,7 @@ impl World {
         }
         self.step_projectiles();
         self.step_deployables();
+        self.forget_old_damage();
         self.respawn_due();
         self.remove_corpses();
         self.spawn_monsters();
@@ -298,11 +321,16 @@ impl World {
     }
 
     pub fn info(&self, id: EntityId) -> Option<EntityInfo> {
-        self.fighters.get(&id).map(|f| f.info(id))
+        let mut info = self.fighters.get(&id)?.info(id);
+        if let Some(pilot) = self.pilots.get(&id) {
+            info.weapon = pilot.inventory.weapon;
+            info.offhand = pilot.inventory.offhand;
+        }
+        Some(info)
     }
 
     pub fn infos(&self) -> Vec<EntityInfo> {
-        self.fighters.iter().map(|(&id, f)| f.info(id)).collect()
+        self.fighters.keys().filter_map(|&id| self.info(id)).collect()
     }
 
     /// Every fighter, hidden or not.
@@ -325,14 +353,14 @@ impl World {
 
     /// What only a player is told about themself.
     pub fn self_state(&self, id: EntityId) -> Option<SelfState> {
-        let f = self.fighters.get(&id).filter(|_| self.pilots.contains_key(&id))?;
+        let (f, pilot) = (self.fighters.get(&id)?, self.pilots.get(&id)?);
         Some(SelfState {
             resource: f.resource,
             cooldowns: f.cooldowns,
             speed_factor: f.speed_factor(),
             level: f.level,
-            xp: 0,
-            xp_next: 0,
+            xp: pilot.xp,
+            xp_next: xp_to_next(f.level),
             potion_cooldown: 0.0,
         })
     }
@@ -371,10 +399,16 @@ impl World {
         }
     }
 
+    /// Sets the level and nothing else: stats stay as they were. For tests.
     pub fn set_level(&mut self, id: EntityId, level: u32) {
         if let Some(f) = self.fighters.get_mut(&id) {
             f.level = level;
         }
+    }
+
+    /// Damage from `source` as if one of its attacks had landed. For tests.
+    pub fn hit(&mut self, source: EntityId, target: EntityId, amount: f32) {
+        self.damage(Some(source), target, amount);
     }
 
     /// Damage from nowhere, as if the world itself struck.
@@ -393,6 +427,7 @@ impl World {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::items::defs::{starter_offhand, starter_weapon};
     use crate::movement::{PLAYER_SPEED, TICK_DT};
 
     fn look(class: ClassId) -> Appearance {
@@ -576,10 +611,10 @@ mod tests {
             id,
             name: "Bo".into(),
             body: Body::Player { appearance: look(ClassId::Druid) },
-            level: STARTING_LEVEL,
+            level: 1,
             max_hp: 100,
-            weapon: None,
-            offhand: None,
+            weapon: Some(starter_weapon(ClassId::Druid)),
+            offhand: Some(starter_offhand(ClassId::Druid)),
         };
         assert_eq!(world.info(id), Some(expected));
         assert_eq!(world.infos().len(), 1);
