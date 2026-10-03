@@ -220,6 +220,11 @@ impl World {
             .filter(|id| self.fighters.get(id).is_some_and(|f| f.dead_for.is_some_and(|left| left <= 1e-4)))
             .collect();
         for id in gone {
+            if let Some(brain) = self.brains.get(&id)
+                && brain.def.respawn_delay > 0.0
+            {
+                self.respawn_delays.insert(brain.def.kind, brain.def.respawn_delay);
+            }
             self.remove_monster(id);
         }
     }

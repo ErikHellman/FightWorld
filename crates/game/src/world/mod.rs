@@ -3,13 +3,15 @@
 mod combat;
 mod fighter;
 mod monsters;
+mod spawner;
 
 use std::collections::{BTreeMap, VecDeque};
 
 use fightworld_protocol::{
-    Action, Appearance, Body, ClassId, EntityId, EntityInfo, EntityState, Event, SelfState, SkillInfo,
+    Action, Appearance, Body, ClassId, EntityId, EntityInfo, EntityState, Event, MonsterKind, SelfState, SkillInfo,
 };
 
+use crate::clock::{Clock, START_SECONDS};
 use crate::combat::defs::{DODGE, STARTING_LEVEL, kit};
 use crate::combat::status::StatusKind;
 use crate::map::{PLAYER_RADIUS, WorldMap};
@@ -115,6 +117,13 @@ pub struct World {
     projectiles: Vec<Projectile>,
     deployables: Vec<Deployable>,
     events: Vec<Event>,
+    clock: Clock,
+    /// Whether the world fills itself with monsters.
+    spawning: bool,
+    /// Seconds until the next spawn may happen.
+    spawn_cooldown: f32,
+    /// Kinds that may not spawn yet, with the seconds left.
+    respawn_delays: BTreeMap<MonsterKind, f32>,
 }
 
 impl World {
@@ -133,6 +142,10 @@ impl World {
             projectiles: Vec::new(),
             deployables: Vec::new(),
             events: Vec::new(),
+            clock: Clock::at(START_SECONDS),
+            spawning: false,
+            spawn_cooldown: 0.0,
+            respawn_delays: BTreeMap::new(),
         }
     }
 
@@ -142,6 +155,19 @@ impl World {
 
     pub fn tick_count(&self) -> u32 {
         self.tick
+    }
+
+    /// Lets the world fill itself with monsters. Off by default.
+    pub fn set_spawning(&mut self, on: bool) {
+        self.spawning = on;
+    }
+
+    pub fn clock(&self) -> Clock {
+        self.clock
+    }
+
+    pub fn set_clock(&mut self, seconds: f32) {
+        self.clock = Clock::at(seconds);
     }
 
     pub fn add_player(&mut self, name: &str, appearance: Appearance) -> EntityId {
@@ -192,6 +218,7 @@ impl World {
 
     pub fn tick(&mut self) {
         self.tick = self.tick.wrapping_add(1);
+        self.clock.advance(TICK_DT);
         let ids: Vec<EntityId> = self.fighters.keys().copied().collect();
         let mut jobs = Vec::new();
         for id in ids {
@@ -210,6 +237,7 @@ impl World {
         self.step_deployables();
         self.respawn_due();
         self.remove_corpses();
+        self.spawn_monsters();
     }
 
     fn step_player(&mut self, id: EntityId, jobs: &mut Vec<Job>) {
