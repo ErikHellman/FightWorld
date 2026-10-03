@@ -196,6 +196,7 @@ impl World {
         self.events.push(Event::Died { id: target, killer });
         self.award_xp(target);
         self.count_kill(killer, target);
+        self.drop_loot(target);
     }
 
     fn afflict(&mut self, target: EntityId, kind: StatusKind, secs: f32) {

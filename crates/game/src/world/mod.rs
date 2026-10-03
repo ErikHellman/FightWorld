@@ -1,6 +1,7 @@
 //! The simulation: players and everything they fight, their actions, shots and deployables.
 
 mod combat;
+mod drops;
 mod fighter;
 mod monsters;
 mod progression;
@@ -21,10 +22,12 @@ use crate::movement::{PLAYER_SPEED, TICK_DT};
 use crate::progress::xp_to_next;
 use crate::rng::Rng;
 use combat::{Deployable, Projectile};
+use drops::GroundDrop;
 use fighter::{Fighter, Job, Start, advance_actions, start_action};
 use monsters::Brain;
 use progression::DamageLog;
 
+pub use drops::{DROP_SECONDS, Order, PICKUP_RANGE, POTION_COOLDOWN};
 pub use monsters::WANDER_RADIUS;
 
 pub const MAX_QUEUED_INPUTS: usize = 10;
@@ -105,6 +108,8 @@ struct Pilot {
     /// Players this one has slain.
     kills: u32,
     inventory: Inventory,
+    /// Seconds before another potion may be drunk.
+    potion_cooldown: f32,
 }
 
 pub struct World {
@@ -136,6 +141,10 @@ pub struct World {
     damage_log: BTreeMap<EntityId, DamageLog>,
     /// Players whose level or held gear changed since the last `drain_changed`.
     changed: BTreeSet<EntityId>,
+    /// Things lying on the ground.
+    drops: Vec<GroundDrop>,
+    /// Players whose belongings changed since the last drain_inventories.
+    dirty: BTreeSet<EntityId>,
 }
 
 impl World {
@@ -160,6 +169,8 @@ impl World {
             respawn_delays: BTreeMap::new(),
             damage_log: BTreeMap::new(),
             changed: BTreeSet::new(),
+            drops: Vec::new(),
+            dirty: BTreeSet::new(),
         }
     }
 
@@ -203,6 +214,7 @@ impl World {
             xp: 0,
             kills: 0,
             inventory: Inventory::starter(appearance.class),
+            potion_cooldown: 0.0,
         };
         self.pilots.insert(id, pilot);
         self.refresh_stats(id);
@@ -257,6 +269,7 @@ impl World {
         }
         self.step_projectiles();
         self.step_deployables();
+        self.step_drops();
         self.forget_old_damage();
         self.respawn_due();
         self.remove_corpses();
@@ -278,6 +291,7 @@ impl World {
             return;
         }
         f.recover(TICK_DT);
+        pilot.potion_cooldown = (pilot.potion_cooldown - TICK_DT).max(0.0);
 
         pilot.input_credit = (pilot.input_credit + 1).min(MAX_INPUTS_PER_TICK);
         let mut applied = false;
@@ -361,7 +375,7 @@ impl World {
             level: f.level,
             xp: pilot.xp,
             xp_next: xp_to_next(f.level),
-            potion_cooldown: 0.0,
+            potion_cooldown: pilot.potion_cooldown,
         })
     }
 
