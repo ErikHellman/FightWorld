@@ -1,0 +1,278 @@
+//! One fighter: the state players and monsters share, and how their actions start and run.
+
+use fightworld_protocol::{
+    Action, Body, EntityId, EntityInfo, EntityState, Event, FLAG_BLOCKING, FLAG_DEAD, FLAG_ENRAGED, FLAG_HINDERED,
+    FLAG_PROTECTED, FLAG_STEALTH, FLAG_STUNNED,
+};
+
+use super::MoveInput;
+use crate::combat::defs::{
+    DODGE, ENRAGE_FACTOR, Effect, MAX_RESOURCE, RESOURCE_REGEN, SKILL_UNLOCK_LEVELS, SLOT_DODGE, SkillDef, kit,
+};
+use crate::combat::status::{StatusKind, Statuses};
+use crate::map::WorldMap;
+use crate::movement::{TICK_DT, sanitize_dir};
+
+/// Forced movement in progress.
+pub(super) struct Dash {
+    pub dir_x: f32,
+    pub dir_z: f32,
+    pub speed: f32,
+    pub left: f32,
+    pub then: Option<&'static Effect>,
+}
+
+/// An action whose wind-up is still running.
+pub(super) struct Pending {
+    pub left: f32,
+    pub effect: &'static Effect,
+}
+
+/// Anything that fights: a player or a monster.
+pub(super) struct Fighter {
+    pub name: String,
+    pub body: Body,
+    pub level: u32,
+    pub max_hp: f32,
+    /// How wide the body is, for walking into things and for being hit.
+    pub radius: f32,
+    /// Multiplier on the damage its actions deal.
+    pub power: f32,
+    pub x: f32,
+    pub z: f32,
+    pub facing: f32,
+    pub moving: bool,
+    pub hp: f32,
+    pub resource: f32,
+    /// Seconds until each slot is ready: attack, skill 1-3, dodge.
+    pub cooldowns: [f32; 5],
+    /// Seconds until another action may start.
+    pub lock: f32,
+    /// Movement multiplier while locked.
+    pub lock_move: f32,
+    /// Direction the current action goes in.
+    pub action_facing: f32,
+    pub statuses: Statuses,
+    pub dash: Option<Dash>,
+    pub pending: Option<Pending>,
+    /// A skill or dodge pressed while busy, and the seconds it stays remembered.
+    pub buffered: Option<(MoveInput, f32)>,
+    /// Seconds until a dead player respawns or a dead monster is taken away; `None` while alive.
+    pub dead_for: Option<f32>,
+}
+
+impl Fighter {
+    pub fn new(name: String, body: Body, level: u32, max_hp: f32, radius: f32) -> Self {
+        Self {
+            name,
+            body,
+            level,
+            max_hp,
+            radius,
+            power: 1.0,
+            x: 0.0,
+            z: 0.0,
+            facing: 0.0,
+            moving: false,
+            hp: max_hp,
+            resource: MAX_RESOURCE,
+            cooldowns: [0.0; 5],
+            lock: 0.0,
+            lock_move: 1.0,
+            action_facing: 0.0,
+            statuses: Statuses::default(),
+            dash: None,
+            pending: None,
+            buffered: None,
+            dead_for: None,
+        }
+    }
+
+    pub fn alive(&self) -> bool {
+        self.dead_for.is_none()
+    }
+
+    /// Can be damaged or afflicted.
+    pub fn targetable(&self) -> bool {
+        self.alive() && !self.statuses.has(StatusKind::Invulnerable)
+    }
+
+    pub fn speed_factor(&self) -> f32 {
+        if !self.alive() || self.dash.is_some() {
+            return 0.0;
+        }
+        self.statuses.speed_factor() * if self.lock > 0.0 { self.lock_move } else { 1.0 }
+    }
+
+    /// Time passing: cooldowns, the action lock, statuses (and the healing they give) and resource.
+    pub fn recover(&mut self, dt: f32) {
+        for cooldown in &mut self.cooldowns {
+            *cooldown = (*cooldown - dt).max(0.0);
+        }
+        self.lock = (self.lock - dt).max(0.0);
+        self.hp = (self.hp + self.statuses.tick(dt)).min(self.max_hp);
+        self.resource = (self.resource + RESOURCE_REGEN * dt).min(MAX_RESOURCE);
+    }
+
+    /// Loses the swing being wound up, the leap in progress and any remembered press.
+    pub fn interrupt(&mut self) {
+        self.pending = None;
+        self.dash = None;
+        self.buffered = None;
+    }
+
+    /// Falls dead for `secs` seconds.
+    pub fn die(&mut self, secs: f32) {
+        self.dead_for = Some(secs);
+        self.statuses.clear();
+        self.interrupt();
+        self.moving = false;
+    }
+
+    fn flags(&self) -> u8 {
+        let s = &self.statuses;
+        let mut flags = 0;
+        for (on, flag) in [
+            (!self.alive(), FLAG_DEAD),
+            (s.has(StatusKind::Stun), FLAG_STUNNED),
+            (s.has(StatusKind::Invulnerable), FLAG_PROTECTED),
+            (s.has(StatusKind::Block), FLAG_BLOCKING),
+            (s.has(StatusKind::Enrage), FLAG_ENRAGED),
+            (s.has(StatusKind::Root) || s.has(StatusKind::Slow(0.0)), FLAG_HINDERED),
+            (s.has(StatusKind::Stealth), FLAG_STEALTH),
+        ] {
+            if on {
+                flags |= flag;
+            }
+        }
+        flags
+    }
+
+    pub fn state(&self, id: EntityId) -> EntityState {
+        EntityState {
+            id,
+            x: self.x,
+            z: self.z,
+            facing: self.facing,
+            moving: self.moving,
+            hp: self.hp.ceil().clamp(0.0, self.max_hp) as u16,
+            flags: self.flags(),
+        }
+    }
+
+    pub fn info(&self, id: EntityId) -> EntityInfo {
+        EntityInfo {
+            id,
+            name: self.name.clone(),
+            body: self.body,
+            level: self.level,
+            max_hp: self.max_hp.round() as u16,
+        }
+    }
+}
+
+#[derive(PartialEq)]
+pub(super) enum Start {
+    Started,
+    /// Another action is still running; the press may be worth remembering.
+    Busy,
+    Refused,
+}
+
+/// Starts `def` in cooldown slot `slot`, going along `facing`. Refusals are silent and cost nothing.
+pub(super) fn begin(
+    f: &mut Fighter,
+    id: EntityId,
+    slot: usize,
+    def: &'static SkillDef,
+    facing: f32,
+    events: &mut Vec<Event>,
+) -> Start {
+    if f.statuses.has(StatusKind::Stun) {
+        return Start::Refused;
+    }
+    // A rooted fighter cannot roll, leap or blink, so it is not charged for trying.
+    let moves = matches!(def.effect, Effect::Dash { .. } | Effect::Teleport { .. });
+    if (moves && f.statuses.has(StatusKind::Root)) || f.cooldowns[slot] > 0.0 || f.resource < def.cost {
+        return Start::Refused;
+    }
+    if f.lock > 0.0 || f.dash.is_some() || f.pending.is_some() {
+        return Start::Busy;
+    }
+    f.resource -= def.cost;
+    f.cooldowns[slot] = def.cooldown;
+    f.lock = def.lock;
+    f.lock_move = def.lock_move;
+    // Acting gives away a hidden fighter, and attacking gives up spawn protection.
+    f.statuses.remove(StatusKind::Stealth);
+    if slot != SLOT_DODGE {
+        f.statuses.remove(StatusKind::Invulnerable);
+    }
+    f.action_facing = facing;
+    f.pending = Some(Pending { left: def.windup, effect: &def.effect });
+    events.push(Event::Action { id, anim: def.anim });
+    Start::Started
+}
+
+/// A player's button press: the class skill in that slot where they aim, or a dodge where they head.
+pub(super) fn start_action(f: &mut Fighter, id: EntityId, input: &MoveInput, events: &mut Vec<Event>) -> Start {
+    let slot = match input.action {
+        Action::None => return Start::Refused,
+        Action::Attack => 0,
+        Action::Skill1 => 1,
+        Action::Skill2 => 2,
+        Action::Skill3 => 3,
+        Action::Dodge => SLOT_DODGE,
+    };
+    let Body::Player { appearance } = f.body else { return Start::Refused };
+    let kit = kit(appearance.class);
+    let def: &'static SkillDef = match slot {
+        0 => &kit.attack,
+        SLOT_DODGE => &DODGE,
+        _ if f.level < SKILL_UNLOCK_LEVELS[slot - 1] => return Start::Refused,
+        _ => &kit.skills[slot - 1],
+    };
+    let (mx, mz) = sanitize_dir(input.move_x, input.move_z);
+    let facing = if slot == SLOT_DODGE && (mx != 0.0 || mz != 0.0) { mx.atan2(mz) } else { f.facing };
+    begin(f, id, slot, def, facing, events)
+}
+
+/// An effect that has come due, applied once no fighter is borrowed.
+pub(super) struct Job {
+    pub owner: EntityId,
+    pub effect: &'static Effect,
+    pub x: f32,
+    pub z: f32,
+    pub facing: f32,
+    pub mult: f32,
+}
+
+pub(super) fn job(f: &Fighter, id: EntityId, effect: &'static Effect) -> Job {
+    let enrage = if f.statuses.has(StatusKind::Enrage) { ENRAGE_FACTOR } else { 1.0 };
+    Job { owner: id, effect, x: f.x, z: f.z, facing: f.action_facing, mult: f.power * enrage }
+}
+
+/// Carries a dash along and lets a finished wind-up go off.
+pub(super) fn advance_actions(f: &mut Fighter, id: EntityId, map: &WorldMap, jobs: &mut Vec<Job>) {
+    if let Some(dash) = f.dash.as_mut() {
+        let (x, z) = map.step_with(f.x, f.z, dash.dir_x, dash.dir_z, dash.speed, TICK_DT, f.radius);
+        f.x = x;
+        f.z = z;
+        dash.left -= TICK_DT;
+        if dash.left <= 1e-4 {
+            let then = dash.then;
+            f.dash = None;
+            if let Some(effect) = then {
+                jobs.push(job(f, id, effect));
+            }
+        }
+    }
+    if let Some(pending) = f.pending.as_mut() {
+        pending.left -= TICK_DT;
+        if pending.left <= 1e-4 {
+            let effect = pending.effect;
+            f.pending = None;
+            jobs.push(job(f, id, effect));
+        }
+    }
+}

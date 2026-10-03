@@ -1,0 +1,506 @@
+//! The simulation: players and everything they fight, their actions, shots and deployables.
+
+mod combat;
+mod fighter;
+
+use std::collections::{BTreeMap, VecDeque};
+
+use fightworld_protocol::{
+    Action, Appearance, Body, ClassId, EntityId, EntityInfo, EntityState, Event, SelfState, SkillInfo,
+};
+
+use crate::combat::defs::{DODGE, STARTING_LEVEL, kit};
+use crate::combat::status::StatusKind;
+use crate::map::{PLAYER_RADIUS, WorldMap};
+use crate::movement::{PLAYER_SPEED, TICK_DT};
+use crate::rng::Rng;
+use combat::{Deployable, Projectile};
+use fighter::{Fighter, Job, Start, advance_actions, start_action};
+
+pub const MAX_QUEUED_INPUTS: usize = 10;
+pub const MAX_INPUTS_PER_TICK: usize = 3;
+/// Empty ticks tolerated before a player is shown as standing still.
+pub const IDLE_TICKS_BEFORE_STOP: u32 = 3;
+pub const RESPAWN_SECONDS: f32 = 5.0;
+pub const SPAWN_PROTECTION_SECONDS: f32 = 3.0;
+const MAX_NAME_CHARS: usize = 16;
+const SPAWN_RADIUS: f32 = 4.0;
+/// How long a skill or dodge pressed during another action is remembered.
+const ACTION_BUFFER_SECONDS: f32 = 0.3;
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MoveInput {
+    pub seq: u32,
+    pub move_x: f32,
+    pub move_z: f32,
+    pub aim_x: f32,
+    pub aim_z: f32,
+    pub action: Action,
+}
+
+/// The visible part of a name: letters, digits, single spaces and `-`, `'`, `_`, starting and
+/// ending with a letter or digit, at most 16 characters. Everything else is dropped, including
+/// invisible and direction-changing characters that would let two names look alike. May be empty.
+pub fn clean_name(raw: &str) -> String {
+    let mut kept = String::new();
+    let mut space_pending = false;
+    for c in raw.chars() {
+        if c.is_control() {
+            continue;
+        }
+        if c.is_whitespace() {
+            space_pending = !kept.is_empty();
+        } else if c.is_alphanumeric() || matches!(c, '-' | '\'' | '_') {
+            if space_pending {
+                kept.push(' ');
+                space_pending = false;
+            }
+            kept.push(c);
+        }
+    }
+    let edge = |c: char| !c.is_alphanumeric();
+    let shortened: String = kept.trim_matches(edge).chars().take(MAX_NAME_CHARS).collect();
+    shortened.trim_end_matches(edge).to_string()
+}
+
+/// Two names with the same key are the same name to players.
+pub fn name_key(name: &str) -> String {
+    clean_name(name).to_lowercase()
+}
+
+pub fn sanitize_name(raw: &str) -> String {
+    let name = clean_name(raw);
+    if name.is_empty() { "Adventurer".to_string() } else { name }
+}
+
+/// What only a player has: the inputs that steer them.
+struct Pilot {
+    inputs: VecDeque<MoveInput>,
+    /// Inputs this player may still apply; earns one per tick so the average rate is one step per tick.
+    input_credit: usize,
+    idle_ticks: u32,
+    last_input_seq: u32,
+}
+
+pub struct World {
+    map: WorldMap,
+    rng: Rng,
+    next_id: EntityId,
+    next_object_id: u32,
+    tick: u32,
+    /// Everyone who fights, players and monsters alike.
+    fighters: BTreeMap<EntityId, Fighter>,
+    /// The players among the fighters.
+    pilots: BTreeMap<EntityId, Pilot>,
+    projectiles: Vec<Projectile>,
+    deployables: Vec<Deployable>,
+    events: Vec<Event>,
+}
+
+impl World {
+    pub fn new(map: WorldMap) -> Self {
+        Self {
+            map,
+            rng: Rng::new(0x5eed),
+            next_id: 1,
+            next_object_id: 1,
+            tick: 0,
+            fighters: BTreeMap::new(),
+            pilots: BTreeMap::new(),
+            projectiles: Vec::new(),
+            deployables: Vec::new(),
+            events: Vec::new(),
+        }
+    }
+
+    pub fn map(&self) -> &WorldMap {
+        &self.map
+    }
+
+    pub fn tick_count(&self) -> u32 {
+        self.tick
+    }
+
+    pub fn add_player(&mut self, name: &str, appearance: Appearance) -> EntityId {
+        let id = self.next_id;
+        self.next_id += 1;
+        let max_hp = kit(appearance.class).max_hp;
+        let mut f =
+            Fighter::new(sanitize_name(name), Body::Player { appearance }, STARTING_LEVEL, max_hp, PLAYER_RADIUS);
+        // Spread spawns on a small ring so new players do not stack.
+        let angle = id as f32 * 2.4;
+        (f.x, f.z) = (angle.cos() * SPAWN_RADIUS, angle.sin() * SPAWN_RADIUS);
+        f.statuses.add(StatusKind::Invulnerable, SPAWN_PROTECTION_SECONDS);
+        self.fighters.insert(id, f);
+        let pilot =
+            Pilot { inputs: VecDeque::new(), input_credit: MAX_INPUTS_PER_TICK, idle_ticks: 0, last_input_seq: 0 };
+        self.pilots.insert(id, pilot);
+        id
+    }
+
+    /// Removes a player and what they deployed. Their shots already in the air fly on.
+    pub fn remove_player(&mut self, id: EntityId) -> bool {
+        if self.pilots.remove(&id).is_none() {
+            return false;
+        }
+        let events = &mut self.events;
+        self.deployables.retain(|d| {
+            if d.owner == id {
+                events.push(Event::Undeployed { id: d.id });
+            }
+            d.owner != id
+        });
+        self.fighters.remove(&id);
+        true
+    }
+
+    pub fn queue_input(&mut self, id: EntityId, input: MoveInput) {
+        if let Some(pilot) = self.pilots.get_mut(&id)
+            && pilot.inputs.len() < MAX_QUEUED_INPUTS
+        {
+            pilot.inputs.push_back(input);
+        }
+    }
+
+    /// Everything that happened since the last call, in order.
+    pub fn drain_events(&mut self) -> Vec<Event> {
+        std::mem::take(&mut self.events)
+    }
+
+    pub fn tick(&mut self) {
+        self.tick = self.tick.wrapping_add(1);
+        let ids: Vec<EntityId> = self.pilots.keys().copied().collect();
+        let mut jobs = Vec::new();
+        for id in ids {
+            self.step_player(id, &mut jobs);
+        }
+        // Everyone's due effects are collected before any is applied, so two fighters
+        // striking on the same tick both land.
+        for job in jobs {
+            self.apply(job);
+        }
+        self.step_projectiles();
+        self.step_deployables();
+        self.respawn_due();
+    }
+
+    fn step_player(&mut self, id: EntityId, jobs: &mut Vec<Job>) {
+        let World { map, fighters, pilots, events, .. } = self;
+        let (Some(f), Some(pilot)) = (fighters.get_mut(&id), pilots.get_mut(&id)) else { return };
+
+        if let Some(left) = f.dead_for.as_mut() {
+            *left -= TICK_DT;
+            // Acknowledge what arrives while dead so the client does not replay it after respawn.
+            if let Some(last) = pilot.inputs.back() {
+                pilot.last_input_seq = last.seq;
+            }
+            pilot.inputs.clear();
+            f.moving = false;
+            return;
+        }
+        f.recover(TICK_DT);
+
+        pilot.input_credit = (pilot.input_credit + 1).min(MAX_INPUTS_PER_TICK);
+        let mut applied = false;
+        while pilot.input_credit > 0 {
+            let Some(input) = pilot.inputs.pop_front() else { break };
+            pilot.input_credit -= 1;
+            applied = true;
+            let aim_len = (input.aim_x * input.aim_x + input.aim_z * input.aim_z).sqrt();
+            if aim_len.is_finite() && aim_len > 1e-4 && !f.statuses.has(StatusKind::Stun) && f.dash.is_none() {
+                f.facing = input.aim_x.atan2(input.aim_z);
+            }
+            let speed = PLAYER_SPEED * f.speed_factor();
+            let (x, z) = map.step(f.x, f.z, input.move_x, input.move_z, speed, TICK_DT);
+            f.moving = x != f.x || z != f.z;
+            f.x = x;
+            f.z = z;
+            pilot.last_input_seq = input.seq;
+            match start_action(f, id, &input, events) {
+                Start::Started => f.buffered = None,
+                // A held attack repeats by itself; only skills and the dodge are worth remembering.
+                Start::Busy if input.action != Action::Attack => f.buffered = Some((input, ACTION_BUFFER_SECONDS)),
+                _ => {}
+            }
+        }
+        // A press made while busy starts as soon as the character is free, if that is soon.
+        if let Some((input, left)) = f.buffered.take() {
+            let left = left - TICK_DT;
+            if left > 0.0 && start_action(f, id, &input, events) == Start::Busy {
+                f.buffered = Some((input, left));
+            }
+        }
+        if applied {
+            pilot.idle_ticks = 0;
+        } else {
+            pilot.idle_ticks += 1;
+            if pilot.idle_ticks >= IDLE_TICKS_BEFORE_STOP {
+                f.moving = false;
+            }
+        }
+        advance_actions(f, id, map, jobs);
+    }
+
+    pub fn info(&self, id: EntityId) -> Option<EntityInfo> {
+        self.fighters.get(&id).map(|f| f.info(id))
+    }
+
+    pub fn infos(&self) -> Vec<EntityInfo> {
+        self.fighters.iter().map(|(&id, f)| f.info(id)).collect()
+    }
+
+    /// Every fighter, hidden or not.
+    pub fn states(&self) -> Vec<EntityState> {
+        self.fighters.iter().map(|(&id, f)| f.state(id)).collect()
+    }
+
+    /// What `viewer` may see: everyone except others in stealth.
+    pub fn states_for(&self, viewer: EntityId) -> Vec<EntityState> {
+        self.fighters
+            .iter()
+            .filter(|(id, f)| **id == viewer || !f.statuses.has(StatusKind::Stealth))
+            .map(|(&id, f)| f.state(id))
+            .collect()
+    }
+
+    /// What only a player is told about themself.
+    pub fn self_state(&self, id: EntityId) -> Option<SelfState> {
+        let f = self.fighters.get(&id).filter(|_| self.pilots.contains_key(&id))?;
+        Some(SelfState { resource: f.resource, cooldowns: f.cooldowns, speed_factor: f.speed_factor() })
+    }
+
+    /// `Deployed` events for everything currently standing, for a client that just joined.
+    pub fn deployed(&self) -> Vec<Event> {
+        self.deployables.iter().map(|d| Event::Deployed { id: d.id, kind: d.kind, x: d.x, z: d.z }).collect()
+    }
+
+    /// The skill bar of a class: attack, three skills, dodge.
+    pub fn kit_info(class: ClassId) -> Vec<SkillInfo> {
+        let kit = kit(class);
+        [&kit.attack, &kit.skills[0], &kit.skills[1], &kit.skills[2], &DODGE]
+            .into_iter()
+            .map(|s| SkillInfo { name: s.name.to_string(), cost: s.cost, cooldown: s.cooldown })
+            .collect()
+    }
+
+    pub fn last_input_seq(&self, id: EntityId) -> Option<u32> {
+        self.pilots.get(&id).map(|p| p.last_input_seq)
+    }
+
+    // --- Test and tooling support -------------------------------------------------------
+
+    /// Puts a fighter somewhere, facing a direction.
+    pub fn place(&mut self, id: EntityId, x: f32, z: f32, facing: f32) {
+        if let Some(f) = self.fighters.get_mut(&id) {
+            (f.x, f.z, f.facing) = (x, z, facing);
+        }
+    }
+
+    pub fn set_level(&mut self, id: EntityId, level: u32) {
+        if let Some(f) = self.fighters.get_mut(&id) {
+            f.level = level;
+        }
+    }
+
+    /// Ends spawn protection now.
+    pub fn end_protection(&mut self, id: EntityId) {
+        if let Some(f) = self.fighters.get_mut(&id) {
+            f.statuses.remove(StatusKind::Invulnerable);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::movement::{PLAYER_SPEED, TICK_DT};
+
+    fn look(class: ClassId) -> Appearance {
+        Appearance { class, color_scheme: 0, show_headgear: true, show_back: true }
+    }
+
+    fn input(seq: u32, move_x: f32) -> MoveInput {
+        MoveInput { seq, move_x, move_z: 0.0, aim_x: 1.0, aim_z: 0.0, action: Action::None }
+    }
+
+    fn still(seq: u32, aim_x: f32, aim_z: f32) -> MoveInput {
+        MoveInput { seq, move_x: 0.0, move_z: 0.0, aim_x, aim_z, action: Action::None }
+    }
+
+    fn state(world: &World, id: EntityId) -> EntityState {
+        world.states().into_iter().find(|s| s.id == id).unwrap()
+    }
+
+    #[test]
+    fn players_get_distinct_ids_and_spawn_points() {
+        let mut world = World::new(WorldMap::empty(100.0));
+        let a = world.add_player("A", look(ClassId::Knight));
+        let b = world.add_player("B", look(ClassId::Mage));
+        assert_ne!(a, b);
+        let (sa, sb) = (state(&world, a), state(&world, b));
+        assert!((sa.x - sb.x).abs() + (sa.z - sb.z).abs() > 1.0);
+    }
+
+    #[test]
+    fn input_moves_player_and_records_seq() {
+        let mut world = World::new(WorldMap::empty(100.0));
+        let id = world.add_player("A", look(ClassId::Knight));
+        let start = state(&world, id);
+        world.queue_input(id, input(1, 1.0));
+        world.tick();
+        let after = state(&world, id);
+        assert!((after.x - start.x - PLAYER_SPEED * TICK_DT).abs() < 1e-4);
+        assert!(after.moving);
+        assert_eq!(world.last_input_seq(id), Some(1));
+        assert_eq!(world.tick_count(), 1);
+    }
+
+    #[test]
+    fn facing_follows_aim() {
+        let mut world = World::new(WorldMap::empty(100.0));
+        let id = world.add_player("A", look(ClassId::Knight));
+        world.queue_input(id, still(1, 1.0, 0.0));
+        world.tick();
+        let s = state(&world, id);
+        assert!((s.facing - std::f32::consts::FRAC_PI_2).abs() < 1e-4);
+        assert!(!s.moving);
+    }
+
+    #[test]
+    fn non_finite_aim_keeps_previous_facing() {
+        let mut world = World::new(WorldMap::empty(100.0));
+        let id = world.add_player("A", look(ClassId::Knight));
+        world.queue_input(id, input(1, 0.0));
+        world.tick();
+        let before = state(&world, id).facing;
+        world.queue_input(id, still(2, f32::NAN, 0.0));
+        world.tick();
+        assert_eq!(state(&world, id).facing, before);
+    }
+
+    #[test]
+    fn flooding_inputs_does_not_exceed_speed_cap() {
+        let mut world = World::new(WorldMap::empty(100.0));
+        let id = world.add_player("A", look(ClassId::Knight));
+        let start = state(&world, id);
+        for seq in 1..=50 {
+            world.queue_input(id, input(seq, 1.0));
+        }
+        world.tick();
+        let after = state(&world, id);
+        let max = MAX_INPUTS_PER_TICK as f32 * PLAYER_SPEED * TICK_DT;
+        assert!(after.x - start.x <= max + 1e-4);
+        // Only MAX_QUEUED_INPUTS were kept: 3 applied now, 7 left for later ticks.
+        for _ in 0..10 {
+            world.tick();
+        }
+        let total = state(&world, id).x - start.x;
+        assert!((total - MAX_QUEUED_INPUTS as f32 * PLAYER_SPEED * TICK_DT).abs() < 1e-3);
+    }
+
+    #[test]
+    fn sustained_flooding_averages_one_input_per_tick() {
+        let mut world = World::new(WorldMap::empty(1000.0));
+        let id = world.add_player("A", look(ClassId::Knight));
+        let start = state(&world, id);
+        let mut seq = 0;
+        for _ in 0..100 {
+            for _ in 0..5 {
+                seq += 1;
+                world.queue_input(id, input(seq, 1.0));
+            }
+            world.tick();
+        }
+        let moved = state(&world, id).x - start.x;
+        let max = (100 + MAX_INPUTS_PER_TICK) as f32 * PLAYER_SPEED * TICK_DT;
+        assert!(moved <= max + 1e-3, "moved {moved}, max {max}");
+    }
+
+    #[test]
+    fn late_inputs_catch_up_after_an_empty_tick() {
+        let mut world = World::new(WorldMap::empty(100.0));
+        let id = world.add_player("A", look(ClassId::Knight));
+        for seq in 1..=3 {
+            world.queue_input(id, input(seq, 1.0));
+        }
+        world.tick();
+        world.tick(); // nothing arrived this tick
+        let before = state(&world, id).x;
+        world.queue_input(id, input(4, 1.0));
+        world.queue_input(id, input(5, 1.0));
+        world.tick();
+        assert!((state(&world, id).x - before - 2.0 * PLAYER_SPEED * TICK_DT).abs() < 1e-4);
+    }
+
+    #[test]
+    fn player_stops_running_when_inputs_stop_arriving() {
+        let mut world = World::new(WorldMap::empty(100.0));
+        let id = world.add_player("A", look(ClassId::Knight));
+        world.queue_input(id, input(1, 1.0));
+        world.tick();
+        world.tick();
+        assert!(state(&world, id).moving, "one empty tick is network jitter");
+        for _ in 0..IDLE_TICKS_BEFORE_STOP {
+            world.tick();
+        }
+        assert!(!state(&world, id).moving);
+    }
+
+    #[test]
+    fn removed_player_disappears_and_ignores_input() {
+        let mut world = World::new(WorldMap::empty(100.0));
+        let id = world.add_player("A", look(ClassId::Knight));
+        assert!(world.remove_player(id));
+        assert!(!world.remove_player(id));
+        world.queue_input(id, input(1, 1.0));
+        world.tick();
+        assert!(world.states().is_empty());
+        assert_eq!(world.last_input_seq(id), None);
+    }
+
+    #[test]
+    fn names_are_sanitised() {
+        assert_eq!(sanitize_name("  Ada  "), "Ada");
+        assert_eq!(sanitize_name(""), "Adventurer");
+        assert_eq!(sanitize_name(" \t\n "), "Adventurer");
+        assert_eq!(sanitize_name("A\u{0007}d\na"), "Ada");
+        assert_eq!(sanitize_name("abcdefghijklmnopqrstuvwxyz"), "abcdefghijklmnop");
+        assert_eq!(sanitize_name("ÅÄÖåäö"), "ÅÄÖåäö");
+    }
+
+    #[test]
+    fn names_keep_only_visible_name_characters() {
+        // Zero-width and direction-override characters would make look-alike or blank names.
+        assert_eq!(clean_name("Hero\u{200B}"), "Hero");
+        assert_eq!(clean_name("\u{200B}\u{200D}\u{2060}"), "");
+        assert_eq!(clean_name("\u{202E}Hero"), "Hero");
+        assert_eq!(clean_name("So\u{00AD}ft"), "Soft");
+        assert_eq!(clean_name("<b>Hi</b>"), "bHib");
+        assert_eq!(clean_name("Sir   Jean-Luc  O'Neil_2"), "Sir Jean-Luc O'N");
+        assert_eq!(clean_name("  - Åsa -  "), "Åsa");
+        assert_eq!(clean_name("--''__"), "");
+        assert_eq!(clean_name("李小龙"), "李小龙");
+    }
+
+    #[test]
+    fn name_keys_ignore_case() {
+        assert_eq!(name_key("ÅSA Hero"), name_key("åsa hero"));
+        assert_ne!(name_key("Hero"), name_key("Hera"));
+    }
+
+    #[test]
+    fn info_reports_sanitised_name_look_and_health() {
+        let mut world = World::new(WorldMap::empty(100.0));
+        let id = world.add_player("  Bo ", look(ClassId::Druid));
+        let expected = EntityInfo {
+            id,
+            name: "Bo".into(),
+            body: Body::Player { appearance: look(ClassId::Druid) },
+            level: STARTING_LEVEL,
+            max_hp: 100,
+        };
+        assert_eq!(world.info(id), Some(expected));
+        assert_eq!(world.infos().len(), 1);
+        assert_eq!(state(&world, id).hp, 100);
+    }
+}

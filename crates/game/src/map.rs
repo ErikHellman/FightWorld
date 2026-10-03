@@ -63,11 +63,17 @@ impl WorldMap {
         dist_to_creeks(&self.creeks, x, z) < WADE_HALF_WIDTH
     }
 
-    /// One movement step. Mirrored by `stepPosition` in client/src/game/prediction.ts.
+    /// One movement step for a player. Mirrored by `stepPosition` in client/src/game/prediction.ts.
     pub fn step(&self, x: f32, z: f32, dir_x: f32, dir_z: f32, speed: f32, dt: f32) -> (f32, f32) {
+        self.step_with(x, z, dir_x, dir_z, speed, dt, PLAYER_RADIUS)
+    }
+
+    /// One movement step for a body of radius `radius`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn step_with(&self, x: f32, z: f32, dir_x: f32, dir_z: f32, speed: f32, dt: f32, radius: f32) -> (f32, f32) {
         let (dx, dz) = sanitize_dir(dir_x, dir_z);
         let speed = if self.in_creek(x, z) { speed * WADE_SPEED_FACTOR } else { speed };
-        let (nx, nz) = self.colliders.resolve(x + dx * speed * dt, z + dz * speed * dt, PLAYER_RADIUS);
+        let (nx, nz) = self.colliders.resolve(x + dx * speed * dt, z + dz * speed * dt, radius);
         let distance = nx.hypot(nz);
         if distance > self.radius { (nx / distance * self.radius, nz / distance * self.radius) } else { (nx, nz) }
     }

@@ -86,3 +86,21 @@ fn world_data_describes_the_map() {
 fn generation_is_deterministic() {
     assert_eq!(WorldMap::generate(5).to_world_data(), WorldMap::generate(5).to_world_data());
 }
+
+#[test]
+fn wider_bodies_stop_further_from_obstacles() {
+    let map = world();
+    let tavern = map.placements.iter().find(|p| p.model == model_index("building_tavern_blue")).unwrap();
+    let stop = |radius: f32| {
+        let (mut x, mut z) = (tavern.x, tavern.z + tavern.collider + 4.0);
+        for _ in 0..60 {
+            (x, z) = map.step_with(x, z, 0.0, -1.0, 7.0, 0.05, radius);
+        }
+        (x - tavern.x).hypot(z - tavern.z)
+    };
+    assert!(stop(PLAYER_RADIUS) >= tavern.collider + PLAYER_RADIUS - 1e-3);
+    assert!(stop(1.1) >= tavern.collider + 1.1 - 1e-3);
+    assert!(stop(1.1) > stop(PLAYER_RADIUS) + 0.5);
+    // A player-sized body moves exactly as before.
+    assert_eq!(map.step_with(1.0, 2.0, 0.3, 0.4, 7.0, 0.05, PLAYER_RADIUS), map.step(1.0, 2.0, 0.3, 0.4, 7.0, 0.05));
+}
