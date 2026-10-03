@@ -1,13 +1,9 @@
 import * as THREE from "three";
-import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import type { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { clone as cloneSkinned } from "three/addons/utils/SkeletonUtils.js";
+import type { Manifest } from "../assets/manifest";
 import type { ClassId } from "../protocol/ClassId";
 import type { EntityView, ViewFactory } from "./entityView";
-
-interface Manifest {
-  characters: Record<ClassId, string>;
-  animations: string[];
-}
 
 const IDLE = "Idle_A";
 const RUN = "Running_A";
@@ -44,10 +40,7 @@ class CharacterView implements EntityView {
 }
 
 /** Loads every class model and the shared Rig_Medium clips once, then clones per entity. */
-export async function loadCharacterFactory(): Promise<ViewFactory> {
-  const manifest = (await (await fetch("/assets/manifest.json")).json()) as Manifest;
-  const loader = new GLTFLoader();
-
+export async function loadCharacterFactory(manifest: Manifest, loader: GLTFLoader): Promise<ViewFactory> {
   const clips = new Map<string, THREE.AnimationClip>();
   const classes = Object.keys(manifest.characters) as ClassId[];
   const [animFiles, models] = await Promise.all([

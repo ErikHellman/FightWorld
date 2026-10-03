@@ -49,9 +49,10 @@ export class Input {
     return len > 0 ? { x: x / len, z: z / len } : { x: 0, z: 0 };
   }
 
-  /** Direction from `from` to the ground point under the cursor. */
-  aimDir(camera: THREE.Camera, from: Vec2): Vec2 {
+  /** Direction from `from` to the point under the cursor on a horizontal plane at height `y`. */
+  aimDir(camera: THREE.Camera, from: Vec2, y: number): Vec2 {
     this.raycaster.setFromCamera(this.mouse, camera);
+    this.ground.constant = -y;
     const hit = new THREE.Vector3();
     if (!this.raycaster.ray.intersectPlane(this.ground, hit)) return { x: 0, z: 1 };
     return { x: hit.x - from.x, z: hit.z - from.z };

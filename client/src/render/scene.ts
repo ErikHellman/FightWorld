@@ -1,37 +1,50 @@
 import * as THREE from "three";
+import type { WorldData } from "../protocol/WorldData";
+import { Heightfield } from "../world/heightfield";
+import { updateFade } from "./fade";
+import { buildFlowers } from "./flowers";
+import { type PropLibrary, buildProps } from "./props";
+import { buildTerrain } from "./terrain";
+import { buildWater } from "./water";
 
-const CAMERA_OFFSET = new THREE.Vector3(0, 18, 13);
+const SKY = 0x9fd8f5;
+const CAMERA_HEIGHT = 26;
+const CAMERA_BACK = 28;
+const MIN_ZOOM = 0.6;
+const MAX_ZOOM = 1.6;
 
 export interface GameScene {
   scene: THREE.Scene;
   camera: THREE.PerspectiveCamera;
-  render(): void;
+  heightAt(x: number, z: number): number;
+  render(timeSeconds: number): void;
   follow(x: number, z: number): void;
   dispose(): void;
 }
 
-export function createScene(canvas: HTMLCanvasElement, halfSize: number): GameScene {
+export function createScene(canvas: HTMLCanvasElement, world: WorldData, props: PropLibrary): GameScene {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x8fd3f4);
+  scene.background = new THREE.Color(SKY);
+  scene.fog = new THREE.Fog(SKY, 90, 230);
   scene.add(new THREE.HemisphereLight(0xffffff, 0x6b8f4e, 1.2));
   const sun = new THREE.DirectionalLight(0xfff2cc, 1.6);
   sun.position.set(30, 50, 20);
   scene.add(sun);
 
-  const ground = new THREE.Mesh(
-    new THREE.PlaneGeometry(halfSize * 2, halfSize * 2),
-    new THREE.MeshLambertMaterial({ color: 0x7ec850 }),
-  );
-  ground.rotation.x = -Math.PI / 2;
-  scene.add(ground);
-  const grid = new THREE.GridHelper(halfSize * 2, halfSize / 2, 0x5fa83c, 0x6fb846);
-  grid.position.y = 0.01;
-  scene.add(grid);
+  const hf = new Heightfield(world);
+  const water = buildWater(hf, world);
+  scene.add(buildTerrain(hf, world), water.mesh, buildProps(world, hf, props), buildFlowers(world, hf));
 
   const camera = new THREE.PerspectiveCamera(40, 1, 0.5, 400);
+  let zoom = 1;
+  const onWheel = (e: WheelEvent) => {
+    e.preventDefault();
+    zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom * Math.exp(e.deltaY * 0.001)));
+  };
+  canvas.addEventListener("wheel", onWheel, { passive: false });
 
   const resize = () => {
     renderer.setSize(window.innerWidth, window.innerHeight, false);
@@ -41,16 +54,28 @@ export function createScene(canvas: HTMLCanvasElement, halfSize: number): GameSc
   window.addEventListener("resize", resize);
   resize();
 
+  const bufferSize = new THREE.Vector2();
+  const chest = new THREE.Vector3();
+
   return {
     scene,
     camera,
-    render: () => renderer.render(scene, camera),
+    heightAt: (x, z) => hf.heightAt(x, z),
+    render: (timeSeconds) => {
+      water.update(timeSeconds);
+      renderer.render(scene, camera);
+    },
     follow: (x, z) => {
-      camera.position.set(x + CAMERA_OFFSET.x, CAMERA_OFFSET.y, z + CAMERA_OFFSET.z);
-      camera.lookAt(x, 1, z);
+      const y = hf.heightAt(x, z);
+      camera.position.set(x, y + CAMERA_HEIGHT * zoom, z + CAMERA_BACK * zoom);
+      camera.lookAt(x, y + 1, z);
+      camera.updateMatrixWorld();
+      renderer.getDrawingBufferSize(bufferSize);
+      updateFade(camera, bufferSize, chest.set(x, y + 1.2, z));
     },
     dispose: () => {
       window.removeEventListener("resize", resize);
+      canvas.removeEventListener("wheel", onWheel);
       renderer.dispose();
     },
   };

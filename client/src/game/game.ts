@@ -1,13 +1,14 @@
+import type { Assets } from "../assets/load";
 import { Connection } from "../net/connection";
 import type { ClassId } from "../protocol/ClassId";
 import type { ServerMsg } from "../protocol/ServerMsg";
-import type { EntityView, ViewFactory } from "../render/entityView";
+import type { EntityView } from "../render/entityView";
 import { type GameScene, createScene } from "../render/scene";
 import { firstOnly } from "./firstOnly";
 import { consumeSteps } from "./fixedStep";
 import { Input } from "./input";
 import { SnapshotBuffer } from "./interpolation";
-import { Predictor } from "./prediction";
+import { type MoveEnv, Predictor, moveEnvFromWorld } from "./prediction";
 
 const INTERP_DELAY_MS = 100;
 const MAX_STEPS_PER_FRAME = 5;
@@ -21,7 +22,7 @@ export function startGame(
   canvas: HTMLCanvasElement,
   name: string,
   cls: ClassId,
-  factory: ViewFactory,
+  assets: Assets,
   onRejected: (reason: string) => void,
 ): void {
   const input = new Input(canvas);
@@ -37,10 +38,10 @@ export function startGame(
   const conn = new Connection({ type: "Hello", name, class: cls });
 
   let world: GameScene | null = null;
+  let env: MoveEnv | null = null;
   let myId = 0;
   let dt = 0.05;
   let speed = 0;
-  let halfSize = 0;
   let predictor: Predictor | null = null;
   let myView: EntityView | null = null;
   const remotes = new Map<number, Remote>();
@@ -51,15 +52,17 @@ export function startGame(
         myId = msg.your_id;
         dt = 1 / msg.tick_rate;
         speed = msg.player_speed;
-        halfSize = msg.world_half_size;
-        world = createScene(canvas, halfSize);
+        break;
+      case "World":
+        env = moveEnvFromWorld(msg.world);
+        world = createScene(canvas, msg.world, assets.props);
         break;
       case "Rejected":
         end(msg.reason);
         break;
       case "Spawned": {
         if (!world) break;
-        const view = factory(msg.info.class);
+        const view = assets.characters(msg.info.class);
         world.scene.add(view.object);
         if (msg.info.id === myId) myView = view;
         else remotes.set(msg.info.id, { view, buffer: new SnapshotBuffer() });
@@ -72,10 +75,11 @@ export function startGame(
         break;
       }
       case "Snapshot": {
+        if (!env) break;
         const now = performance.now();
         for (const e of msg.entities) {
           if (e.id === myId) {
-            if (!predictor) predictor = new Predictor(speed, halfSize, dt, { x: e.x, z: e.z });
+            if (!predictor) predictor = new Predictor(env, speed, dt, { x: e.x, z: e.z });
             else predictor.reconcile({ x: e.x, z: e.z }, msg.last_input_seq);
           } else {
             remotes.get(e.id)?.buffer.push({ t: now, x: e.x, z: e.z, facing: e.facing, moving: e.moving });
@@ -99,34 +103,32 @@ export function startGame(
     // Nothing to frame until the first snapshot has placed our own character.
     if (!world || !predictor || !myView) return;
 
-    {
-      const r = consumeSteps(acc + frameDt, dt, MAX_STEPS_PER_FRAME);
-      acc = r.remainder;
-      for (let i = 0; i < r.steps; i++) {
-        const move = input.moveDir();
-        aim = input.aimDir(world.camera, predictor.pos);
-        const seq = predictor.applyLocal(move.x, move.z);
-        conn.send({ type: "Input", seq, move_x: move.x, move_z: move.z, aim_x: aim.x, aim_z: aim.z });
-      }
-      const p = predictor.renderPos(acc / dt);
+    const r = consumeSteps(acc + frameDt, dt, MAX_STEPS_PER_FRAME);
+    acc = r.remainder;
+    for (let i = 0; i < r.steps; i++) {
       const move = input.moveDir();
-      myView.object.position.set(p.x, 0, p.z);
-      myView.object.rotation.y = Math.atan2(aim.x, aim.z);
-      myView.setMoving(move.x !== 0 || move.z !== 0);
-      myView.update(frameDt);
-      world.follow(p.x, p.z);
+      aim = input.aimDir(world.camera, predictor.pos, world.heightAt(predictor.pos.x, predictor.pos.z));
+      const seq = predictor.applyLocal(move.x, move.z);
+      conn.send({ type: "Input", seq, move_x: move.x, move_z: move.z, aim_x: aim.x, aim_z: aim.z });
     }
+    const p = predictor.renderPos(acc / dt);
+    const move = input.moveDir();
+    myView.object.position.set(p.x, world.heightAt(p.x, p.z), p.z);
+    myView.object.rotation.y = Math.atan2(aim.x, aim.z);
+    myView.setMoving(move.x !== 0 || move.z !== 0);
+    myView.update(frameDt);
+    world.follow(p.x, p.z);
 
     for (const remote of remotes.values()) {
       const s = remote.buffer.sample(now - INTERP_DELAY_MS);
       if (!s) continue;
-      remote.view.object.position.set(s.x, 0, s.z);
+      remote.view.object.position.set(s.x, world.heightAt(s.x, s.z), s.z);
       remote.view.object.rotation.y = s.facing;
       remote.view.setMoving(s.moving);
       remote.view.update(frameDt);
     }
 
-    world.render();
+    world.render(now / 1000);
   };
   requestAnimationFrame(frame);
 }
