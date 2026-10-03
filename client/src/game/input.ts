@@ -114,15 +114,14 @@ export class Input {
     window.addEventListener(
       "keydown",
       (e) => {
-        if (e.repeat || this.typingNow) return;
-        this.use("keyboard");
+        if (this.typingNow) return;
         const plain = !e.ctrlKey && !e.metaKey && !e.altKey;
         const command = KEY_COMMANDS[e.code];
-        if (plain && command) {
-          // Tab would otherwise walk the browser's focus away from the game.
-          e.preventDefault();
-          this.onCommand(command);
-        }
+        // Tab would otherwise walk the browser's focus away from the game, and a held key repeats.
+        if (plain && command) e.preventDefault();
+        if (e.repeat) return;
+        this.use("keyboard");
+        if (plain && command) this.onCommand(command);
         // While locked the browser keeps Esc to itself and drops the lock instead.
         if (e.code === "Escape") this.release();
         else if (e.code === "KeyQ") this.actions.press("Skill2");

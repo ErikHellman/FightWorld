@@ -233,7 +233,7 @@ impl Game {
                     && client.chat.spend()
                     && let Some(info) = self.world.info(id)
                 {
-                    self.broadcast(&ServerMsg::Chat { from: info.name, text });
+                    self.broadcast_chat(&ServerMsg::Chat { from: info.name, text });
                 }
             }
             Command::Kick { account_id, reason, forfeit } => self.kick(account_id, reason, forfeit),
@@ -512,6 +512,23 @@ impl Game {
         }
     }
 
+    /// Chat goes only to those who are keeping up. Like a snapshot it is not worth the slots
+    /// kept for what must arrive, or many talkers could push a client that is briefly behind
+    /// out of the game.
+    fn broadcast_chat(&mut self, msg: &ServerMsg) {
+        let bytes = encode(msg);
+        let failed: Vec<EntityId> = self
+            .clients
+            .iter()
+            .filter_map(|(&id, c)| Some((id, c.out.as_ref()?)))
+            .filter(|(_, out)| out.capacity() > SNAPSHOT_RESERVE && out.try_send(bytes.clone()).is_err())
+            .map(|(id, _)| id)
+            .collect();
+        for id in failed {
+            self.disconnect(id);
+        }
+    }
+
     fn send_snapshots(&mut self) {
         let tick = self.world.tick_count();
         let mut failed = vec![];
@@ -663,6 +680,24 @@ mod tests {
         say(&mut game, a, "really");
         let heard = chats(&received(&mut kept_b));
         assert_eq!(heard, vec![("Ada".to_string(), "sorry".to_string())], "one more every two seconds");
+    }
+
+    #[test]
+    fn chat_is_not_worth_dropping_a_client_that_is_behind() {
+        let mut game = game();
+        let (a, mut kept_a) = join(&mut game, 1, Progress::new(ClassId::Knight));
+        let (b, mut kept_b) = join(&mut game, 2, Progress::new(ClassId::Knight));
+        // B stops reading: snapshots pile up until only the reserve is left.
+        let free = |game: &Game| game.clients[&b].out.as_ref().expect("still connected").capacity();
+        while free(&game) > SNAPSHOT_RESERVE {
+            game.step();
+            received(&mut kept_a);
+        }
+        let before = free(&game);
+        say(&mut game, a, "anyone there?");
+        assert_eq!(free(&game), before, "the reserve is not spent on chat");
+        assert_eq!(chats(&received(&mut kept_a)).len(), 1, "whoever keeps up hears it");
+        assert!(chats(&received(&mut kept_b)).is_empty());
     }
 
     #[test]

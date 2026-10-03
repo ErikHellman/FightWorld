@@ -31,7 +31,7 @@ export interface KillFeed {
   dispose(): void;
 }
 
-/** The latest deaths, at the top right; each line fades away by itself. */
+/** The latest deaths, at the top left; each line fades away by itself. */
 export function createKillFeed(root: HTMLElement): KillFeed {
   const box = document.createElement("div");
   box.className = "kill-feed";

@@ -8,6 +8,8 @@ export interface Chat {
   add(from: string, text: string): void;
   /** Shows the input and gives it the keyboard. */
   open(): void;
+  /** Throws away what was typed and hands the keyboard back. */
+  close(): void;
   readonly typing: boolean;
   dispose(): void;
 }
@@ -43,6 +45,8 @@ export function createChat(root: HTMLElement, onSend: (text: string) => void, on
   input.addEventListener("keydown", (e) => {
     // The game's own keys must not hear what is typed.
     e.stopPropagation();
+    // The Enter that opened the field is still held: its repeats are not a send.
+    if (e.repeat && input.value === "") return;
     if (e.code === "Enter" || e.code === "NumpadEnter") {
       const text = input.value.trim();
       if (text) onSend(text);
@@ -50,7 +54,7 @@ export function createChat(root: HTMLElement, onSend: (text: string) => void, on
     } else if (e.code === "Escape") close();
   });
   input.addEventListener("keyup", (e) => e.stopPropagation());
-  // Clicking elsewhere ends the typing, as Esc does.
+  // Losing focus ends the typing, as Esc does. (A click on the game does not take focus; it closes the chat itself.)
   input.addEventListener("blur", close);
 
   return {
@@ -61,6 +65,8 @@ export function createChat(root: HTMLElement, onSend: (text: string) => void, on
       // Text only: what players write is never read as markup.
       name.textContent = `${from}: `;
       line.append(name, document.createTextNode(text));
+      // Faded lines stay faded when the field closes again; while typing, the whole log shows.
+      line.addEventListener("animationend", () => line.classList.add("faded"));
       log.append(line);
       while (log.childElementCount > MAX_LINES) log.firstElementChild?.remove();
       log.scrollTop = log.scrollHeight;
@@ -73,6 +79,7 @@ export function createChat(root: HTMLElement, onSend: (text: string) => void, on
       input.focus();
       log.scrollTop = log.scrollHeight;
     },
+    close,
     get typing() {
       return typing;
     },

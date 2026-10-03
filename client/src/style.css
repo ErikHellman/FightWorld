@@ -140,7 +140,8 @@ html, body { margin: 0; height: 100%; overflow: hidden; font-family: system-ui, 
 .chat-line { padding: 1px 6px; font-size: 13px; color: #fff8e7; text-shadow: 0 1px 2px #000, 0 0 3px #000;
   overflow-wrap: anywhere; animation: chat-fade 1s 14s forwards; }
 .chat-line b { color: #ffe08a; }
-.chat.typing .chat-line { animation: none; }
+.chat-line.faded { animation: none; opacity: 0; }
+.chat.typing .chat-line.faded { opacity: 1; }
 @keyframes chat-fade { to { opacity: 0; } }
 .chat-input { pointer-events: auto; font: inherit; font-size: 13px; padding: 6px 8px; border-radius: 8px;
   border: 2px solid #7a5230; background: #fff8e7; color: #4a3520; }

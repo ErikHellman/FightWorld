@@ -68,6 +68,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
     hudRoot,
     (text) => conn.send({ type: "Chat", text }),
     () => {
+      if (stopped) return;
       input.typing = false;
       // Back to the fight, unless a menu was open underneath.
       if (!panel.open && !shop.open && input.device === "keyboard") input.capture();
@@ -162,6 +163,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
   };
   // Clicking the world leaves the bags and the shop.
   input.onCaptureClick = () => {
+    chat.close();
     panel.close();
     shop.close();
     input.menuOpen = false;
