@@ -81,12 +81,12 @@ impl StoredProgress {
 type ProgressRow = (i32, i64, i64, i32, Option<String>);
 
 /// Reads numbers back defensively: a negative or oversized value becomes 0 or the maximum.
-fn progress_from_row((level, xp, gold, kills, inventory): ProgressRow) -> StoredProgress {
+fn progress_from_row(account_id: i64, (level, xp, gold, kills, inventory): ProgressRow) -> StoredProgress {
     let items = inventory.and_then(|json| match serde_json::from_str(&json) {
         Ok(items) => Some(items),
         Err(error) => {
             // A broken inventory must not lock a player out; they get the starter kit instead.
-            tracing::error!("unreadable inventory: {error}");
+            tracing::error!("unreadable inventory for account {account_id}: {error}");
             None
         }
     });
@@ -316,7 +316,7 @@ impl Store {
                 .bind(account_id)
                 .fetch_optional(pool)
                 .await?;
-                Ok(row.map(progress_from_row))
+                Ok(row.map(|row| progress_from_row(account_id, row)))
             }
         }
     }

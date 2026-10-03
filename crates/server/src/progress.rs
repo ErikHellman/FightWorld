@@ -28,12 +28,16 @@ pub fn to_game(stored: &StoredProgress, class: ClassId) -> Progress {
                 (EquipSlot::OffHand, &items.offhand),
                 (EquipSlot::Trinket, &items.trinket),
             ] {
-                let Some(id) = key.as_deref().and_then(find) else { continue };
+                let Some(key) = key.as_deref() else { continue };
+                let Some(id) = find(key) else { continue };
                 let fits = item(id).is_some_and(|d| d.slot() == Some(slot) && d.wearable_by(class));
                 if fits {
                     *inventory.equipped_mut(slot) = Some(id);
                 } else {
-                    inventory.add(id, 1);
+                    // It cannot be worn, so it goes into the bags; with the bags full it is lost.
+                    if inventory.add(id, 1) > 0 {
+                        tracing::warn!("dropping {key:?}: it cannot be worn by {class:?} and the bags are full");
+                    }
                 }
             }
             if inventory.weapon.is_none() {
@@ -131,5 +135,22 @@ mod tests {
         assert_eq!(bags[2], Some(ItemStack { item: id("health_potion"), count: 1 }), "nor is a potion an off-hand");
         assert_eq!(progress.inventory.weapon, Some(starter_weapon(ClassId::Knight)), "a missing weapon is replaced");
         assert_eq!((progress.inventory.offhand, progress.inventory.trinket), (None, None), "unknown items are dropped");
+    }
+
+    #[test]
+    fn gear_that_cannot_be_worn_is_dropped_when_the_bags_are_full() {
+        let slots = (0..INVENTORY_SLOTS).map(|_| Some(("copper_bar".to_string(), 1))).collect();
+        let stored = StoredProgress {
+            items: Some(StoredItems { slots, weapon: Some("oak_staff".into()), offhand: None, trinket: None }),
+            ..StoredProgress::fresh()
+        };
+        let progress = to_game(&stored, ClassId::Knight);
+        let bags = &progress.inventory.slots;
+        assert!(
+            bags.iter().all(|slot| *slot == Some(ItemStack { item: id("copper_bar"), count: 1 })),
+            "bags are unchanged"
+        );
+        assert_eq!(progress.inventory.count(id("oak_staff")), 0, "the staff has nowhere to go");
+        assert_eq!(progress.inventory.weapon, Some(starter_weapon(ClassId::Knight)));
     }
 }
