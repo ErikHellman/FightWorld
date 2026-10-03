@@ -18,6 +18,9 @@ import { createChat } from "../ui/chat";
 import { clockText } from "../ui/clock";
 import { type Hud, createHud } from "../ui/hud";
 import { createInventoryPanel } from "../ui/inventory";
+import { createKillFeed, killLine } from "../ui/killFeed";
+import { createLeaderboard } from "../ui/leaderboard";
+import { type Minimap, createMinimap } from "../ui/minimap";
 import { Overlay } from "../ui/overlay";
 import { createShopPanel } from "../ui/shop";
 import { FLAG, plateName, statusLabel } from "../ui/status";
@@ -70,6 +73,9 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
       if (!panel.open && !shop.open && input.device === "keyboard") input.capture();
     },
   );
+  const feed = createKillFeed(hudRoot);
+  const board = createLeaderboard(hudRoot, () => entities.get(myId)?.info.name ?? null);
+  let minimap: Minimap | null = null;
   let stopped = false;
   // The server closes the socket right after a rejection; keep the first reason.
   // Tear everything down so a later login starts from a clean canvas.
@@ -81,6 +87,9 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
     panel.dispose();
     shop.dispose();
     chat.dispose();
+    feed.dispose();
+    board.dispose();
+    minimap?.dispose();
     drops?.dispose();
     world?.dispose();
     onEnded(reason);
@@ -165,7 +174,9 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
     } else if (command === "Inventory") {
       if (panel.open) closeMenus();
       else openMenu(panel);
-    } else if (command === "Chat") {
+    } else if (command === "Leaderboard") board.toggle();
+    else if (command === "Minimap") minimap?.cycle();
+    else if (command === "Chat") {
       input.typing = true;
       input.release();
       chat.open();
@@ -213,9 +224,15 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
       case "DropGone":
         drops?.handle(event);
         break;
-      case "Died":
+      case "Died": {
+        // Snapshots carry the dead flag; the feed tells who fell to whom.
+        const victim = entities.get(event.id)?.info;
+        const killer = event.killer === null ? null : (entities.get(event.killer)?.info ?? null);
+        const line = victim ? killLine(victim, killer) : null;
+        if (line) feed.add(line);
+        break;
+      }
       case "Respawned":
-        // Snapshots carry the dead flag; nothing else to do yet.
         break;
       default:
         effects?.handle(event);
@@ -243,6 +260,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
         effects = new Effects(world.scene, world.heightAt, assets.props);
         drops = new Drops(world.scene, world.heightAt, assets.props, () => items);
         hud = createHud(hudRoot, kit, maxResource);
+        minimap = createMinimap(hudRoot, msg.world);
         hud.setDevice(input.device);
         break;
       case "Sky":
@@ -251,6 +269,9 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
         break;
       case "Chat":
         chat.add(msg.from, msg.text);
+        break;
+      case "Leaderboard":
+        board.render(msg.entries);
         break;
       case "Rejected":
         end(msg.reason);
@@ -414,6 +435,15 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
       plateAt.visible &&= entity.view.object.visible;
       overlay.place(id, plateAt, entity.hp / Math.max(1, entity.info.max_hp), statusLabel(entity.flags));
     }
+
+    const dots = [];
+    for (const [id, entity] of entities) {
+      const dead = (entity.flags & FLAG_DEAD) !== 0;
+      if (id !== myId && !dead && entity.view.object.visible) {
+        dots.push({ x: entity.x, z: entity.z, monster: entity.info.body.type === "Monster" });
+      }
+    }
+    minimap?.draw(p.x, p.z, aim.x, aim.z, dots);
 
     effects?.update(frameDt);
     drops?.update(frameDt);

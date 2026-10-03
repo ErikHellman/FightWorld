@@ -59,6 +59,7 @@ const PAD_COMMANDS: [number, GameCommand][] = [
   [BTN.Start, "Inventory"],
   [PAD.HealthPotion, "HealthPotion"],
   [PAD.ResourcePotion, "ResourcePotion"],
+  [BTN.Select, "Leaderboard"],
 ];
 const NO_MOVE: Vec2 = { x: 0, z: 0 };
 

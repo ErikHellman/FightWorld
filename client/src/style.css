@@ -145,3 +145,18 @@ html, body { margin: 0; height: 100%; overflow: hidden; font-family: system-ui, 
 .chat-input { pointer-events: auto; font: inherit; font-size: 13px; padding: 6px 8px; border-radius: 8px;
   border: 2px solid #7a5230; background: #fff8e7; color: #4a3520; }
 .chat-input[hidden] { display: none; }
+.minimap { position: absolute; top: 16px; right: 16px; border: 3px solid #7a5230; border-radius: 12px; background: #2f5d2c; }
+.minimap[hidden] { display: none; }
+.kill-feed { position: absolute; top: 54px; left: 16px; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; }
+.kill-feed div { padding: 2px 10px; background: rgba(42, 28, 18, 0.75); color: #fff8e7; border-radius: 6px; font-size: 13px;
+  font-weight: 600; animation: chat-fade 1s 7s forwards; }
+.board-panel { position: absolute; top: 56px; left: 50%; transform: translateX(-50%); min-width: 380px;
+  background: rgba(255, 248, 231, 0.95); border: 3px solid #7a5230; border-radius: 14px; padding: 12px 16px; color: #4a3520; }
+.board-panel[hidden] { display: none; }
+.board-panel h2 { margin: 0 0 8px; font-size: 16px; color: #7a5230; }
+.board-panel table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.board-panel th { text-align: left; color: #7a5230; font-size: 11px; padding: 2px 8px 4px 0; }
+.board-panel td { padding: 2px 8px 2px 0; font-variant-numeric: tabular-nums; }
+.board-panel tr.offline td { color: #a08a6a; }
+.board-panel tr.me td { font-weight: 800; }
+.board-panel td.online::before { content: "●"; color: #3f8f3a; margin-right: 5px; font-size: 10px; }
