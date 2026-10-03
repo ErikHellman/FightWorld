@@ -30,6 +30,17 @@ const VILLAGE_RING: [(&str, f32, f32); 9] = [
     ("building_home_B_blue", 303.0, 33.0),
 ];
 
+/// One kind of scattered decoration.
+struct Scatter<'a> {
+    count: usize,
+    names: &'a [&'a str],
+    /// Smallest and largest size multiplier.
+    sizes: (f32, f32),
+    /// Free space required around each one.
+    clearance: f32,
+    avoid_zones: bool,
+}
+
 struct Builder<'a> {
     placements: Vec<Placement>,
     colliders: ColliderGrid,
@@ -171,16 +182,8 @@ impl Builder<'_> {
     }
 
     /// Places up to `count` models at random free spots inside the playable circle.
-    fn scatter(
-        &mut self,
-        rng: &mut Rng,
-        radius: f32,
-        count: usize,
-        names: &[&str],
-        sizes: (f32, f32),
-        clearance: f32,
-        avoid_zones: bool,
-    ) {
+    fn scatter(&mut self, rng: &mut Rng, radius: f32, what: Scatter) {
+        let Scatter { count, names, sizes, clearance, avoid_zones } = what;
         let mut placed = 0;
         for _ in 0..count * 20 {
             if placed == count {
@@ -210,11 +213,23 @@ pub fn generate(rng: &mut Rng, radius: f32, forest_depth: f32, creeks: &[Creek])
     b.homesteads(rng);
     b.watermill();
     b.forest_ring(rng, radius, forest_depth);
-    b.scatter(rng, radius, 260, &TREES, (0.9, 1.5), 1.5, true);
-    b.scatter(rng, radius, 90, &ROCKS, (0.7, 1.4), 1.2, true);
-    b.scatter(rng, radius, 160, &BUSHES, (0.7, 1.3), 0.8, true);
-    b.scatter(rng, radius, 1100, &GRASS, (0.8, 1.4), 0.3, false);
-    b.scatter(rng, radius, 300, &FLAX, (0.8, 1.2), 0.3, false);
-    b.scatter(rng, radius, 800, &["proc_flower"], (0.8, 1.3), 0.3, false);
+    b.scatter(rng, radius, Scatter { count: 260, names: &TREES, sizes: (0.9, 1.5), clearance: 1.5, avoid_zones: true });
+    b.scatter(rng, radius, Scatter { count: 90, names: &ROCKS, sizes: (0.7, 1.4), clearance: 1.2, avoid_zones: true });
+    b.scatter(
+        rng,
+        radius,
+        Scatter { count: 160, names: &BUSHES, sizes: (0.7, 1.3), clearance: 0.8, avoid_zones: true },
+    );
+    b.scatter(
+        rng,
+        radius,
+        Scatter { count: 1100, names: &GRASS, sizes: (0.8, 1.4), clearance: 0.3, avoid_zones: false },
+    );
+    b.scatter(rng, radius, Scatter { count: 300, names: &FLAX, sizes: (0.8, 1.2), clearance: 0.3, avoid_zones: false });
+    b.scatter(
+        rng,
+        radius,
+        Scatter { count: 800, names: &["proc_flower"], sizes: (0.8, 1.3), clearance: 0.3, avoid_zones: false },
+    );
     (b.placements, b.colliders)
 }

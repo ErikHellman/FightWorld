@@ -3,6 +3,7 @@
 pub mod collision;
 pub mod creeks;
 pub mod layout;
+pub mod map;
 pub mod models;
 pub mod movement;
 pub mod noise;

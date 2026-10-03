@@ -1,0 +1,90 @@
+use fightworld_protocol::{ModelDef, Placement, WorldData};
+
+use crate::collision::ColliderGrid;
+use crate::creeks::{self, Creek, dist_to_creeks};
+use crate::layout;
+use crate::models::MODELS;
+use crate::movement::sanitize_dir;
+use crate::rng::Rng;
+use crate::terrain::Heightmap;
+use crate::zones::ZONES;
+
+pub const WORLD_RADIUS: f32 = 250.0;
+pub const FOREST_DEPTH: f32 = 30.0;
+/// Within this distance of a creek centreline a player is wading.
+pub const WADE_HALF_WIDTH: f32 = 3.5;
+pub const WADE_SPEED_FACTOR: f32 = 0.55;
+/// Half the width of the water surface the client draws.
+pub const WATER_HALF_WIDTH: f32 = 4.2;
+/// Height of the water surface above the creek bed.
+pub const WATER_ABOVE_BED: f32 = 0.95;
+pub const PLAYER_RADIUS: f32 = 0.5;
+/// Creeks keep this far from the edge of every zone.
+const CREEK_ZONE_MARGIN: f32 = 12.0;
+
+/// The static world: land, water and everything standing on it.
+pub struct WorldMap {
+    pub radius: f32,
+    pub terrain: Heightmap,
+    pub creeks: Vec<Creek>,
+    pub placements: Vec<Placement>,
+    colliders: ColliderGrid,
+}
+
+impl WorldMap {
+    /// The full game world. The same seed always gives the same world.
+    pub fn generate(seed: u64) -> Self {
+        let mut rng = Rng::new(seed);
+        let avoid: Vec<_> = ZONES.iter().map(|z| (z.x, z.z, z.radius + CREEK_ZONE_MARGIN)).collect();
+        let creeks = creeks::generate(&mut rng, WORLD_RADIUS + FOREST_DEPTH + 5.0, &avoid);
+        let noise_seed = (seed ^ (seed >> 32)) as u32;
+        let terrain = Heightmap::generate(noise_seed, WORLD_RADIUS + FOREST_DEPTH + 10.0, &ZONES, &creeks);
+        let (placements, colliders) = layout::generate(&mut rng, WORLD_RADIUS, FOREST_DEPTH, &creeks);
+        Self { radius: WORLD_RADIUS, terrain, creeks, placements, colliders }
+    }
+
+    /// Flat, bare ground. For tests.
+    pub fn empty(radius: f32) -> Self {
+        Self {
+            radius,
+            terrain: Heightmap::flat(radius + FOREST_DEPTH + 10.0),
+            creeks: Vec::new(),
+            placements: Vec::new(),
+            colliders: ColliderGrid::default(),
+        }
+    }
+
+    pub fn in_creek(&self, x: f32, z: f32) -> bool {
+        dist_to_creeks(&self.creeks, x, z) < WADE_HALF_WIDTH
+    }
+
+    /// One movement step. Mirrored by `stepPosition` in client/src/game/prediction.ts.
+    pub fn step(&self, x: f32, z: f32, dir_x: f32, dir_z: f32, speed: f32, dt: f32) -> (f32, f32) {
+        let (dx, dz) = sanitize_dir(dir_x, dir_z);
+        let speed = if self.in_creek(x, z) { speed * WADE_SPEED_FACTOR } else { speed };
+        let (nx, nz) = self.colliders.resolve(x + dx * speed * dt, z + dz * speed * dt, PLAYER_RADIUS);
+        let distance = nx.hypot(nz);
+        if distance > self.radius { (nx / distance * self.radius, nz / distance * self.radius) } else { (nx, nz) }
+    }
+
+    pub fn to_world_data(&self) -> WorldData {
+        let (min_height, max_height, heights) = self.terrain.quantize();
+        WorldData {
+            radius: self.radius,
+            grid_size: self.terrain.size as u32,
+            cell: self.terrain.cell,
+            origin: self.terrain.origin,
+            min_height,
+            max_height,
+            heights,
+            creeks: self.creeks.iter().map(|creek| creek.iter().map(|&(x, z)| [x, z]).collect()).collect(),
+            wade_half_width: WADE_HALF_WIDTH,
+            wade_speed_factor: WADE_SPEED_FACTOR,
+            water_half_width: WATER_HALF_WIDTH,
+            water_above_bed: WATER_ABOVE_BED,
+            player_radius: PLAYER_RADIUS,
+            models: MODELS.iter().map(|m| ModelDef { name: m.name.to_string(), fade: m.fade }).collect(),
+            placements: self.placements.clone(),
+        }
+    }
+}

@@ -2,7 +2,8 @@ use std::collections::{BTreeMap, VecDeque};
 
 use fightworld_protocol::{ClassId, EntityId, EntityInfo, EntityState};
 
-use crate::movement::{PLAYER_SPEED, TICK_DT, step_position};
+use crate::map::WorldMap;
+use crate::movement::{PLAYER_SPEED, TICK_DT};
 
 pub const MAX_QUEUED_INPUTS: usize = 10;
 pub const MAX_INPUTS_PER_TICK: usize = 3;
@@ -41,19 +42,19 @@ struct Player {
 }
 
 pub struct World {
-    half_size: f32,
+    map: WorldMap,
     next_id: EntityId,
     tick: u32,
     players: BTreeMap<EntityId, Player>,
 }
 
 impl World {
-    pub fn new(half_size: f32) -> Self {
-        Self { half_size, next_id: 1, tick: 0, players: BTreeMap::new() }
+    pub fn new(map: WorldMap) -> Self {
+        Self { map, next_id: 1, tick: 0, players: BTreeMap::new() }
     }
 
-    pub fn half_size(&self) -> f32 {
-        self.half_size
+    pub fn map(&self) -> &WorldMap {
+        &self.map
     }
 
     pub fn tick_count(&self) -> u32 {
@@ -97,7 +98,7 @@ impl World {
 
     pub fn tick(&mut self) {
         self.tick = self.tick.wrapping_add(1);
-        let half_size = self.half_size;
+        let map = &self.map;
         for player in self.players.values_mut() {
             player.input_credit = (player.input_credit + 1).min(MAX_INPUTS_PER_TICK);
             let mut applied = false;
@@ -105,8 +106,7 @@ impl World {
                 let Some(input) = player.inputs.pop_front() else { break };
                 player.input_credit -= 1;
                 applied = true;
-                let (x, z) =
-                    step_position(player.x, player.z, input.move_x, input.move_z, PLAYER_SPEED, TICK_DT, half_size);
+                let (x, z) = map.step(player.x, player.z, input.move_x, input.move_z, PLAYER_SPEED, TICK_DT);
                 player.moving = x != player.x || z != player.z;
                 player.x = x;
                 player.z = z;
@@ -162,7 +162,7 @@ mod tests {
 
     #[test]
     fn players_get_distinct_ids_and_spawn_points() {
-        let mut world = World::new(100.0);
+        let mut world = World::new(WorldMap::empty(100.0));
         let a = world.add_player("A", ClassId::Knight);
         let b = world.add_player("B", ClassId::Mage);
         assert_ne!(a, b);
@@ -172,7 +172,7 @@ mod tests {
 
     #[test]
     fn input_moves_player_and_records_seq() {
-        let mut world = World::new(100.0);
+        let mut world = World::new(WorldMap::empty(100.0));
         let id = world.add_player("A", ClassId::Knight);
         let start = state(&world, id);
         world.queue_input(id, input(1, 1.0));
@@ -186,7 +186,7 @@ mod tests {
 
     #[test]
     fn facing_follows_aim() {
-        let mut world = World::new(100.0);
+        let mut world = World::new(WorldMap::empty(100.0));
         let id = world.add_player("A", ClassId::Knight);
         world.queue_input(id, MoveInput { seq: 1, move_x: 0.0, move_z: 0.0, aim_x: 1.0, aim_z: 0.0 });
         world.tick();
@@ -197,7 +197,7 @@ mod tests {
 
     #[test]
     fn non_finite_aim_keeps_previous_facing() {
-        let mut world = World::new(100.0);
+        let mut world = World::new(WorldMap::empty(100.0));
         let id = world.add_player("A", ClassId::Knight);
         world.queue_input(id, input(1, 0.0));
         world.tick();
@@ -209,7 +209,7 @@ mod tests {
 
     #[test]
     fn flooding_inputs_does_not_exceed_speed_cap() {
-        let mut world = World::new(100.0);
+        let mut world = World::new(WorldMap::empty(100.0));
         let id = world.add_player("A", ClassId::Knight);
         let start = state(&world, id);
         for seq in 1..=50 {
@@ -229,7 +229,7 @@ mod tests {
 
     #[test]
     fn sustained_flooding_averages_one_input_per_tick() {
-        let mut world = World::new(1000.0);
+        let mut world = World::new(WorldMap::empty(1000.0));
         let id = world.add_player("A", ClassId::Knight);
         let start = state(&world, id);
         let mut seq = 0;
@@ -247,7 +247,7 @@ mod tests {
 
     #[test]
     fn late_inputs_catch_up_after_an_empty_tick() {
-        let mut world = World::new(100.0);
+        let mut world = World::new(WorldMap::empty(100.0));
         let id = world.add_player("A", ClassId::Knight);
         for seq in 1..=3 {
             world.queue_input(id, input(seq, 1.0));
@@ -263,7 +263,7 @@ mod tests {
 
     #[test]
     fn player_stops_running_when_inputs_stop_arriving() {
-        let mut world = World::new(100.0);
+        let mut world = World::new(WorldMap::empty(100.0));
         let id = world.add_player("A", ClassId::Knight);
         world.queue_input(id, input(1, 1.0));
         world.tick();
@@ -277,7 +277,7 @@ mod tests {
 
     #[test]
     fn removed_player_disappears_and_ignores_input() {
-        let mut world = World::new(100.0);
+        let mut world = World::new(WorldMap::empty(100.0));
         let id = world.add_player("A", ClassId::Knight);
         assert!(world.remove_player(id));
         assert!(!world.remove_player(id));
@@ -299,7 +299,7 @@ mod tests {
 
     #[test]
     fn info_reports_sanitised_name_and_class() {
-        let mut world = World::new(100.0);
+        let mut world = World::new(WorldMap::empty(100.0));
         let id = world.add_player("  Bo ", ClassId::Druid);
         assert_eq!(world.info(id), Some(EntityInfo { id, name: "Bo".into(), class: ClassId::Druid }));
         assert_eq!(world.infos().len(), 1);

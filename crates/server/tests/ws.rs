@@ -10,9 +10,13 @@ use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async};
 type Ws = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
 async fn start_server(dev_login: bool) -> String {
+    start_server_with(dev_login, None).await
+}
+
+async fn start_server_with(dev_login: bool, world_seed: Option<u64>) -> String {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
-    let config = Config { static_dir: std::env::temp_dir(), dev_login, world_half_size: 250.0 };
+    let config = Config { static_dir: std::env::temp_dir(), dev_login, world_seed };
     let router = app(&config);
     tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
     format!("ws://{addr}/ws")
@@ -159,4 +163,19 @@ async fn first_message_must_be_hello() {
     let (mut ws, _) = connect_async(&url).await.unwrap();
     send(&mut ws, &ClientMsg::Input { seq: 1, move_x: 0.0, move_z: 0.0, aim_x: 0.0, aim_z: 1.0 }).await;
     assert_eq!(recv(&mut ws).await, Some(ServerMsg::Rejected { reason: "expected Hello".into() }));
+}
+
+#[tokio::test]
+async fn world_is_sent_right_after_welcome() {
+    let url = start_server_with(true, Some(7)).await;
+    let (mut ws, _) = join(&url, "A").await;
+    match recv(&mut ws).await {
+        Some(ServerMsg::World { world }) => {
+            assert_eq!(world.radius, 250.0);
+            assert_eq!(world.heights.len(), (world.grid_size * world.grid_size * 2) as usize);
+            assert!(world.placements.len() > 2000);
+            assert!(!world.models.is_empty());
+        }
+        other => panic!("expected World, got {other:?}"),
+    }
 }

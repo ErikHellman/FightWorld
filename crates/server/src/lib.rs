@@ -2,6 +2,7 @@ use std::path::PathBuf;
 
 use axum::Router;
 use axum::routing::get;
+use fightworld_game::map::{WORLD_RADIUS, WorldMap};
 use tokio::sync::mpsc;
 use tower_http::services::{ServeDir, ServeFile};
 
@@ -11,7 +12,8 @@ pub mod ws;
 pub struct Config {
     pub static_dir: PathBuf,
     pub dev_login: bool,
-    pub world_half_size: f32,
+    /// Seed for the generated world; `None` gives flat, empty ground (used by tests).
+    pub world_seed: Option<u64>,
 }
 
 #[derive(Clone)]
@@ -22,7 +24,11 @@ pub struct AppState {
 
 /// Builds the router and starts the game loop. Must be called inside a tokio runtime.
 pub fn app(config: &Config) -> Router {
-    let state = AppState { game: game_loop::spawn_game(config.world_half_size), dev_login: config.dev_login };
+    let map = match config.world_seed {
+        Some(seed) => WorldMap::generate(seed),
+        None => WorldMap::empty(WORLD_RADIUS),
+    };
+    let state = AppState { game: game_loop::spawn_game(map), dev_login: config.dev_login };
     let index = config.static_dir.join("index.html");
     Router::new()
         .route("/healthz", get(|| async { "ok" }))

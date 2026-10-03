@@ -94,7 +94,7 @@ pub struct WorldData {
 #[ts(export)]
 #[serde(tag = "type")]
 pub enum ServerMsg {
-    Welcome { your_id: EntityId, tick_rate: u32, world_half_size: f32, player_speed: f32 },
+    Welcome { your_id: EntityId, tick_rate: u32, player_speed: f32 },
     World { world: WorldData },
     Spawned { info: EntityInfo },
     Despawned { id: EntityId },

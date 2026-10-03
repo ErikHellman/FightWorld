@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
+use fightworld_game::map::WorldMap;
 use fightworld_game::movement::{PLAYER_SPEED, TICK_DT, TICK_RATE};
 use fightworld_game::world::{MoveInput, World};
 use fightworld_protocol::{ClassId, EntityId, ServerMsg, encode};
@@ -16,17 +17,19 @@ pub enum Command {
 type Clients = HashMap<EntityId, mpsc::Sender<Vec<u8>>>;
 
 /// Starts the task that owns the world. Dropping every sender stops it.
-pub fn spawn_game(half_size: f32) -> mpsc::Sender<Command> {
+pub fn spawn_game(map: WorldMap) -> mpsc::Sender<Command> {
     let (tx, mut rx) = mpsc::channel(1024);
+    // The map never changes, so every joiner gets the same bytes.
+    let world_msg = encode(&ServerMsg::World { world: map.to_world_data() });
     tokio::spawn(async move {
-        let mut world = World::new(half_size);
+        let mut world = World::new(map);
         let mut clients = Clients::new();
         let mut interval = tokio::time::interval(Duration::from_secs_f32(TICK_DT));
         interval.set_missed_tick_behavior(MissedTickBehavior::Skip);
         loop {
             tokio::select! {
                 cmd = rx.recv() => match cmd {
-                    Some(cmd) => handle(&mut world, &mut clients, cmd),
+                    Some(cmd) => handle(&mut world, &mut clients, &world_msg, cmd),
                     None => break,
                 },
                 _ = interval.tick() => {
@@ -39,17 +42,13 @@ pub fn spawn_game(half_size: f32) -> mpsc::Sender<Command> {
     tx
 }
 
-fn handle(world: &mut World, clients: &mut Clients, cmd: Command) {
+fn handle(world: &mut World, clients: &mut Clients, world_msg: &[u8], cmd: Command) {
     match cmd {
         Command::Join { name, class, out, reply } => {
             let id = world.add_player(&name, class);
-            let welcome = ServerMsg::Welcome {
-                your_id: id,
-                tick_rate: TICK_RATE,
-                world_half_size: world.half_size(),
-                player_speed: PLAYER_SPEED,
-            };
+            let welcome = ServerMsg::Welcome { your_id: id, tick_rate: TICK_RATE, player_speed: PLAYER_SPEED };
             let _ = out.try_send(encode(&welcome));
+            let _ = out.try_send(world_msg.to_vec());
             for info in world.infos() {
                 if info.id != id {
                     let _ = out.try_send(encode(&ServerMsg::Spawned { info }));

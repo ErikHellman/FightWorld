@@ -4,7 +4,7 @@ use fightworld_server::{Config, app};
 use tower::ServiceExt;
 
 fn config(dir: &std::path::Path) -> Config {
-    Config { static_dir: dir.to_path_buf(), dev_login: true, world_half_size: 250.0 }
+    Config { static_dir: dir.to_path_buf(), dev_login: true, world_seed: None }
 }
 
 #[tokio::test]
