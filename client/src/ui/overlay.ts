@@ -49,15 +49,25 @@ export class Overlay {
     plate.fill.style.width = `${Math.max(0, Math.min(1, hpFraction)) * 100}%`;
   }
 
-  damage(amount: number, at: ScreenPoint): void {
+  rename(id: number, name: string): void {
+    const label = this.plates.get(id)?.root.querySelector("span");
+    if (label) label.textContent = name;
+  }
+
+  /** Text that rises and fades over a world position: damage numbers, XP, level-ups. */
+  float(text: string, at: ScreenPoint, className: string): void {
     if (!at.visible) return;
-    const number = document.createElement("span");
-    number.className = "damage";
-    number.textContent = String(amount);
-    number.style.left = `${at.x}px`;
-    number.style.top = `${at.y}px`;
-    number.addEventListener("animationend", () => number.remove());
-    this.layer.append(number);
+    const el = document.createElement("span");
+    el.className = className;
+    el.textContent = text;
+    el.style.left = `${at.x}px`;
+    el.style.top = `${at.y}px`;
+    el.addEventListener("animationend", () => el.remove());
+    this.layer.append(el);
+  }
+
+  damage(amount: number, at: ScreenPoint): void {
+    this.float(String(amount), at, "damage");
   }
 
   dispose(): void {

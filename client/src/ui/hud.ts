@@ -1,11 +1,19 @@
+import type { InventoryView } from "../protocol/InventoryView";
+import type { ItemInfo } from "../protocol/ItemInfo";
 import type { SelfState } from "../protocol/SelfState";
 import type { SkillInfo } from "../protocol/SkillInfo";
+import { potionCount } from "./items";
 
 const KEYS = ["LMB", "RMB", "Q", "E", "Space"];
+/** Mirrors POTION_COOLDOWN in crates/game/src/world/drops.rs, for the shade only. */
+const POTION_COOLDOWN = 8;
 
 export interface Hud {
   update(hp: number, maxHp: number, you: SelfState): void;
+  setInventory(inventory: InventoryView, items: ItemInfo[]): void;
   setDead(dead: boolean): void;
+  /** A line near the bottom of the screen, such as "F  Pick up Gem"; empty hides it. */
+  setPrompt(text: string): void;
   dispose(): void;
 }
 
@@ -17,21 +25,35 @@ function element(tag: string, className: string, parent: HTMLElement, text = "")
   return el;
 }
 
-/** Health and resource bars and the skill bar, at the bottom of the screen. */
+/** Bars, level, gold, potions and the skill bar, at the bottom of the screen. */
 export function createHud(root: HTMLElement, kit: SkillInfo[], maxResource: number): Hud {
   const panel = element("div", "hud-panel", root);
-  const bars = element("div", "hud-bars", panel);
+  const prompt = element("div", "hud-prompt", panel);
+  prompt.hidden = true;
+  const top = element("div", "hud-top", panel);
+  const level = element("div", "hud-level", top, "1");
+  const bars = element("div", "hud-bars", top);
   const health = element("i", "", element("div", "hud-bar health", bars));
   const healthText = element("span", "", health.parentElement!);
   const resource = element("i", "", element("div", "hud-bar resource", bars));
-  const skills = element("div", "hud-skills", panel);
+  const xp = element("i", "", element("div", "hud-bar xp", bars));
+  const gold = element("div", "hud-gold", top, "0 gold");
+  const row = element("div", "hud-skills", panel);
   const slots = kit.map((skill, i) => {
-    const slot = element("div", "hud-skill", skills);
+    const slot = element("div", "hud-skill", row);
     slot.title = skill.cost > 0 ? `${skill.name} (${skill.cost})` : skill.name;
     const shade = element("i", "", slot);
     element("b", "", slot, KEYS[i] ?? "");
     element("span", "", slot, skill.name);
-    return { slot, shade, skill };
+    const lock = element("em", "", slot, `Lv ${skill.unlock_level}`);
+    return { slot, shade, skill, lock };
+  });
+  const potions = (["Health", "Resource"] as const).map((kind, i) => {
+    const slot = element("div", `hud-skill potion ${kind.toLowerCase()}`, row);
+    const shade = element("i", "", slot);
+    element("b", "", slot, String(i + 1));
+    const count = element("span", "", slot, `${kind} ×0`);
+    return { kind, slot, shade, count };
   });
   const died = element("div", "hud-died", root, "You died. Respawning…");
   died.hidden = true;
@@ -41,14 +63,35 @@ export function createHud(root: HTMLElement, kit: SkillInfo[], maxResource: numb
       health.style.width = `${(hp / Math.max(1, maxHp)) * 100}%`;
       healthText.textContent = `${hp} / ${maxHp}`;
       resource.style.width = `${(you.resource / maxResource) * 100}%`;
-      slots.forEach(({ slot, shade, skill }, i) => {
+      xp.style.width = `${Math.min(1, you.xp / Math.max(1, you.xp_next)) * 100}%`;
+      level.textContent = String(you.level);
+      level.title = `Level ${you.level}: ${you.xp} / ${you.xp_next} XP`;
+      slots.forEach(({ slot, shade, skill, lock }, i) => {
         const left = you.cooldowns[i] ?? 0;
         shade.style.height = `${Math.min(1, left / Math.max(0.01, skill.cooldown)) * 100}%`;
         slot.classList.toggle("unaffordable", you.resource < skill.cost);
+        const locked = you.level < skill.unlock_level;
+        slot.classList.toggle("locked", locked);
+        lock.hidden = !locked;
       });
+      for (const p of potions) {
+        p.shade.style.height = `${Math.min(1, you.potion_cooldown / POTION_COOLDOWN) * 100}%`;
+      }
+    },
+    setInventory: (inventory, items) => {
+      gold.textContent = `${inventory.gold} gold`;
+      for (const p of potions) {
+        const n = potionCount(inventory, items, p.kind);
+        p.count.textContent = `${p.kind} ×${n}`;
+        p.slot.classList.toggle("empty", n === 0);
+      }
     },
     setDead: (dead) => {
       died.hidden = !dead;
+    },
+    setPrompt: (text) => {
+      prompt.hidden = text === "";
+      if (prompt.textContent !== text) prompt.textContent = text;
     },
     dispose: () => {
       panel.remove();

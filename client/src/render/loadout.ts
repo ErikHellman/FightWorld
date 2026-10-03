@@ -1,7 +1,7 @@
 import type { ClassId } from "../protocol/ClassId";
 import type { MonsterKind } from "../protocol/MonsterKind";
 
-/** The models each class holds, by manifest name. Equipment replaces this in a later plan. */
+/** What each class holds in the character preview, by manifest name. */
 export const LOADOUT: Record<ClassId, { right?: string; left?: string }> = {
   Knight: { right: "sword_1handed", left: "shield_round" },
   Barbarian: { right: "axe_1handed", left: "axe_1handed" },
@@ -10,6 +10,17 @@ export const LOADOUT: Record<ClassId, { right?: string; left?: string }> = {
   Engineer: { right: "shotgun" },
   Mage: { right: "staff", left: "spellbook_open" },
   Druid: { right: "druid_staff" },
+};
+
+/** Which hand each class holds its weapon and off-hand in; `null` is not drawn (the ranger's quiver). */
+export const HANDS: Record<ClassId, { weapon: "right" | "left"; offhand: "right" | "left" | null }> = {
+  Knight: { weapon: "right", offhand: "left" },
+  Barbarian: { weapon: "right", offhand: "left" },
+  Rogue: { weapon: "right", offhand: "left" },
+  Ranger: { weapon: "left", offhand: null },
+  Engineer: { weapon: "right", offhand: "left" },
+  Mage: { weapon: "right", offhand: "left" },
+  Druid: { weapon: "right", offhand: "left" },
 };
 
 /** The models each monster holds, by manifest name. */

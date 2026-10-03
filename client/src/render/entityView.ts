@@ -13,6 +13,13 @@ export interface EntityView {
   update(dt: number): void;
 }
 
-export type ViewFactory = (appearance: Appearance) => EntityView;
+/** What a player holds, by manifest model name. */
+export interface Held {
+  weapon?: string;
+  offhand?: string;
+}
+
+/** Without `held`, a character holds what the class preview shows. */
+export type ViewFactory = (appearance: Appearance, held?: Held) => EntityView;
 
 export type MonsterFactory = (kind: MonsterKind) => EntityView;

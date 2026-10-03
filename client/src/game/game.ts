@@ -2,10 +2,11 @@ import type { Assets } from "../assets/load";
 import { Connection } from "../net/connection";
 import type { EntityInfo } from "../protocol/EntityInfo";
 import type { Event } from "../protocol/Event";
+import type { ItemInfo } from "../protocol/ItemInfo";
 import type { ServerMsg } from "../protocol/ServerMsg";
 import type { SkillInfo } from "../protocol/SkillInfo";
 import { Effects } from "../render/effects";
-import type { EntityView } from "../render/entityView";
+import type { EntityView, Held } from "../render/entityView";
 import { type GameScene, createScene } from "../render/scene";
 import { type Hud, createHud } from "../ui/hud";
 import { Overlay } from "../ui/overlay";
@@ -61,9 +62,18 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
   let speed = 0;
   let kit: SkillInfo[] = [];
   let maxResource = 100;
+  let items: ItemInfo[] = [];
+  let lastLevel = 0;
+  let lastXp = 0;
   let predictor: Predictor | null = null;
   let snapshots = 0;
   const entities = new Map<number, Entity>();
+
+  /** The models a player's info says it holds. */
+  const heldFor = (info: EntityInfo): Held => ({
+    weapon: info.weapon === null ? undefined : items[info.weapon]?.model,
+    offhand: info.offhand === null ? undefined : items[info.offhand]?.model,
+  });
 
   const handleEvent = (event: Event) => {
     switch (event.type) {
@@ -76,6 +86,15 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
           overlay.damage(event.amount, world.toScreen(event.x, y, event.z));
         }
         break;
+      case "LevelUp": {
+        const entity = entities.get(event.id);
+        if (entity && world) {
+          effects?.handle({ type: "Burst", x: entity.x, z: entity.z, radius: 2.5 });
+          const at = world.toScreen(entity.x, world.heightAt(entity.x, entity.z) + PLATE_HEIGHT + 0.6, entity.z);
+          overlay.float(`Level ${event.level}!`, at, "level-up");
+        }
+        break;
+      }
       case "Died":
       case "Respawned":
         // Snapshots carry the dead flag; nothing else to do yet.
@@ -93,6 +112,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
         speed = msg.player_speed;
         kit = msg.kit;
         maxResource = msg.max_resource;
+        items = msg.items;
         break;
       case "World":
         env = moveEnvFromWorld(msg.world);
@@ -107,7 +127,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
         if (!world) break;
         const { info } = msg;
         const view =
-          info.body.type === "Player" ? assets.characters(info.body.appearance) : assets.monsters(info.body.kind);
+          info.body.type === "Player" ? assets.characters(info.body.appearance, heldFor(info)) : assets.monsters(info.body.kind);
         world.scene.add(view.object);
         overlay.plate(info.id, plateName(info.name, info.level), info.body.type === "Monster");
         entities.set(info.id, {
@@ -122,6 +142,22 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
         });
         break;
       }
+      case "Changed": {
+        const entity = entities.get(msg.info.id);
+        if (!entity || !world) break;
+        entity.info = msg.info;
+        overlay.rename(msg.info.id, plateName(msg.info.name, msg.info.level));
+        if (msg.info.body.type === "Player") {
+          // New gear in hand: a fresh view is simplest; it picks up where the old one stood.
+          world.scene.remove(entity.view.object);
+          entity.view = assets.characters(msg.info.body.appearance, heldFor(msg.info));
+          world.scene.add(entity.view.object);
+        }
+        break;
+      }
+      case "Inventory":
+        hud?.setInventory(msg.inventory, items);
+        break;
       case "Despawned": {
         const entity = entities.get(msg.id);
         if (entity && world) world.scene.remove(entity.view.object);
@@ -149,6 +185,12 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
             predictor.reconcile({ x: e.x, z: e.z }, msg.last_input_seq);
             hud?.update(e.hp, entity.info.max_hp, msg.you);
             hud?.setDead((e.flags & FLAG_DEAD) !== 0);
+            if (lastLevel === msg.you.level && msg.you.xp > lastXp && world) {
+              const at = world.toScreen(e.x, world.heightAt(e.x, e.z) + DAMAGE_HEIGHT + 0.6, e.z);
+              overlay.float(`+${msg.you.xp - lastXp} XP`, at, "xp-gain");
+            }
+            lastLevel = msg.you.level;
+            lastXp = msg.you.xp;
           } else {
             if (returning) entity.buffer.clear();
             entity.buffer.push({ t: now, x: e.x, z: e.z, facing: e.facing, moving: e.moving });

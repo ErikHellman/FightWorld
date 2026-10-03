@@ -7,7 +7,7 @@ import type { ClassId } from "../protocol/ClassId";
 import { partVisible } from "./appearance";
 import { DEATH, IDLE, MEDIUM_ACTIONS, RUN } from "./clips";
 import type { EntityView, ViewFactory } from "./entityView";
-import { LOADOUT } from "./loadout";
+import { HANDS, LOADOUT } from "./loadout";
 import type { PropLibrary } from "./props";
 
 const FADE = 0.15;
@@ -138,7 +138,7 @@ export async function loadCharacterFactory(
   // One recoloured material per (original material, scheme), shared by every character using it.
   const recoloured = new Map<string, THREE.Material>();
 
-  return (appearance) => {
+  return (appearance, held) => {
     const model = cloneSkinned(templates.get(appearance.class)!);
     const texture = schemes.get(appearance.class)?.[appearance.color_scheme - 1];
     model.traverse((node) => {
@@ -156,7 +156,13 @@ export async function loadCharacterFactory(
       }
       node.material = material;
     });
-    attachHeld(model, LOADOUT[appearance.class], props);
+    const hands = HANDS[appearance.class];
+    const inHands: { right?: string; left?: string } = held ? {} : LOADOUT[appearance.class];
+    if (held) {
+      inHands[hands.weapon] = held.weapon;
+      if (hands.offhand) inHands[hands.offhand] = held.offhand;
+    }
+    attachHeld(model, inHands, props);
     return new CharacterView(model, clips, MEDIUM_ACTIONS);
   };
 }

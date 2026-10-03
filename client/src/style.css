@@ -68,3 +68,26 @@ html, body { margin: 0; height: 100%; overflow: hidden; font-family: system-ui, 
 }
 .hud-died[hidden] { display: none; }
 .plate em { display: block; font-style: normal; font-size: 11px; font-weight: 700; color: #ffe08a; text-shadow: 0 1px 2px #000, 0 0 3px #000; min-height: 13px; }
+
+.hud-top { display: flex; align-items: center; gap: 10px; }
+.hud-level {
+  width: 34px; height: 34px; border-radius: 50%; background: #fff8e7; border: 2px solid #7a5230;
+  color: #7a5230; font-weight: 800; display: flex; align-items: center; justify-content: center;
+}
+.hud-bar.xp { height: 6px; }
+.hud-bar.xp i { background: #e8c547; }
+.hud-gold { color: #ffe08a; font-weight: 800; text-shadow: 0 1px 2px #000; min-width: 70px; }
+.hud-skill em { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  font-style: normal; font-weight: 800; color: #fff8e7; background: rgba(40, 28, 18, 0.72); z-index: 2; }
+.hud-skill em[hidden] { display: none; }
+.hud-skill.potion.empty { opacity: 0.5; }
+.hud-skill.potion.health { border-color: #d9534f; }
+.hud-skill.potion.resource { border-color: #4fa3e0; }
+.hud-prompt { padding: 4px 12px; background: rgba(42, 28, 18, 0.8); color: #fff8e7; border-radius: 8px; font-weight: 700; }
+.hud-prompt[hidden] { display: none; }
+.xp-gain, .level-up {
+  position: absolute; transform: translate(-50%, -50%); font-weight: 800; text-shadow: 0 1px 2px #000, 0 0 3px #000;
+  animation: damage-rise 1.2s ease-out forwards;
+}
+.xp-gain { color: #e8c547; font-size: 15px; }
+.level-up { color: #fff3a8; font-size: 24px; }

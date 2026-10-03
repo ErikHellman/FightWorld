@@ -52,7 +52,7 @@ const HEXAGON = "KayKit Medieval Hexagon Pack 1.0.1";
 // The game is always summer: every hexagon model gets the summer palette.
 const SUMMER = { "hexagons_medieval.png": `${HEXAGON}/Textures/hexagons_medieval_Summer.png` };
 
-// World models. Names must match crates/game/src/models.rs (a Rust test checks the manifest).
+// World models and item models. Names must match crates/game/src/models.rs and items/defs.rs (Rust tests check the manifest).
 const MODEL_SOURCES = [
   {
     pack: "hexagon",
@@ -117,7 +117,56 @@ const MODEL_SOURCES = [
       "spellbook_open",
       "druid_staff",
       "turret_base",
+      "shield_square",
+      "shield_spikes",
+      "smokebomb",
+      "quiver",
+      "engineer_Wrench",
+      "spellbook_closed",
+      "potion_small_red",
+      "potion_medium_red",
+      "potion_large_red",
+      "potion_huge_red",
+      "potion_small_blue",
+      "potion_medium_blue",
+      "potion_large_blue",
+      "potion_huge_blue",
+      "potion_small_green",
+      "potion_medium_green",
+      "potion_large_green",
     ],
+  },
+  {
+    pack: "weapons",
+    dir: "KayKit Fantasy Weapons Bits 1.0/Assets/gltf",
+    names: [
+      "sword_A",
+      "sword_E",
+      "axe_A",
+      "axe_B",
+      "axe_C",
+      "axe_D",
+      "dagger_A",
+      "dagger_C",
+      "bow_A_withString",
+      "bow_C_withString",
+      "hammer_A",
+      "hammer_B",
+      "staff_A",
+      "staff_B",
+      "staff_C",
+      "staff_D",
+    ],
+  },
+  {
+    pack: "resources",
+    dir: "KayKit Resource Bits 1.0/Assets/gltf",
+    names: ["Copper_Bar", "Silver_Bar", "Gold_Bar", "Gem_Small", "Gem_Medium", "Gem_Large"],
+  },
+  {
+    pack: "dungeon",
+    dir: "KayKit Dungeon Pack 1.1/Assets/gltf",
+    names: ["key", "key_gold", "coin", "coin_stack_small", "coin_stack_medium", "coin_stack_large"],
   },
   {
     pack: "skeletons",

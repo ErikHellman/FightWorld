@@ -182,3 +182,12 @@ fn item_rolls_cover_every_category_and_rarity_follows_level() {
     assert!(!low_rarities.contains(&Rarity::Epic), "level 1 monsters drop no epics");
     assert!(high_rarities.contains(&Rarity::Epic));
 }
+
+#[test]
+fn every_item_model_is_in_the_client_manifest() {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../client/public/assets/manifest.json");
+    let manifest = std::fs::read_to_string(path).expect("run node tools/import-assets/import.mjs");
+    for model in ITEMS.iter().map(|d| d.model).chain(["coin_stack_small", "coin_stack_medium", "coin_stack_large"]) {
+        assert!(manifest.contains(&format!("\"{model}\":")), "{model} missing from manifest");
+    }
+}
