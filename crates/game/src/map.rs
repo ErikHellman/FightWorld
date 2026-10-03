@@ -54,6 +54,11 @@ impl WorldMap {
         }
     }
 
+    /// Whether a circle of radius `r` at (x, z) touches something solid.
+    pub fn blocked(&self, x: f32, z: f32, r: f32) -> bool {
+        self.colliders.overlaps(x, z, r)
+    }
+
     pub fn in_creek(&self, x: f32, z: f32) -> bool {
         dist_to_creeks(&self.creeks, x, z) < WADE_HALF_WIDTH
     }
