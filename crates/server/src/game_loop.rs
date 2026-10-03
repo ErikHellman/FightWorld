@@ -4,7 +4,7 @@ use std::time::Duration;
 use fightworld_game::map::WorldMap;
 use fightworld_game::movement::{PLAYER_SPEED, TICK_DT, TICK_RATE};
 use fightworld_game::world::{MoveInput, World};
-use fightworld_protocol::{ClassId, EntityId, ServerMsg, encode};
+use fightworld_protocol::{Appearance, ClassId, EntityId, ServerMsg, encode};
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::MissedTickBehavior;
 
@@ -77,7 +77,8 @@ pub fn spawn_game(map: WorldMap) -> mpsc::Sender<Command> {
 fn handle(world: &mut World, clients: &mut Clients, world_msg: &[u8], cmd: Command) {
     match cmd {
         Command::Join { name, class, out, reply } => {
-            let id = world.add_player(&name, class);
+            let appearance = Appearance { class, color_scheme: 0, show_headgear: true, show_back: true };
+            let id = world.add_player(&name, appearance);
             let welcome = ServerMsg::Welcome { your_id: id, tick_rate: TICK_RATE, player_speed: PLAYER_SPEED };
             let _ = out.try_send(encode(&welcome));
             let _ = out.try_send(world_msg.to_vec());

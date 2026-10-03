@@ -18,6 +18,100 @@ pub enum ClassId {
     Druid,
 }
 
+impl ClassId {
+    pub const ALL: [ClassId; 7] = [
+        ClassId::Knight,
+        ClassId::Barbarian,
+        ClassId::Rogue,
+        ClassId::Ranger,
+        ClassId::Engineer,
+        ClassId::Mage,
+        ClassId::Druid,
+    ];
+
+    /// The name used on the wire and in the database.
+    pub fn name(self) -> &'static str {
+        match self {
+            ClassId::Knight => "Knight",
+            ClassId::Barbarian => "Barbarian",
+            ClassId::Rogue => "Rogue",
+            ClassId::Ranger => "Ranger",
+            ClassId::Engineer => "Engineer",
+            ClassId::Mage => "Mage",
+            ClassId::Druid => "Druid",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|class| class.name() == name)
+    }
+}
+
+/// A label on the character sheet; it does not change the model.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub enum Gender {
+    She,
+    He,
+    They,
+}
+
+impl Gender {
+    pub const ALL: [Gender; 3] = [Gender::She, Gender::He, Gender::They];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Gender::She => "She",
+            Gender::He => "He",
+            Gender::They => "They",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|gender| gender.name() == name)
+    }
+}
+
+/// Number of colour schemes per class: 0 is the default texture, 1-3 the alternates.
+pub const COLOR_SCHEMES: u8 = 4;
+
+/// Everything needed to draw a character.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Appearance {
+    pub class: ClassId,
+    pub color_scheme: u8,
+    /// Helmet, hat, bear hat or goggles.
+    pub show_headgear: bool,
+    /// Cape, backpack or quiver.
+    pub show_back: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Character {
+    pub name: String,
+    pub gender: Gender,
+    pub appearance: Appearance,
+}
+
+/// A way to sign in, as listed by `GET /auth/providers`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ProviderInfo {
+    pub id: String,
+    pub name: String,
+}
+
+/// The signed-in account, as returned by `GET /api/me`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Me {
+    pub display_name: String,
+    pub provider: String,
+    pub character: Option<Character>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export)]
 #[serde(tag = "type")]
@@ -31,7 +125,7 @@ pub enum ClientMsg {
 pub struct EntityInfo {
     pub id: EntityId,
     pub name: String,
-    pub class: ClassId,
+    pub appearance: Appearance,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -191,5 +285,31 @@ mod tests {
         // 1000 bytes of value 200 take 2000 bytes as an integer array but about 1000 as bin.
         let bytes = encode(&ServerMsg::World { world: sample_world() });
         assert!(bytes.len() < 1500, "encoded {} bytes", bytes.len());
+    }
+
+    #[test]
+    fn class_and_gender_names_round_trip() {
+        for class in ClassId::ALL {
+            assert_eq!(ClassId::from_name(class.name()), Some(class));
+        }
+        for gender in Gender::ALL {
+            assert_eq!(Gender::from_name(gender.name()), Some(gender));
+        }
+        assert_eq!(ClassId::Mage.name(), "Mage");
+        assert_eq!(ClassId::from_name("mage"), None);
+        assert_eq!(Gender::from_name(""), None);
+    }
+
+    #[test]
+    fn character_json_uses_the_same_names() {
+        let character = Character {
+            name: "Ada".into(),
+            gender: Gender::She,
+            appearance: Appearance { class: ClassId::Mage, color_scheme: 2, show_headgear: true, show_back: false },
+        };
+        let json = serde_json::to_value(&character).unwrap();
+        assert_eq!(json["gender"], "She");
+        assert_eq!(json["appearance"]["class"], "Mage");
+        assert_eq!(serde_json::from_value::<Character>(json).unwrap(), character);
     }
 }
