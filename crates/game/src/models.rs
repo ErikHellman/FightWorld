@@ -56,6 +56,18 @@ pub const MODELS: &[ModelSpec] = &[
     model("flax_flower_A", 1.0, 0.0, false),
     model("flax_flower_B", 1.0, 0.0, false),
     model("proc_flower", 1.0, 0.0, false),
+    // The tavern's room (Dungeon Pack). The room's walls are kept by `tavern::keep_inside`, not colliders.
+    model("floor_wood_large", 1.0, 0.0, false),
+    model("wall", 1.0, 0.0, true),
+    model("wall_doorway", 1.0, 0.0, true),
+    model("wall_window_closed", 1.0, 0.0, true),
+    model("wall_inset_shelves_decoratedA", 1.0, 0.0, true),
+    model("pillar", 1.0, 0.0, true),
+    model("bar_straight_A", 1.0, 1.0, false),
+    model("keg", 1.0, 1.0, false),
+    model("barrel_large", 1.0, 0.9, false),
+    model("table_round_medium", 1.0, 1.0, false),
+    model("stool_round", 1.0, 0.0, false),
 ];
 
 /// Index of a model by name. Panics on an unknown name: that is a programming error.

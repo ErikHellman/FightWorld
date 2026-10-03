@@ -6,6 +6,7 @@ use crate::layout;
 use crate::models::MODELS;
 use crate::movement::sanitize_dir;
 use crate::rng::Rng;
+use crate::tavern::{self, TAVERN};
 use crate::terrain::Heightmap;
 use crate::zones::ZONES;
 
@@ -45,12 +46,13 @@ impl WorldMap {
 
     /// Flat, bare ground. For tests.
     pub fn empty(radius: f32) -> Self {
+        let (placements, colliders) = layout::tavern_room();
         Self {
             radius,
             terrain: Heightmap::flat(radius + FOREST_DEPTH + 10.0),
             creeks: Vec::new(),
-            placements: Vec::new(),
-            colliders: ColliderGrid::default(),
+            placements,
+            colliders,
         }
     }
 
@@ -63,7 +65,7 @@ impl WorldMap {
         dist_to_creeks(&self.creeks, x, z) < WADE_HALF_WIDTH
     }
 
-    /// One movement step for a player. Mirrored by `stepPosition` in client/src/game/prediction.ts.
+    /// One movement step for a player. Mirrored by `stepPosition` in client/src/game/prediction.ts (and `keepInside` in client/src/world/tavern.ts).
     pub fn step(&self, x: f32, z: f32, dir_x: f32, dir_z: f32, speed: f32, dt: f32) -> (f32, f32) {
         self.step_with(x, z, dir_x, dir_z, speed, dt, PLAYER_RADIUS)
     }
@@ -74,6 +76,10 @@ impl WorldMap {
         let (dx, dz) = sanitize_dir(dir_x, dir_z);
         let speed = if self.in_creek(x, z) { speed * WADE_SPEED_FACTOR } else { speed };
         let (nx, nz) = self.colliders.resolve(x + dx * speed * dt, z + dz * speed * dt, radius);
+        // The room's walls hold whoever is in it; the world circle holds everyone else.
+        if tavern::in_room(x, z) {
+            return tavern::keep_inside(nx, nz, radius);
+        }
         let distance = nx.hypot(nz);
         if distance > self.radius { (nx / distance * self.radius, nz / distance * self.radius) } else { (nx, nz) }
     }
@@ -96,6 +102,7 @@ impl WorldMap {
             player_radius: PLAYER_RADIUS,
             models: MODELS.iter().map(|m| ModelDef { name: m.name.to_string(), fade: m.fade }).collect(),
             placements: self.placements.clone(),
+            tavern: TAVERN,
         }
     }
 }

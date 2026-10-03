@@ -18,4 +18,6 @@ export interface Manifest {
   large_animations: string[];
   models: Record<string, string>;
   monsters: Record<MonsterKind, MonsterAsset>;
+  /** Scenery characters by name, all on the medium rig. */
+  npcs: Record<string, string>;
 }

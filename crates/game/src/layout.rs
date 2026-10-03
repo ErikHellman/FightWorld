@@ -1,4 +1,4 @@
-use std::f32::consts::TAU;
+use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI, TAU};
 
 use fightworld_protocol::Placement;
 
@@ -6,6 +6,7 @@ use crate::collision::{Circle, ColliderGrid};
 use crate::creeks::{CREEK_POINTS, Creek, dist_to_creeks};
 use crate::models::{MODELS, model_index};
 use crate::rng::Rng;
+use crate::tavern::{BUILDING_X, BUILDING_Z, TAVERN};
 use crate::terrain::CREEK_OUTER;
 use crate::zones::{FARM, GRAVEYARD, HOMESTEADS, TEMPLE, TOWERS, VILLAGE, ZONES};
 
@@ -18,8 +19,7 @@ const FLAX: [&str; 2] = ["flax_flower_A", "flax_flower_B"];
 const HOMES: [&str; 2] = ["building_home_A_blue", "building_home_B_blue"];
 
 /// (model, angle in degrees, distance from the village centre)
-const VILLAGE_RING: [(&str, f32, f32); 9] = [
-    ("building_tavern_blue", 270.0, 26.0),
+const VILLAGE_RING: [(&str, f32, f32); 8] = [
     ("building_market_blue", 200.0, 27.0),
     ("building_blacksmith_blue", 340.0, 27.0),
     ("building_home_A_blue", 20.0, 27.0),
@@ -70,6 +70,7 @@ impl Builder<'_> {
 
     fn village(&mut self) {
         let (cx, cz) = (ZONES[VILLAGE].x, ZONES[VILLAGE].z);
+        self.add("building_tavern_blue", BUILDING_X, BUILDING_Z, facing(BUILDING_X, BUILDING_Z, cx, cz), 1.0);
         for (name, degrees, distance) in VILLAGE_RING {
             let angle = degrees.to_radians();
             let (x, z) = (cx + angle.cos() * distance, cz + angle.sin() * distance);
@@ -79,6 +80,47 @@ impl Builder<'_> {
         self.add("barrel", cx + 5.5, cz - 20.5, 0.4, 1.0);
         self.add("barrel", cx + 7.0, cz - 20.0, 1.9, 1.0);
         self.add("crate_A_big", cx - 5.8, cz - 20.6, 0.3, 1.0);
+    }
+
+    /// Inside the tavern: floor, walls with the door in the south one, the bar along the north
+    /// side with kegs behind it, barrels in the corners, and three tables with stools.
+    fn tavern_room(&mut self) {
+        let (cx, cz) = (TAVERN.x, TAVERN.z);
+        let (hw, hd) = (TAVERN.half_width, TAVERN.half_depth);
+        for dx in [-8.0, -4.0, 0.0, 4.0, 8.0] {
+            for dz in [-6.0, -2.0, 2.0, 6.0] {
+                self.add("floor_wood_large", cx + dx, cz + dz, 0.0, 1.0);
+            }
+        }
+        for dx in [-8.0, -4.0, 0.0, 4.0, 8.0] {
+            let (south, north) =
+                if dx == 0.0 { ("wall_doorway", "wall_inset_shelves_decoratedA") } else { ("wall", "wall") };
+            self.add(south, cx + dx, cz - hd, 0.0, 1.0);
+            self.add(north, cx + dx, cz + hd, PI, 1.0);
+        }
+        for (i, dz) in [-6.0, -2.0, 2.0, 6.0].into_iter().enumerate() {
+            let name = if i == 1 || i == 2 { "wall_window_closed" } else { "wall" };
+            self.add(name, cx - hw, cz + dz, FRAC_PI_2, 1.0);
+            self.add(name, cx + hw, cz + dz, -FRAC_PI_2, 1.0);
+        }
+        for (sx, sz) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
+            self.add("pillar", cx + sx * hw, cz + sz * hd, 0.0, 1.0);
+        }
+        for dx in [-5.0, -3.0, -1.0, 1.0] {
+            self.add("bar_straight_A", cx + dx, cz + 4.5, PI, 1.0);
+        }
+        self.add("keg", cx - 7.0, cz + 6.0, PI, 1.0);
+        for (dx, dz) in [(3.2, 6.0), (8.5, 6.5), (-8.5, -6.5)] {
+            self.add("barrel_large", cx + dx, cz + dz, 0.0, 1.0);
+        }
+        for (dx, dz) in [(-5.0, -2.0), (4.0, -3.0), (6.0, 2.0)] {
+            let (x, z) = (cx + dx, cz + dz);
+            self.add("table_round_medium", x, z, 0.0, 1.0);
+            for k in 0..4 {
+                let angle = k as f32 * FRAC_PI_2 + FRAC_PI_4;
+                self.add("stool_round", x + angle.cos() * 1.6, z + angle.sin() * 1.6, angle, 1.0);
+            }
+        }
     }
 
     fn farm(&mut self, rng: &mut Rng) {
@@ -236,5 +278,13 @@ pub fn generate(rng: &mut Rng, radius: f32, forest_depth: f32, creeks: &[Creek])
         radius,
         Scatter { count: 800, names: &["proc_flower"], sizes: (0.8, 1.3), clearance: 0.3, avoid_zones: false },
     );
+    b.tavern_room();
+    (b.placements, b.colliders)
+}
+
+/// Only the tavern's room, for maps without a generated world.
+pub fn tavern_room() -> (Vec<Placement>, ColliderGrid) {
+    let mut b = Builder { placements: Vec::new(), colliders: ColliderGrid::default(), creeks: &[] };
+    b.tavern_room();
     (b.placements, b.colliders)
 }

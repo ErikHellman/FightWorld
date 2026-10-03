@@ -150,6 +150,20 @@
     "coin_stack_small": "models/dungeon/coin_stack_small.gltf",
     "coin_stack_medium": "models/dungeon/coin_stack_medium.gltf",
     "coin_stack_large": "models/dungeon/coin_stack_large.gltf",
+    "floor_wood_large": "models/dungeon/floor_wood_large.gltf",
+    "wall": "models/dungeon/wall.gltf",
+    "wall_doorway": "models/dungeon/wall_doorway.gltf",
+    "wall_window_closed": "models/dungeon/wall_window_closed.gltf",
+    "wall_inset_shelves_decoratedA": "models/dungeon/wall_inset_shelves_decoratedA.gltf",
+    "pillar": "models/dungeon/pillar.gltf",
+    "bar_straight_A": "models/dungeon/bar_straight_A.gltf",
+    "keg": "models/dungeon/keg.gltf",
+    "barrel_large": "models/dungeon/barrel_large.gltf",
+    "table_round_medium": "models/dungeon/table_round_medium.gltf",
+    "stool_round": "models/dungeon/stool_round.gltf",
+    "candle_lit": "models/dungeon/candle_lit.gltf",
+    "bottle_A_brown": "models/dungeon/bottle_A_brown.gltf",
+    "torch_mounted": "models/dungeon/torch_mounted.gltf",
     "Skeleton_Blade": "models/skeletons/Skeleton_Blade.gltf",
     "Skeleton_Dagger": "models/skeletons/Skeleton_Dagger.gltf",
     "Skeleton_Axe": "models/skeletons/Skeleton_Axe.gltf",
@@ -209,5 +223,8 @@
       "model": "monsters/BlackKnight.glb",
       "rig": "large"
     }
+  },
+  "npcs": {
+    "Innkeeper": "npcs/Innkeeper.glb"
   }
 }
