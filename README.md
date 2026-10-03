@@ -47,6 +47,17 @@ TEST_DATABASE_URL=postgres://postgres:test@localhost:5433/postgres cargo test -p
 
 Skills cost the blue resource, which refills by itself. Dying costs nothing yet; you respawn after 5 seconds with 3 seconds of protection that ends when you attack. Every skill's numbers live in `crates/game/src/combat/defs.rs`.
 
+## Monsters
+
+While anyone is online the world fills with monsters, about 40 with one player and up to 60 with more:
+
+- **Graveyard:** Skeleton Minions, Rogues, Warriors and Mages, the occasional Necromancer and one Skeleton Golem.
+- **Wilds:** Orc Raiders and Orc Brutes; at night, Werewolves.
+- **Forest edge:** Plant Warriors.
+- **Anywhere:** the Black Knight, rare and roaming.
+
+Monsters are stronger the farther from the village they live and a level higher at night. They notice players who come close, or who hit them, and fight until one side is dead or the player disappears. Every monster is slower than a player. A day lasts 24 minutes, six of them night. Monster numbers live in `crates/game/src/monsters/defs.rs`, spawning numbers in `crates/game/src/monsters/spawn.rs`. The flat test world (no `WORLD_SEED`) has no monsters.
+
 ## Develop
 
 ```bash
