@@ -25,6 +25,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; font-family: system-ui, 
   text-align: center; text-decoration: none; display: block;
 }
 #menu button.quiet { background: transparent; color: #7a5230; border-color: #c9a36b; font-weight: 600; }
+#menu button.pad-focus { outline: 3px solid #f0b429; outline-offset: 3px; }
 #providers { display: flex; flex-direction: column; gap: 8px; }
 #error { color: #b3261e; min-height: 1.2em; margin-bottom: 8px !important; }
 
@@ -116,4 +117,5 @@ html, body { margin: 0; height: 100%; overflow: hidden; font-family: system-ui, 
   background: #fff; border: 2px solid #c9a36b; border-radius: 8px; color: #4a3520; cursor: pointer; overflow: hidden;
 }
 .inv-cell.empty { background: #f3e6c8; color: #b09060; cursor: default; }
+.inv-cell.selected { outline: 3px solid #f0b429; outline-offset: 1px; }
 .inv-cell b { position: absolute; right: 3px; bottom: 2px; font-size: 11px; }

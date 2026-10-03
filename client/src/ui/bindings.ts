@@ -1,0 +1,53 @@
+import { BTN, type Command, type Device, PAD, type PadFamily } from "../game/gamepad";
+
+const KEYBOARD: Record<Command, string> = {
+  Attack: "LMB",
+  Skill1: "RMB",
+  Skill2: "Q",
+  Skill3: "E",
+  Dodge: "Space",
+  PickUp: "F",
+  Inventory: "I",
+  HealthPotion: "1",
+  ResourcePotion: "2",
+  Use: "Click",
+  Drop: "Right-click",
+  Close: "I",
+};
+
+/** Face, shoulder and Start button names by family; Nintendo names its face buttons by letter, not place. */
+const FACES: Record<PadFamily, Record<number, string>> = {
+  xbox: { [BTN.South]: "A", [BTN.East]: "B", [BTN.West]: "X", [BTN.North]: "Y" },
+  generic: { [BTN.South]: "A", [BTN.East]: "B", [BTN.West]: "X", [BTN.North]: "Y" },
+  playstation: { [BTN.South]: "✕", [BTN.East]: "○", [BTN.West]: "□", [BTN.North]: "△" },
+  nintendo: { [BTN.South]: "B", [BTN.East]: "A", [BTN.West]: "Y", [BTN.North]: "X" },
+};
+const SHOULDERS: Record<PadFamily, Record<number, string>> = {
+  xbox: { [BTN.LeftBumper]: "LB", [BTN.RightBumper]: "RB", [BTN.LeftTrigger]: "LT", [BTN.RightTrigger]: "RT" },
+  generic: { [BTN.LeftBumper]: "LB", [BTN.RightBumper]: "RB", [BTN.LeftTrigger]: "LT", [BTN.RightTrigger]: "RT" },
+  playstation: { [BTN.LeftBumper]: "L1", [BTN.RightBumper]: "R1", [BTN.LeftTrigger]: "L2", [BTN.RightTrigger]: "R2" },
+  nintendo: { [BTN.LeftBumper]: "L", [BTN.RightBumper]: "R", [BTN.LeftTrigger]: "ZL", [BTN.RightTrigger]: "ZR" },
+};
+const DPAD_NAMES: Record<number, string> = { [BTN.Up]: "↑", [BTN.Down]: "↓", [BTN.Left]: "←", [BTN.Right]: "→" };
+
+/** The name of a pad button as printed on that family's controller. */
+export function buttonName(button: number, family: PadFamily): string {
+  return FACES[family][button] ?? SHOULDERS[family][button] ?? DPAD_NAMES[button] ?? `Button ${button}`;
+}
+
+/** What to press for a command on the device the player last used. */
+export function label(command: Command, device: Device): string {
+  return device === "keyboard" ? KEYBOARD[command] : buttonName(PAD[command], device);
+}
+
+/** The hint shown while the game does not have the mouse; a pad needs no capturing. */
+export function captureHint(device: Device): string {
+  return device === "keyboard" ? "Click to play · Esc frees the mouse" : "";
+}
+
+/** The line at the bottom of the bags. */
+export function inventoryHelp(device: Device): string {
+  if (device === "keyboard") return "Click: wear or drink · Right-click: drop · I or click the world: close";
+  const b = (c: Command) => label(c, device);
+  return `D-pad: choose · ${b("Use")}: wear or drink · ${b("Drop")}: drop · ${b("Close")}: close`;
+}

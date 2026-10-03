@@ -1,5 +1,19 @@
 import type { Action } from "../protocol/Action";
 import { ActionQueue } from "./actionQueue";
+import {
+  BTN,
+  ButtonEdges,
+  DPAD,
+  type Device,
+  type Dir,
+  PAD,
+  StickDir,
+  deadzone,
+  padActive,
+  padFamily,
+  readPad,
+  stickTurn,
+} from "./gamepad";
 import { toWorld } from "./orbit";
 import type { Vec2 } from "./prediction";
 
@@ -9,6 +23,32 @@ const KEYS: Record<string, Vec2> = {
   KeyA: { x: -1, z: 0 },
   KeyD: { x: 1, z: 0 },
 };
+
+/** Requests the game answers outside the input step. */
+export type GameCommand = "PickUp" | "Inventory" | "HealthPotion" | "ResourcePotion";
+/** Pad presses while a menu is open. */
+export type MenuCommand = Dir | "Use" | "Drop" | "Close";
+
+const KEY_COMMANDS: Record<string, GameCommand> = {
+  KeyF: "PickUp",
+  KeyI: "Inventory",
+  Digit1: "HealthPotion",
+  Digit2: "ResourcePotion",
+};
+const PAD_ACTIONS: [number, Action][] = [
+  [PAD.Skill1, "Skill1"],
+  [PAD.Skill2, "Skill2"],
+  [PAD.Skill3, "Skill3"],
+  [PAD.Dodge, "Dodge"],
+];
+const PAD_COMMANDS: [number, GameCommand][] = [
+  [PAD.PickUp, "PickUp"],
+  [PAD.Inventory, "Inventory"],
+  [BTN.Start, "Inventory"],
+  [PAD.HealthPotion, "HealthPotion"],
+  [PAD.ResourcePotion, "ResourcePotion"],
+];
+const NO_MOVE: Vec2 = { x: 0, z: 0 };
 
 export class Input {
   private down = new Set<string>();
@@ -21,12 +61,28 @@ export class Input {
   /** The last lock request answered with a promise, which reports refusals itself. */
   private promised = false;
   private turn = { dx: 0, dy: 0 };
-  /** Called once per press of F, I, 1 or 2. */
-  onKey: (code: string) => void = () => {};
+  private mouseAttack = false;
+  private padAttack = false;
+  /** The left stick, past its dead zone, in screen space like the keys. */
+  private padMove: Vec2 = NO_MOVE;
+  private edges = new ButtonEdges();
+  private stickDir = new StickDir();
+  /** What the player last played with. */
+  device: Device;
+  /** While a menu is open, the pad drives it instead of the character. */
+  menuOpen = false;
+  /** Called once per press of F, I, 1 or 2, or the pad buttons for them. */
+  onCommand: (command: GameCommand) => void = () => {};
+  /** Called for each pad press while a menu is open. */
+  onMenu: (command: MenuCommand) => void = () => {};
+  /** Called when the player switches between keyboard and mouse and a pad, or between pads. */
+  onDeviceChange: (device: Device) => void = () => {};
   /** Called when a click on the game takes the mouse back, before it is captured. */
   onCaptureClick: () => void = () => {};
 
   constructor(private canvas: HTMLCanvasElement) {
+    const pad = readPad();
+    this.device = pad ? padFamily(pad.id) : "keyboard";
     const signal = this.listeners.signal;
     window.addEventListener("keydown", (e) => this.down.add(e.code), { signal });
     window.addEventListener("keyup", (e) => this.down.delete(e.code), { signal });
@@ -34,6 +90,7 @@ export class Input {
       "blur",
       () => {
         this.down.clear();
+        this.forgetPad();
         this.release();
       },
       { signal },
@@ -42,8 +99,10 @@ export class Input {
       "keydown",
       (e) => {
         if (e.repeat) return;
+        this.use("keyboard");
         const plain = !e.ctrlKey && !e.metaKey && !e.altKey;
-        if (plain && ["KeyF", "KeyI", "Digit1", "Digit2"].includes(e.code)) this.onKey(e.code);
+        const command = KEY_COMMANDS[e.code];
+        if (plain && command) this.onCommand(command);
         // While locked the browser keeps Esc to itself and drops the lock instead.
         if (e.code === "Escape") this.release();
         else if (e.code === "KeyQ") this.actions.press("Skill2");
@@ -52,6 +111,16 @@ export class Input {
           e.preventDefault();
           this.actions.press("Dodge");
         }
+      },
+      { signal },
+    );
+    window.addEventListener("gamepadconnected", (e) => this.use(padFamily(e.gamepad.id)), { signal });
+    window.addEventListener(
+      "gamepaddisconnected",
+      () => {
+        const left = readPad();
+        this.forgetPad();
+        this.use(left ? padFamily(left.id) : "keyboard");
       },
       { signal },
     );
@@ -76,6 +145,7 @@ export class Input {
       "mousemove",
       (e) => {
         if (!this.held) return;
+        if (e.movementX !== 0 || e.movementY !== 0) this.use("keyboard");
         this.turn.dx += e.movementX;
         this.turn.dy += e.movementY;
       },
@@ -84,17 +154,18 @@ export class Input {
     canvas.addEventListener(
       "mousedown",
       (e) => {
+        this.use("keyboard");
         if (!this.held) {
           // The click that takes the mouse back does not also attack.
           e.preventDefault();
           this.onCaptureClick();
           this.capture();
-        } else if (e.button === 0) this.actions.holdAttack(true);
+        } else if (e.button === 0) this.attack("mouse", true);
         else if (e.button === 2) this.actions.press("Skill1");
       },
       { signal },
     );
-    window.addEventListener("mouseup", (e) => e.button === 0 && this.actions.holdAttack(false), { signal });
+    window.addEventListener("mouseup", (e) => e.button === 0 && this.attack("mouse", false), { signal });
     canvas.addEventListener("contextmenu", (e) => e.preventDefault(), { signal });
   }
 
@@ -125,8 +196,45 @@ export class Input {
   /** Give the mouse back to the page, for menus or leaving. */
   release(): void {
     this.held = false;
-    this.actions.holdAttack(false);
+    this.attack("mouse", false);
     if (document.pointerLockElement === this.canvas) document.exitPointerLock();
+  }
+
+  /**
+   * Read the pad once per frame: sticks move and turn, buttons queue actions and commands,
+   * or, while a menu is open, drive the menu instead.
+   */
+  poll(frameDt: number): void {
+    const pad = readPad();
+    if (!pad) {
+      this.forgetPad();
+      return;
+    }
+    if (padActive(pad)) this.use(padFamily(pad.id));
+    const { down, up } = this.edges.update(pad.buttons.map((b) => b.pressed));
+    const [lx = 0, ly = 0, rx = 0, ry = 0] = pad.axes;
+    // Track the stick every frame, so a stick already held as a menu opens does not move the selection.
+    const stick = this.stickDir.update(lx, ly);
+
+    if (this.menuOpen) {
+      this.padMove = NO_MOVE;
+      this.attack("pad", false);
+      for (const [button, dir] of DPAD) if (down.has(button)) this.onMenu(dir);
+      if (stick) this.onMenu(stick);
+      if (down.has(PAD.Use)) this.onMenu("Use");
+      if (down.has(PAD.Drop)) this.onMenu("Drop");
+      if (down.has(PAD.Close) || down.has(PAD.Inventory) || down.has(BTN.Start)) this.onMenu("Close");
+      return;
+    }
+
+    this.padMove = deadzone(lx, ly);
+    const t = stickTurn(rx, ry, frameDt);
+    this.turn.dx += t.dx;
+    this.turn.dy += t.dy;
+    if (down.has(PAD.Attack)) this.attack("pad", true);
+    else if (up.has(PAD.Attack)) this.attack("pad", false);
+    for (const [button, action] of PAD_ACTIONS) if (down.has(button)) this.actions.press(action);
+    for (const [button, command] of PAD_COMMANDS) if (down.has(button)) this.onCommand(command);
   }
 
   /** The action for this input step: a pressed skill or dodge, or the held attack. */
@@ -134,7 +242,7 @@ export class Input {
     return this.actions.take();
   }
 
-  /** Mouse movement in pixels spent turning the camera since the last call. */
+  /** Mouse movement in pixels, and the right stick's turning as if it were, spent on the camera since the last call. */
   takeTurn(): { dx: number; dy: number } {
     const t = this.turn;
     this.turn = { dx: 0, dy: 0 };
@@ -142,11 +250,12 @@ export class Input {
   }
 
   dispose(): void {
+    this.forgetPad();
     this.release();
     this.listeners.abort();
   }
 
-  /** Movement direction in world space; W moves away from a camera at `yaw`. */
+  /** Movement direction in world space; W, or the left stick pushed up, moves away from a camera at `yaw`. */
   moveDir(yaw: number): Vec2 {
     let x = 0;
     let z = 0;
@@ -157,6 +266,31 @@ export class Input {
       }
     }
     const len = Math.hypot(x, z);
-    return len > 0 ? toWorld({ x: x / len, z: z / len }, yaw) : { x: 0, z: 0 };
+    if (len > 0) return toWorld({ x: x / len, z: z / len }, yaw);
+    // The stick keeps its tilt, so a light push walks slower.
+    if (this.padMove.x !== 0 || this.padMove.z !== 0) return toWorld(this.padMove, yaw);
+    return { x: 0, z: 0 };
+  }
+
+  private use(device: Device): void {
+    if (device === this.device) return;
+    this.device = device;
+    this.onDeviceChange(device);
+  }
+
+  /** Either the mouse button or the pad trigger holds the attack. */
+  private attack(source: "mouse" | "pad", held: boolean): void {
+    const before = this.mouseAttack || this.padAttack;
+    if (source === "mouse") this.mouseAttack = held;
+    else this.padAttack = held;
+    const after = this.mouseAttack || this.padAttack;
+    if (after !== before || held) this.actions.holdAttack(after);
+  }
+
+  /** Let go of everything the pad holds; the next poll starts afresh, ignoring buttons already down. */
+  private forgetPad(): void {
+    this.padMove = NO_MOVE;
+    this.attack("pad", false);
+    this.edges.reset();
   }
 }

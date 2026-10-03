@@ -2,9 +2,13 @@ import type { InventoryView } from "../protocol/InventoryView";
 import type { ItemInfo } from "../protocol/ItemInfo";
 import type { SelfState } from "../protocol/SelfState";
 import type { SkillInfo } from "../protocol/SkillInfo";
+import type { Command, Device } from "../game/gamepad";
+import { captureHint, label } from "./bindings";
 import { potionCount } from "./items";
 
-const KEYS = ["LMB", "RMB", "Q", "E", "Space"];
+/** The commands behind the skill bar's slots, in the kit's order. */
+const SKILL_COMMANDS: Command[] = ["Attack", "Skill1", "Skill2", "Skill3", "Dodge"];
+const POTION_COMMANDS: Command[] = ["HealthPotion", "ResourcePotion"];
 /** Mirrors POTION_COOLDOWN in crates/game/src/world/drops.rs, for the shade only. */
 const POTION_COOLDOWN = 8;
 
@@ -16,6 +20,8 @@ export interface Hud {
   setPrompt(text: string): void;
   /** Crosshair while the game has the mouse; a hint to click back in while it does not and no menu is open. */
   setCaptured(captured: boolean, menuOpen: boolean): void;
+  /** Name the keys or pad buttons of the device the player last used. */
+  setDevice(device: Device): void;
   dispose(): void;
 }
 
@@ -45,24 +51,29 @@ export function createHud(root: HTMLElement, kit: SkillInfo[], maxResource: numb
     const slot = element("div", "hud-skill", row);
     slot.title = skill.cost > 0 ? `${skill.name} (${skill.cost})` : skill.name;
     const shade = element("i", "", slot);
-    element("b", "", slot, KEYS[i] ?? "");
+    const key = element("b", "", slot);
     element("span", "", slot, skill.name);
     const lock = element("em", "", slot, `Lv ${skill.unlock_level}`);
-    return { slot, shade, skill, lock };
+    return { slot, shade, skill, lock, key, command: SKILL_COMMANDS[i] };
   });
   const potions = (["Health", "Resource"] as const).map((kind, i) => {
     const slot = element("div", `hud-skill potion ${kind.toLowerCase()}`, row);
     const shade = element("i", "", slot);
-    element("b", "", slot, String(i + 1));
+    const key = element("b", "", slot);
     const count = element("span", "", slot, `${kind} ×0`);
-    return { kind, slot, shade, count };
+    return { kind, slot, shade, count, key, command: POTION_COMMANDS[i]! };
   });
   const died = element("div", "hud-died", root, "You died. Respawning…");
   died.hidden = true;
   const crosshair = element("div", "hud-crosshair", root);
   crosshair.hidden = true;
-  const capture = element("div", "hud-capture", root, "Click to play · Esc frees the mouse");
+  const capture = element("div", "hud-capture", root);
   capture.hidden = true;
+  const setDevice = (device: Device) => {
+    for (const { key, command } of [...slots, ...potions]) key.textContent = command ? label(command, device) : "";
+    capture.textContent = captureHint(device);
+  };
+  setDevice("keyboard");
 
   return {
     update: (hp, maxHp, you) => {
@@ -101,8 +112,9 @@ export function createHud(root: HTMLElement, kit: SkillInfo[], maxResource: numb
     },
     setCaptured: (captured, menuOpen) => {
       crosshair.hidden = !captured || !died.hidden;
-      capture.hidden = captured || menuOpen;
+      capture.hidden = captured || menuOpen || capture.textContent === "";
     },
+    setDevice,
     dispose: () => {
       panel.remove();
       died.remove();

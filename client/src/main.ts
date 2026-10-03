@@ -7,6 +7,7 @@ import type { ClassId } from "./protocol/ClassId";
 import type { Gender } from "./protocol/Gender";
 import type { Me } from "./protocol/Me";
 import { authErrorMessage } from "./ui/messages";
+import { padMenu } from "./ui/padMenu";
 import { type Preview, createPreview } from "./ui/preview";
 
 const CLASSES: ClassId[] = ["Knight", "Barbarian", "Rogue", "Ranger", "Engineer", "Mage", "Druid"];
@@ -27,10 +28,14 @@ const cancelCreate = $<HTMLButtonElement>("cancel-create");
 const assets = loadAssets();
 let preview: Preview | null = null;
 let current: Me | null = null;
+/** Stops the pad from driving the lobby. */
+let stopPad = () => {};
 
 for (const cls of CLASSES) classSelect.add(new Option(cls, cls));
 
 function show(section: keyof typeof sections): void {
+  stopPad();
+  stopPad = () => {};
   menu.hidden = false;
   for (const [name, element] of Object.entries(sections)) element.hidden = name !== section;
   if (section !== "create" && preview) {
@@ -101,6 +106,7 @@ function showLobby(me: Me): void {
   show("lobby");
   const c = me.character!;
   $("who").textContent = `${c.name} the ${c.appearance.class}, signed in as ${me.display_name}.`;
+  stopPad = padMenu([$("play"), $("reroll"), $("signout")]);
 }
 
 async function refresh(): Promise<void> {
@@ -145,6 +151,7 @@ $("signout").addEventListener("click", () =>
 $("play").addEventListener("click", () =>
   void attempt(async () => {
     const loaded = await assets;
+    stopPad();
     menu.hidden = true;
     startGame(canvas, loaded, (reason) => {
       // Back to the menu; the session may have ended, so ask the server again.

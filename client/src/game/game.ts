@@ -10,6 +10,7 @@ import { Drops } from "../render/drops";
 import { Effects } from "../render/effects";
 import type { EntityView, Held } from "../render/entityView";
 import { type GameScene, createScene } from "../render/scene";
+import { label } from "../ui/bindings";
 import { type Hud, createHud } from "../ui/hud";
 import { createInventoryPanel } from "../ui/inventory";
 import { Overlay } from "../ui/overlay";
@@ -96,18 +97,41 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
     if (inventory && cls) panel.render(inventory, items, cls);
   };
 
-  // Clicking the world leaves the bags.
-  input.onCaptureClick = () => panel.close();
-  input.onKey = (code) => {
-    if (code === "KeyF") conn.send({ type: "PickUp" });
-    else if (code === "KeyI") {
-      // The bags need the cursor; closing them hands the mouse back to the game.
-      if (panel.toggle()) input.release();
-      else input.capture();
-    }
-    else if (code === "Digit1") conn.send({ type: "UsePotion", kind: "Health" });
-    else if (code === "Digit2") conn.send({ type: "UsePotion", kind: "Resource" });
+  /** Close the bags; with the mouse, the game takes it back. */
+  const closePanel = () => {
+    panel.close();
+    input.menuOpen = false;
+    if (input.device === "keyboard") input.capture();
   };
+  // Clicking the world leaves the bags.
+  input.onCaptureClick = () => {
+    panel.close();
+    input.menuOpen = false;
+  };
+  input.onCommand = (command) => {
+    if (command === "PickUp") conn.send({ type: "PickUp" });
+    else if (command === "Inventory") {
+      // The bags need the cursor, or the pad's buttons.
+      if (panel.open) closePanel();
+      else {
+        panel.toggle();
+        input.menuOpen = true;
+        input.release();
+      }
+    } else if (command === "HealthPotion") conn.send({ type: "UsePotion", kind: "Health" });
+    else if (command === "ResourcePotion") conn.send({ type: "UsePotion", kind: "Resource" });
+  };
+  input.onMenu = (command) => {
+    if (command === "Use") panel.use();
+    else if (command === "Drop") panel.drop();
+    else if (command === "Close") closePanel();
+    else panel.navigate(command);
+  };
+  input.onDeviceChange = (device) => {
+    hud?.setDevice(device);
+    panel.setDevice(device);
+  };
+  panel.setDevice(input.device);
 
   const handleEvent = (event: Event) => {
     switch (event.type) {
@@ -158,6 +182,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
         effects = new Effects(world.scene, world.heightAt, assets.props);
         drops = new Drops(world.scene, world.heightAt, assets.props, () => items);
         hud = createHud(hudRoot, kit, maxResource);
+        hud.setDevice(input.device);
         break;
       case "Rejected":
         end(msg.reason);
@@ -261,6 +286,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
     // Nothing to frame until the first snapshot has placed our own character.
     if (!world || !predictor || !me) return;
     const dead = (me.flags & FLAG_DEAD) !== 0;
+    input.poll(frameDt);
     const turn = input.takeTurn();
     world.turn(turn.dx, turn.dy);
 
@@ -282,7 +308,8 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
     if (!dead) me.view.object.rotation.y = Math.atan2(aim.x, aim.z);
     me.view.setMoving(!dead && predictor.speedFactor > 0 && (move.x !== 0 || move.z !== 0));
     world.follow(p.x, p.z);
-    hud?.setCaptured(input.captured, panel.open);
+    // A pad plays without the mouse.
+    hud?.setCaptured(input.captured || (input.device !== "keyboard" && !panel.open), panel.open);
 
     for (const [id, entity] of entities) {
       if (id !== myId) {
@@ -308,7 +335,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
     effects?.update(frameDt);
     drops?.update(frameDt);
     const near = dead ? null : drops?.nearest(p.x, p.z);
-    hud?.setPrompt(near ? `F  Pick up ${near.label}` : "");
+    hud?.setPrompt(near ? `${label("PickUp", input.device)}  Pick up ${near.label}` : "");
     world.render(now / 1000);
   };
   requestAnimationFrame(frame);
