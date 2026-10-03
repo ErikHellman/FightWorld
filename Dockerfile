@@ -3,6 +3,8 @@ WORKDIR /app/client
 COPY client/package.json client/package-lock.json ./
 RUN npm ci
 COPY client/ ./
+# The client tests type-check against collision vectors shared with the Rust tests.
+COPY crates/game/tests/fixtures /app/crates/game/tests/fixtures
 RUN npm run build
 
 FROM rust:1.95-slim-trixie AS server

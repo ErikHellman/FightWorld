@@ -55,3 +55,66 @@ fn overlaps_respects_the_query_radius() {
     assert!(g.overlaps(3.0, 0.0, 1.5));
     assert!(!g.overlaps(3.0, 0.0, 0.5));
 }
+
+/// The rule both the server and the client must follow: circles in insertion order, two passes.
+fn resolve_in_insertion_order(circles: &[(f32, f32, f32)], x: f32, z: f32, r: f32) -> (f32, f32) {
+    let (mut x, mut z) = (x, z);
+    for _ in 0..2 {
+        for &(cx, cz, cr) in circles {
+            let (dx, dz) = (x - cx, z - cz);
+            let min = cr + r;
+            let d = dx.hypot(dz);
+            if d >= min {
+                continue;
+            }
+            if d < 1e-5 {
+                x = cx + min;
+            } else {
+                x = cx + dx / d * min;
+                z = cz + dz / d * min;
+            }
+        }
+    }
+    (x, z)
+}
+
+#[test]
+fn circles_are_visited_in_insertion_order_across_cells() {
+    // The first circle lies in a later grid cell than the second.
+    let circles = [(17.5, 0.0, 1.5), (14.5, 0.0, 1.5)];
+    let expected = resolve_in_insertion_order(&circles, 16.0, 0.2, 0.5);
+    assert_eq!(grid(&circles).resolve(16.0, 0.2, 0.5), expected);
+    let reversed = [circles[1], circles[0]];
+    assert_ne!(resolve_in_insertion_order(&reversed, 16.0, 0.2, 0.5), expected, "case must be order-sensitive");
+}
+
+const VECTORS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/resolve_vectors.json");
+
+/// Shared with client/src/game/prediction.test.ts so both sides resolve collisions identically.
+/// Regenerate with UPDATE_FIXTURES=1 after an intended rule change, then update the client.
+#[test]
+fn resolve_matches_the_shared_vectors() {
+    let circles = [(17.5, 0.0, 1.5), (14.5, 0.0, 1.5), (16.0, 3.2, 1.0), (-0.5, -15.8, 2.0), (0.5, -17.0, 0.6)];
+    let g = grid(&circles);
+    let mut queries = Vec::new();
+    for i in 0..40 {
+        let (x, z) = if i < 25 {
+            (13.0 + (i % 5) as f32 * 1.3, -1.0 + (i / 5) as f32 * 1.1)
+        } else {
+            (-2.0 + (i % 5) as f32, -18.0 + ((i - 25) / 5) as f32 * 1.2)
+        };
+        let (ex, ez) = g.resolve(x, z, 0.5);
+        queries.push(format!("[{x}, {z}, 0.5, {ex}, {ez}]"));
+    }
+    let circle_rows: Vec<String> = circles.iter().map(|c| format!("[{}, {}, {}]", c.0, c.1, c.2)).collect();
+    let json = format!(
+        "{{\n  \"circles\": [{}],\n  \"queries\": [\n    {}\n  ]\n}}\n",
+        circle_rows.join(", "),
+        queries.join(",\n    ")
+    );
+    if std::env::var("UPDATE_FIXTURES").is_ok() {
+        std::fs::create_dir_all(std::path::Path::new(VECTORS).parent().unwrap()).unwrap();
+        std::fs::write(VECTORS, &json).unwrap();
+    }
+    assert_eq!(std::fs::read_to_string(VECTORS).expect("run with UPDATE_FIXTURES=1"), json);
+}

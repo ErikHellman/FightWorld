@@ -139,26 +139,31 @@ impl Builder<'_> {
         }
     }
 
-    /// A mill beside the first creek, at the point nearest the village.
+    /// A mill beside the first creek, as near the village as a free spot allows.
+    /// Left out when no spot is clear of the water, other buildings and every zone.
     fn watermill(&mut self) {
         let Some(creek) = self.creeks.first() else { return };
         let (vx, vz) = (ZONES[VILLAGE].x, ZONES[VILLAGE].z);
-        let mut best = 10;
-        for i in 10..CREEK_POINTS - 10 {
-            if (creek[i].0 - vx).hypot(creek[i].1 - vz) < (creek[best].0 - vx).hypot(creek[best].1 - vz) {
-                best = i;
-            }
-        }
-        let (px, pz) = creek[best];
-        let (tx, tz) = (creek[best + 1].0 - creek[best - 1].0, creek[best + 1].1 - creek[best - 1].1);
-        let len = tx.hypot(tz).max(1e-3);
-        let (nx, nz) = (-tz / len, tx / len);
         let spec = &MODELS[model_index("building_watermill_blue") as usize];
-        for side in [1.0, -1.0] {
-            let (x, z) = (px + nx * side * 10.0, pz + nz * side * 10.0);
-            if !self.colliders.overlaps(x, z, spec.collider) {
-                self.add("building_watermill_blue", x, z, facing(x, z, px, pz), 1.0);
-                return;
+        let offset = CREEK_OUTER + spec.collider + 1.0;
+        let mut order: Vec<usize> = (10..CREEK_POINTS - 10).collect();
+        order.sort_by(|&a, &b| {
+            let da = (creek[a].0 - vx).hypot(creek[a].1 - vz);
+            let db = (creek[b].0 - vx).hypot(creek[b].1 - vz);
+            da.total_cmp(&db)
+        });
+        for i in order {
+            let (px, pz) = creek[i];
+            let (tx, tz) = (creek[i + 1].0 - creek[i - 1].0, creek[i + 1].1 - creek[i - 1].1);
+            let len = tx.hypot(tz).max(1e-3);
+            let (nx, nz) = (-tz / len, tx / len);
+            for side in [1.0, -1.0] {
+                let (x, z) = (px + nx * side * offset, pz + nz * side * offset);
+                let in_zone = ZONES.iter().any(|zone| (x - zone.x).hypot(z - zone.z) < zone.radius + spec.collider);
+                if !in_zone && self.free(x, z, spec.collider) {
+                    self.add("building_watermill_blue", x, z, facing(x, z, px, pz), 1.0);
+                    return;
+                }
             }
         }
     }

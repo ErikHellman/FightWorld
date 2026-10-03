@@ -87,10 +87,25 @@ fn forest_ring_surrounds_the_world() {
 
 #[test]
 fn nothing_solid_stands_in_a_creek() {
-    for seed in 0..4 {
+    for seed in 0..80 {
         let (p, _, creeks) = build(seed);
         for placement in p.iter().filter(|p| p.collider > 0.0) {
-            assert!(dist_to_creeks(&creeks, placement.x, placement.z) >= CREEK_OUTER);
+            let d = dist_to_creeks(&creeks, placement.x, placement.z);
+            let name = MODELS[placement.model as usize].name;
+            assert!(d >= CREEK_OUTER + placement.collider, "seed {seed}: {name} reaches the creek bank ({d})");
+        }
+    }
+}
+
+#[test]
+fn buildings_stay_out_of_other_zones_buildings() {
+    for seed in 0..80 {
+        let (p, _, _) = build(seed);
+        let big: Vec<&Placement> = p.iter().filter(|p| p.collider >= 2.0).collect();
+        for (i, a) in big.iter().enumerate() {
+            for b in &big[i + 1..] {
+                assert!((a.x - b.x).hypot(a.z - b.z) >= a.collider + b.collider, "seed {seed}: buildings overlap");
+            }
         }
     }
 }

@@ -14,7 +14,39 @@ pub enum Command {
     Leave { id: EntityId },
 }
 
-type Clients = HashMap<EntityId, mpsc::Sender<Vec<u8>>>;
+/// Capacity of each client's outgoing queue.
+pub const OUT_QUEUE: usize = 128;
+/// Slots kept free for messages that must arrive (world, spawns); snapshots never use them.
+const SNAPSHOT_RESERVE: usize = 64;
+/// Ticks a client may go without room for a snapshot before it is dropped (10 seconds).
+const MAX_STARVED_TICKS: u32 = 200;
+
+struct Client {
+    out: mpsc::Sender<Vec<u8>>,
+    /// Consecutive ticks on which there was no room for a snapshot.
+    starved_ticks: u32,
+}
+
+type Clients = HashMap<EntityId, Client>;
+
+#[derive(Debug, PartialEq)]
+enum SnapshotAction {
+    Send,
+    Skip,
+    Drop,
+}
+
+/// Snapshots are replaceable, so a client that is still receiving the world or is on a slow
+/// link simply misses some; only one that stays behind for a long time is dropped.
+fn snapshot_action(free_slots: usize, starved_ticks: u32) -> SnapshotAction {
+    if free_slots > SNAPSHOT_RESERVE {
+        SnapshotAction::Send
+    } else if starved_ticks >= MAX_STARVED_TICKS {
+        SnapshotAction::Drop
+    } else {
+        SnapshotAction::Skip
+    }
+}
 
 /// Starts the task that owns the world. Dropping every sender stops it.
 pub fn spawn_game(map: WorldMap) -> mpsc::Sender<Command> {
@@ -54,7 +86,7 @@ fn handle(world: &mut World, clients: &mut Clients, world_msg: &[u8], cmd: Comma
                     let _ = out.try_send(encode(&ServerMsg::Spawned { info }));
                 }
             }
-            clients.insert(id, out);
+            clients.insert(id, Client { out, starved_ticks: 0 });
             let info = world.info(id).expect("player was just added");
             broadcast(world, clients, &ServerMsg::Spawned { info });
             let _ = reply.send(id);
@@ -68,14 +100,21 @@ fn send_snapshots(world: &mut World, clients: &mut Clients) {
     let entities = world.states();
     let tick = world.tick_count();
     let mut dead = vec![];
-    for (&id, out) in clients.iter() {
-        let msg = ServerMsg::Snapshot {
-            tick,
-            last_input_seq: world.last_input_seq(id).unwrap_or(0),
-            entities: entities.clone(),
-        };
-        if out.try_send(encode(&msg)).is_err() {
-            dead.push(id);
+    for (&id, client) in clients.iter_mut() {
+        match snapshot_action(client.out.capacity(), client.starved_ticks) {
+            SnapshotAction::Send => {
+                client.starved_ticks = 0;
+                let msg = ServerMsg::Snapshot {
+                    tick,
+                    last_input_seq: world.last_input_seq(id).unwrap_or(0),
+                    entities: entities.clone(),
+                };
+                if client.out.try_send(encode(&msg)).is_err() {
+                    dead.push(id);
+                }
+            }
+            SnapshotAction::Skip => client.starved_ticks += 1,
+            SnapshotAction::Drop => dead.push(id),
         }
     }
     for id in dead {
@@ -94,8 +133,31 @@ fn remove(world: &mut World, clients: &mut Clients, id: EntityId) {
 fn broadcast(world: &mut World, clients: &mut Clients, msg: &ServerMsg) {
     let bytes = encode(msg);
     let dead: Vec<EntityId> =
-        clients.iter().filter(|(_, out)| out.try_send(bytes.clone()).is_err()).map(|(&id, _)| id).collect();
+        clients.iter().filter(|(_, client)| client.out.try_send(bytes.clone()).is_err()).map(|(&id, _)| id).collect();
     for id in dead {
         remove(world, clients, id);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn snapshots_are_sent_while_the_queue_has_room() {
+        assert_eq!(snapshot_action(OUT_QUEUE, 0), SnapshotAction::Send);
+        assert_eq!(snapshot_action(SNAPSHOT_RESERVE + 1, 150), SnapshotAction::Send);
+    }
+
+    #[test]
+    fn snapshots_are_skipped_not_fatal_while_a_slow_client_catches_up() {
+        // The reserve is kept for messages that must not be lost, such as the world itself.
+        assert_eq!(snapshot_action(SNAPSHOT_RESERVE, 0), SnapshotAction::Skip);
+        assert_eq!(snapshot_action(0, MAX_STARVED_TICKS - 1), SnapshotAction::Skip);
+    }
+
+    #[test]
+    fn a_client_that_never_catches_up_is_dropped() {
+        assert_eq!(snapshot_action(0, MAX_STARVED_TICKS), SnapshotAction::Drop);
     }
 }

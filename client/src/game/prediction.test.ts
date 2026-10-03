@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { type MoveEnv, Predictor, sanitizeDir, stepPosition } from "./prediction";
+// Written by crates/game/tests/collision.rs (resolve_matches_the_shared_vectors).
+import vectors from "../../../crates/game/tests/fixtures/resolve_vectors.json";
+import type { WorldData } from "../protocol/WorldData";
+import { type MoveEnv, Predictor, moveEnvFromWorld, resolve, sanitizeDir, stepPosition } from "./prediction";
 
 function field(radius: number, extra: Partial<MoveEnv> = {}): MoveEnv {
   return { radius, playerRadius: 0.5, colliders: [], creeks: [], wadeHalfWidth: 3.5, wadeSpeedFactor: 0.55, ...extra };
@@ -89,5 +92,34 @@ describe("Predictor", () => {
     const p = new Predictor(field(100), 7, 0.05, { x: 0, z: 0 });
     p.applyLocal(1, 0);
     expect(p.renderPos(0.5).x).toBeCloseTo(0.175);
+  });
+});
+
+describe("agreement with the server", () => {
+  it("resolves collisions exactly as the Rust ColliderGrid does", () => {
+    const circles = vectors.circles.map(([x, z, r]) => ({ x, z, r }));
+    expect(vectors.queries.length).toBeGreaterThan(30);
+    for (const [x, z, r, ex, ez] of vectors.queries) {
+      const p = resolve(circles, x, z, r);
+      expect(p.x).toBeCloseTo(ex, 4);
+      expect(p.z).toBeCloseTo(ez, 4);
+    }
+  });
+
+  it("keeps every solid placement, in placement order, including the forest wall", () => {
+    const placement = (x: number, collider: number) => ({ model: 0, x, z: 0, rot: 0, scale: 1, collider });
+    const world = {
+      radius: 250,
+      player_radius: 0.5,
+      creeks: [],
+      wade_half_width: 3.5,
+      wade_speed_factor: 0.55,
+      placements: [placement(260, 0.8), placement(5, 0), placement(-3, 2), placement(253, 0.6)],
+    } as unknown as WorldData;
+    expect(moveEnvFromWorld(world).colliders).toEqual([
+      { x: 260, z: 0, r: 0.8 },
+      { x: -3, z: 0, r: 2 },
+      { x: 253, z: 0, r: 0.6 },
+    ]);
   });
 });

@@ -10,13 +10,10 @@ use futures_util::{SinkExt, StreamExt};
 use tokio::sync::{mpsc, oneshot};
 
 use crate::AppState;
-use crate::game_loop::Command;
+use crate::game_loop::{Command, OUT_QUEUE};
 
 const MAX_FRAME_BYTES: usize = 1024;
 const HELLO_TIMEOUT: Duration = Duration::from_secs(5);
-/// About 3 seconds of snapshots; a client further behind than this is dropped.
-const OUT_QUEUE: usize = 64;
-
 pub async fn ws_handler(ws: WebSocketUpgrade, State(state): State<AppState>) -> Response {
     ws.max_message_size(MAX_FRAME_BYTES).on_upgrade(move |socket| handle_socket(socket, state))
 }

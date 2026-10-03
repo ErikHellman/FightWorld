@@ -23,12 +23,11 @@ export interface MoveEnv {
 }
 
 export function moveEnvFromWorld(world: WorldData): MoveEnv {
+  // Every solid placement, in placement order: the server resolves collisions in that order,
+  // and it also collides with the forest wall just beyond the world edge.
   const colliders: Circle[] = [];
   for (const p of world.placements) {
-    // The forest wall is beyond the world edge; the edge clamp already keeps players out.
-    if (p.collider > 0 && Math.hypot(p.x, p.z) < world.radius + p.collider + world.player_radius) {
-      colliders.push({ x: p.x, z: p.z, r: p.collider });
-    }
+    if (p.collider > 0) colliders.push({ x: p.x, z: p.z, r: p.collider });
   }
   return {
     radius: world.radius,
@@ -49,7 +48,7 @@ export function sanitizeDir(x: number, z: number): Vec2 {
   return { x, z };
 }
 
-function resolve(colliders: Circle[], x: number, z: number, r: number): Vec2 {
+export function resolve(colliders: Circle[], x: number, z: number, r: number): Vec2 {
   for (let pass = 0; pass < 2; pass++) {
     for (const c of colliders) {
       const dx = x - c.x;
