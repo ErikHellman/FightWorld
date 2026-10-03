@@ -36,3 +36,5 @@ pub fn app(config: &Config) -> Router {
         .fallback_service(ServeDir::new(&config.static_dir).fallback(ServeFile::new(index)))
         .with_state(state)
 }
+pub mod secrets;
+pub mod store;
