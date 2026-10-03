@@ -1,3 +1,4 @@
+import type { TavernData } from "../protocol/TavernData";
 import type { Vec2 } from "./prediction";
 
 /** How far the chase camera sits from the point it looks at, at zoom 1. */
@@ -54,4 +55,23 @@ export function nextAim(prev: Vec2, yaw: number, active: boolean): Vec2 {
 /** The camera's height, lifted clear of the ground at its own position. */
 export function aboveGround(y: number, ground: number): number {
   return Math.max(y, ground + GROUND_CLEARANCE);
+}
+
+/** Never pull the camera closer than this share of its distance, even with the player against a wall. */
+const MIN_FIT = 0.1;
+
+/**
+ * The share of the camera's horizontal offset (ox, oz) from a player at (x, z) that keeps it inside
+ * the tavern's walls, `margin` short of them: 1 when it already is.
+ */
+export function roomFit(t: TavernData, x: number, z: number, ox: number, oz: number, margin: number): number {
+  let fit = 1;
+  const limit = (pos: number, offset: number, centre: number, half: number) => {
+    const reach = half - margin;
+    if (offset > 0 && pos + offset > centre + reach) fit = Math.min(fit, (centre + reach - pos) / offset);
+    if (offset < 0 && pos + offset < centre - reach) fit = Math.min(fit, (centre - reach - pos) / offset);
+  };
+  limit(x, ox, t.x, t.half_width);
+  limit(z, oz, t.z, t.half_depth);
+  return Math.max(MIN_FIT, fit);
 }

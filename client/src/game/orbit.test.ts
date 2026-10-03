@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { TAVERN } from "../world/tavernFixture";
 import {
   DEFAULT_PITCH,
   DISTANCE,
@@ -11,6 +12,7 @@ import {
   forward,
   nextAim,
   orbitOffset,
+  roomFit,
   toWorld,
 } from "./orbit";
 
@@ -121,5 +123,21 @@ describe("toWorld", () => {
       // D stays on the same side of W as before turning (-Z × +X points down).
       expect(w.z * d.x - w.x * d.z).toBeLessThan(0);
     }
+  });
+});
+
+describe("roomFit", () => {
+  it("leaves the camera alone when it is inside the room", () => {
+    expect(roomFit(TAVERN, 0, 1000, 3, 4, 0.8)).toBe(1);
+  });
+
+  it("pulls the camera in to stay inside the walls", () => {
+    // From x = 5 the wall's reach is at 10 - 0.8 = 9.2: 4.2 of an 8 offset.
+    expect(roomFit(TAVERN, 5, 1000, 8, 0, 0.8)).toBeCloseTo(4.2 / 8);
+    expect(roomFit(TAVERN, 0, 1004, 0, 8, 0.8)).toBeCloseTo(3.2 / 8);
+  });
+
+  it("never pulls the camera all the way into the player", () => {
+    expect(roomFit(TAVERN, 9.2, 1000, 8, 0, 0.8)).toBeGreaterThan(0);
   });
 });

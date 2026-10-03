@@ -1,5 +1,7 @@
+import type { TavernData } from "../protocol/TavernData";
 import type { WorldData } from "../protocol/WorldData";
 import { distToCreeks } from "../world/math";
+import { inRoom, keepInside, passage } from "../world/tavern";
 
 export interface Vec2 {
   x: number;
@@ -20,6 +22,7 @@ export interface MoveEnv {
   creeks: [number, number][][];
   wadeHalfWidth: number;
   wadeSpeedFactor: number;
+  tavern: TavernData;
 }
 
 export function moveEnvFromWorld(world: WorldData): MoveEnv {
@@ -36,6 +39,7 @@ export function moveEnvFromWorld(world: WorldData): MoveEnv {
     creeks: world.creeks,
     wadeHalfWidth: world.wade_half_width,
     wadeSpeedFactor: world.wade_speed_factor,
+    tavern: world.tavern,
   };
 }
 
@@ -72,6 +76,7 @@ export function stepPosition(env: MoveEnv, pos: Vec2, dirX: number, dirZ: number
   const wading = distToCreeks(env.creeks, pos.x, pos.z) < env.wadeHalfWidth;
   const v = wading ? speed * env.wadeSpeedFactor : speed;
   const p = resolve(env.colliders, pos.x + d.x * v * dt, pos.z + d.z * v * dt, env.playerRadius);
+  if (inRoom(env.tavern, pos.x, pos.z)) return keepInside(env.tavern, p.x, p.z, env.playerRadius);
   const distance = Math.hypot(p.x, p.z);
   if (distance > env.radius) return { x: (p.x / distance) * env.radius, z: (p.z / distance) * env.radius };
   return p;
@@ -110,7 +115,10 @@ export class Predictor {
   }
 
   private step(pos: Vec2, moveX: number, moveZ: number): Vec2 {
-    return stepPosition(this.env, pos, moveX, moveZ, this.speed * this.speedFactor, this.dt);
+    const next = stepPosition(this.env, pos, moveX, moveZ, this.speed * this.speedFactor, this.dt);
+    // Players go through doorways after moving, as on the server.
+    const door = passage(this.env.tavern, next.x, next.z);
+    return door ? { x: door.to_x, z: door.to_z } : next;
   }
 
   /** Applies one fixed step locally and returns its sequence number. */
@@ -119,6 +127,11 @@ export class Predictor {
     this.pending.push({ seq: this.seq, moveX, moveZ });
     this.prev = this.pos;
     this.pos = this.step(this.pos, moveX, moveZ);
+    // A door moves us hundreds of units: show the arrival, not a slide across the map.
+    if (Math.hypot(this.pos.x - this.prev.x, this.pos.z - this.prev.z) >= SNAP_DISTANCE) {
+      this.prev = this.pos;
+      this.offset = { x: 0, z: 0 };
+    }
     return this.seq;
   }
 
