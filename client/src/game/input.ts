@@ -1,5 +1,6 @@
 import type { Action } from "../protocol/Action";
 import { ActionQueue } from "./actionQueue";
+import { MovementHold } from "./movementHold";
 import { toWorld } from "./orbit";
 import type { Vec2 } from "./prediction";
 
@@ -14,6 +15,7 @@ export class Input {
   private down = new Set<string>();
   private listeners = new AbortController();
   private actions = new ActionQueue();
+  private movementHold = new MovementHold();
   /** The game has the mouse: it turns the camera and its buttons fight. */
   private held = false;
   /** The pointer lock is ours right now. */
@@ -146,16 +148,24 @@ export class Input {
     this.listeners.abort();
   }
 
+  /** Send no movement until every movement key has been let go, as after a door turns the camera. */
+  holdMovementUntilReleased(): void {
+    this.movementHold.hold();
+  }
+
   /** Movement direction in world space; W moves away from a camera at `yaw`. */
   moveDir(yaw: number): Vec2 {
     let x = 0;
     let z = 0;
+    let anyDown = false;
     for (const [code, d] of Object.entries(KEYS)) {
       if (this.down.has(code)) {
+        anyDown = true;
         x += d.x;
         z += d.z;
       }
     }
+    if (!this.movementHold.allows(anyDown)) return { x: 0, z: 0 };
     const len = Math.hypot(x, z);
     return len > 0 ? toWorld({ x: x / len, z: z / len }, yaw) : { x: 0, z: 0 };
   }

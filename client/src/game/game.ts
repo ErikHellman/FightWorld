@@ -306,7 +306,13 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
     const inside = tavern !== null && inRoom(tavern, p.x, p.z);
     if (inside !== indoors) {
       indoors = inside;
-      if (!inside) shop.close();
+      if (!inside && shop.open) {
+        // Walking out with the shop open closes it and hands the mouse back, as F does.
+        shop.close();
+        input.capture();
+      }
+      // The camera turns, so a key still held would walk back through the door.
+      input.holdMovementUntilReleased();
       world.setIndoors(inside);
       // Look the way the door leads, so the room (or the plaza) opens up in front of the player.
       if (tavern) world.setYaw(arrivalYaw(inside ? tavern.entrance : tavern.exit));
