@@ -105,7 +105,10 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
         break;
       case "Spawned": {
         if (!world) break;
-        const view = assets.characters(msg.info.appearance);
+        const body = msg.info.body;
+        // Monsters are drawn from Task 7 on.
+        if (body.type !== "Player") break;
+        const view = assets.characters(body.appearance);
         world.scene.add(view.object);
         overlay.plate(msg.info.id, msg.info.name);
         entities.set(msg.info.id, {

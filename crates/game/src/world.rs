@@ -2,8 +2,8 @@ use std::collections::{BTreeMap, VecDeque};
 use std::f32::consts::TAU;
 
 use fightworld_protocol::{
-    Action, Appearance, ClassId, DeployableKind, EntityId, EntityInfo, EntityState, Event, FLAG_BLOCKING, FLAG_DEAD,
-    FLAG_ENRAGED, FLAG_HINDERED, FLAG_PROTECTED, FLAG_STEALTH, FLAG_STUNNED, SelfState, SkillInfo,
+    Action, Appearance, Body, ClassId, DeployableKind, EntityId, EntityInfo, EntityState, Event, FLAG_BLOCKING,
+    FLAG_DEAD, FLAG_ENRAGED, FLAG_HINDERED, FLAG_PROTECTED, FLAG_STEALTH, FLAG_STUNNED, SelfState, SkillInfo,
 };
 
 use crate::combat::defs::{
@@ -772,7 +772,8 @@ impl World {
         self.players.get(&id).map(|p| EntityInfo {
             id,
             name: p.name.clone(),
-            appearance: p.appearance,
+            body: Body::Player { appearance: p.appearance },
+            level: p.level,
             max_hp: p.max_hp() as u16,
         })
     }
@@ -1026,7 +1027,13 @@ mod tests {
     fn info_reports_sanitised_name_look_and_health() {
         let mut world = World::new(WorldMap::empty(100.0));
         let id = world.add_player("  Bo ", look(ClassId::Druid));
-        let expected = EntityInfo { id, name: "Bo".into(), appearance: look(ClassId::Druid), max_hp: 100 };
+        let expected = EntityInfo {
+            id,
+            name: "Bo".into(),
+            body: Body::Player { appearance: look(ClassId::Druid) },
+            level: STARTING_LEVEL,
+            max_hp: 100,
+        };
         assert_eq!(world.info(id), Some(expected));
         assert_eq!(world.infos().len(), 1);
         assert_eq!(state(&world, id).hp, 100);

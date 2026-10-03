@@ -3,7 +3,7 @@ mod common;
 use std::time::Duration;
 
 use common::{TestServer, character, dev_login, save_character};
-use fightworld_protocol::{Action, ClassId, ClientMsg, EntityState, Event, ServerMsg, decode, encode};
+use fightworld_protocol::{Action, Body, ClassId, ClientMsg, EntityState, Event, ServerMsg, decode, encode};
 use fightworld_server::config::Config;
 use futures_util::{SinkExt, StreamExt};
 use tokio::net::TcpStream;
@@ -123,7 +123,7 @@ async fn players_join_as_their_stored_character() {
         if let Some(ServerMsg::Spawned { info }) = recv(&mut ws).await {
             assert_eq!(info.id, id);
             assert_eq!(info.name, "Ada");
-            assert_eq!(info.appearance, look.appearance);
+            assert_eq!(info.body, Body::Player { appearance: look.appearance });
             break;
         }
     }

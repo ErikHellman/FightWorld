@@ -87,6 +87,48 @@ pub struct Appearance {
     pub show_back: bool,
 }
 
+/// Every kind of monster. The names are also the keys of `monsters` in the client's asset manifest.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub enum MonsterKind {
+    SkeletonMinion,
+    SkeletonRogue,
+    SkeletonWarrior,
+    SkeletonMage,
+    Necromancer,
+    SkeletonGolem,
+    OrcRaider,
+    OrcBrute,
+    PlantWarrior,
+    Werewolf,
+    BlackKnight,
+}
+
+impl MonsterKind {
+    pub const ALL: [MonsterKind; 11] = [
+        MonsterKind::SkeletonMinion,
+        MonsterKind::SkeletonRogue,
+        MonsterKind::SkeletonWarrior,
+        MonsterKind::SkeletonMage,
+        MonsterKind::Necromancer,
+        MonsterKind::SkeletonGolem,
+        MonsterKind::OrcRaider,
+        MonsterKind::OrcBrute,
+        MonsterKind::PlantWarrior,
+        MonsterKind::Werewolf,
+        MonsterKind::BlackKnight,
+    ];
+}
+
+/// What an entity is, which decides how it is drawn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+#[serde(tag = "type")]
+pub enum Body {
+    Player { appearance: Appearance },
+    Monster { kind: MonsterKind },
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct Character {
@@ -263,7 +305,8 @@ pub enum ClientMsg {
 pub struct EntityInfo {
     pub id: EntityId,
     pub name: String,
-    pub appearance: Appearance,
+    pub body: Body,
+    pub level: u32,
     pub max_hp: u16,
 }
 
@@ -519,5 +562,25 @@ mod tests {
             }],
         };
         assert_eq!(decode::<ServerMsg>(&encode(&msg)).unwrap(), msg);
+    }
+
+    #[test]
+    fn spawned_monsters_and_players_round_trip() {
+        let rogue = Appearance { class: ClassId::Rogue, color_scheme: 1, show_headgear: false, show_back: true };
+        for body in [Body::Monster { kind: MonsterKind::SkeletonGolem }, Body::Player { appearance: rogue }] {
+            let info = EntityInfo { id: 9, name: "Skeleton Golem".into(), body, level: 12, max_hp: 1060 };
+            let msg = ServerMsg::Spawned { info };
+            assert_eq!(decode::<ServerMsg>(&encode(&msg)).unwrap(), msg);
+        }
+    }
+
+    #[test]
+    fn bodies_are_tagged_by_type_and_monsters_go_by_name() {
+        let bytes = encode(&Body::Monster { kind: MonsterKind::OrcBrute });
+        let text = String::from_utf8_lossy(&bytes);
+        assert!(text.contains("type") && text.contains("Monster") && text.contains("OrcBrute"));
+        assert_eq!(MonsterKind::ALL.len(), 11);
+        assert_eq!(MonsterKind::ALL[0], MonsterKind::SkeletonMinion);
+        assert_eq!(MonsterKind::ALL[10], MonsterKind::BlackKnight);
     }
 }
