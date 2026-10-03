@@ -174,8 +174,10 @@ pub struct ItemInfo {
     pub class: Option<ClassId>,
     pub potion: Option<PotionKind>,
     pub max_stack: u8,
-    /// Gold an innkeeper pays for one.
+    /// Gold an innkeeper pays for one; they sell for `SHOP_MARKUP` times this.
     pub value: u32,
+    /// What the innkeeper asks for one; None when they do not sell it.
+    pub price: Option<u32>,
     /// What it does, in a few words: "+15% damage", "Restores 50 health".
     pub effect: String,
 }
@@ -417,6 +419,14 @@ pub enum ClientMsg {
     },
     UsePotion {
         kind: PotionKind,
+    },
+    /// Buys one from the innkeeper.
+    Buy {
+        item: ItemId,
+    },
+    /// Sells one of what is in a bag slot to the innkeeper.
+    Sell {
+        slot: u8,
     },
     /// Saves and leaves the world; only heeded in the tavern.
     LeaveGame,
@@ -822,6 +832,7 @@ mod tests {
             potion: None,
             max_stack: 1,
             value: 40,
+            price: Some(80),
             effect: "+15% damage".into(),
         };
         let mut slots = vec![None; INVENTORY_SLOTS];
@@ -850,6 +861,8 @@ mod tests {
             ClientMsg::Unequip { slot: EquipSlot::OffHand },
             ClientMsg::DropItem { slot: 15 },
             ClientMsg::UsePotion { kind: PotionKind::Health },
+            ClientMsg::Buy { item: 4 },
+            ClientMsg::Sell { slot: 2 },
             ClientMsg::LeaveGame,
         ] {
             assert_eq!(decode::<ClientMsg>(&encode(&msg)).unwrap(), msg);

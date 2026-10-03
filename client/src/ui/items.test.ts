@@ -14,6 +14,7 @@ const item = (id: number, over: Partial<ItemInfo>): ItemInfo => ({
   potion: null,
   max_stack: 1,
   value: 1,
+  price: null,
   effect: "",
   ...over,
 });

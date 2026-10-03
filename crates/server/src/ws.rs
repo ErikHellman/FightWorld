@@ -80,6 +80,8 @@ async fn handle_socket(socket: WebSocket, state: AppState, account_id: i64, char
             ClientMsg::Unequip { slot } => Command::Order { conn, order: Order::Unequip(slot) },
             ClientMsg::DropItem { slot } => Command::Order { conn, order: Order::Drop(slot) },
             ClientMsg::UsePotion { kind } => Command::Order { conn, order: Order::UsePotion(kind) },
+            ClientMsg::Buy { item } => Command::Order { conn, order: Order::Buy(item) },
+            ClientMsg::Sell { slot } => Command::Order { conn, order: Order::Sell(slot) },
             ClientMsg::LeaveGame => Command::Quit { conn },
         };
         if state.game.send(cmd).await.is_err() {

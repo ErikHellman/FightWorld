@@ -49,6 +49,18 @@ impl Inventory {
         self.slots.get_mut(slot)?.take()
     }
 
+    /// Takes one item out of a bag slot.
+    pub fn take_one(&mut self, slot: usize) -> Option<ItemId> {
+        let held = self.slots.get_mut(slot)?;
+        let stack = held.as_mut()?;
+        let item = stack.item;
+        stack.count -= 1;
+        if stack.count == 0 {
+            *held = None;
+        }
+        Some(item)
+    }
+
     pub fn add_gold(&mut self, amount: u32) {
         self.gold = self.gold.saturating_add(amount);
     }
