@@ -1,5 +1,7 @@
 //! The time of day. A day lasts 24 real minutes: dawn 3, day 12, dusk 3, night 6.
 
+use fightworld_protocol::DayLengths;
+
 pub const DAWN_SECONDS: f32 = 180.0;
 pub const DAY_SECONDS: f32 = 720.0;
 pub const DUSK_SECONDS: f32 = 180.0;
@@ -7,6 +9,10 @@ pub const NIGHT_SECONDS: f32 = 360.0;
 pub const FULL_DAY_SECONDS: f32 = DAWN_SECONDS + DAY_SECONDS + DUSK_SECONDS + NIGHT_SECONDS;
 /// A new world starts in full daylight.
 pub const START_SECONDS: f32 = DAWN_SECONDS;
+
+/// The four phases' lengths, for clients to draw the sky by.
+pub const DAY_LENGTHS: DayLengths =
+    DayLengths { dawn: DAWN_SECONDS, day: DAY_SECONDS, dusk: DUSK_SECONDS, night: NIGHT_SECONDS };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Phase {

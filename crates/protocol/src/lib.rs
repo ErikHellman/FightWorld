@@ -532,6 +532,16 @@ pub struct Bridge {
     pub rise: f32,
 }
 
+/// How long each part of a day lasts, in seconds. A day begins at dawn.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct DayLengths {
+    pub dawn: f32,
+    pub day: f32,
+    pub dusk: f32,
+    pub night: f32,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct WorldData {
@@ -557,6 +567,7 @@ pub struct WorldData {
     pub placements: Vec<Placement>,
     pub tavern: TavernData,
     pub bridges: Vec<Bridge>,
+    pub day: DayLengths,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -598,6 +609,12 @@ pub enum ServerMsg {
     },
     Inventory {
         inventory: InventoryView,
+    },
+    /// The time of day, in seconds since dawn began, and the weather. Sent on joining, every few
+    /// seconds, and when the rain starts or stops; clients run the clock on in between.
+    Sky {
+        seconds: f32,
+        raining: bool,
     },
 }
 
@@ -719,6 +736,7 @@ mod tests {
                 base: 1.0,
                 rise: 1.5,
             }],
+            day: DayLengths { dawn: 180.0, day: 720.0, dusk: 180.0, night: 360.0 },
         }
     }
 

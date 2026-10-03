@@ -16,5 +16,6 @@ pub mod progress;
 pub mod rng;
 pub mod tavern;
 pub mod terrain;
+pub mod weather;
 pub mod world;
 pub mod zones;

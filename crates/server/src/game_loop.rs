@@ -73,6 +73,8 @@ pub const FAREWELL: &str = "You left the game. Your progress is saved.";
 const SNAPSHOT_RESERVE: usize = 448;
 /// Ticks a client may go without room for a snapshot before it is dropped (10 seconds).
 const MAX_STARVED_TICKS: u32 = 200;
+/// Ticks between reminders of the time of day (five seconds).
+const SKY_EVERY_TICKS: u32 = 5 * TICK_RATE;
 /// Ticks between saves of everyone online (one minute).
 const SAVE_EVERY_TICKS: u32 = 60 * TICK_RATE;
 /// Orders one connection may give per tick; the rest are dropped. Every drop or pick-up becomes
@@ -123,25 +125,15 @@ struct Game {
     /// left. A join that loaded its progress before the departure's save was written would
     /// otherwise return with the losses undone.
     recent: HashMap<i64, (String, Progress, u32)>,
+    /// The weather everyone was last told of.
+    raining: bool,
 }
 
 /// Starts the task that owns the world. Dropping every sender stops it.
 pub fn spawn_game(map: WorldMap, options: GameOptions, saves: mpsc::Sender<SaveJob>) -> mpsc::Sender<Command> {
     let (tx, mut rx) = mpsc::channel(1024);
-    let world_msg = encode(&ServerMsg::World { world: map.to_world_data() });
     tokio::spawn(async move {
-        let mut world = World::new(map);
-        world.set_spawning(options.monsters);
-        world.set_linger(options.linger_seconds);
-        let mut game = Game {
-            world,
-            clients: HashMap::new(),
-            next_conn: 1,
-            saves,
-            world_msg,
-            items: catalog(),
-            recent: HashMap::new(),
-        };
+        let mut game = Game::new(map, &options, saves);
         let mut interval = tokio::time::interval(Duration::from_secs_f32(TICK_DT));
         interval.set_missed_tick_behavior(MissedTickBehavior::Skip);
         loop {
@@ -158,6 +150,23 @@ pub fn spawn_game(map: WorldMap, options: GameOptions, saves: mpsc::Sender<SaveJ
 }
 
 impl Game {
+    fn new(map: WorldMap, options: &GameOptions, saves: mpsc::Sender<SaveJob>) -> Self {
+        let world_msg = encode(&ServerMsg::World { world: map.to_world_data() });
+        let mut world = World::new(map);
+        world.set_spawning(options.monsters);
+        world.set_linger(options.linger_seconds);
+        Self {
+            world,
+            clients: HashMap::new(),
+            next_conn: 1,
+            saves,
+            world_msg,
+            items: catalog(),
+            recent: HashMap::new(),
+            raining: false,
+        }
+    }
+
     fn handle(&mut self, cmd: Command) {
         match cmd {
             Command::Join { account_id, character, progress, out, reply } => {
@@ -258,7 +267,7 @@ impl Game {
             kit: World::kit_info(character.appearance.class),
             items: self.items.clone(),
         };
-        let mut messages = vec![encode(&welcome), self.world_msg.clone()];
+        let mut messages = vec![encode(&welcome), self.world_msg.clone(), encode(&self.sky())];
         let standing: Vec<Event> = self.world.deployed().into_iter().chain(self.world.drop_events()).collect();
         if !standing.is_empty() {
             messages.push(encode(&ServerMsg::Events { events: standing }));
@@ -272,6 +281,10 @@ impl Game {
                 let _ = out.try_send(message);
             }
         }
+    }
+
+    fn sky(&self) -> ServerMsg {
+        ServerMsg::Sky { seconds: self.world.clock().seconds(), raining: self.world.raining() }
     }
 
     /// The player's connection is gone; their character lingers.
@@ -360,6 +373,11 @@ impl Game {
         }
         self.process_departures();
         let now = self.world.tick_count();
+        // Clients run the clock on by themselves; this keeps them from drifting, and brings the rain.
+        if self.world.raining() != self.raining || now.is_multiple_of(SKY_EVERY_TICKS) {
+            self.raining = self.world.raining();
+            self.broadcast(&self.sky());
+        }
         self.recent.retain(|_, (_, _, left)| now.wrapping_sub(*left) < SAVE_EVERY_TICKS);
         for id in deaths {
             self.save(id);
@@ -454,20 +472,8 @@ mod tests {
     use super::*;
 
     fn game() -> Game {
-        let map = WorldMap::empty(WORLD_RADIUS);
-        let world_msg = encode(&ServerMsg::World { world: map.to_world_data() });
         let (saves, _) = mpsc::channel(64);
-        let mut world = World::new(map);
-        world.set_linger(0.5);
-        Game {
-            world,
-            clients: HashMap::new(),
-            next_conn: 1,
-            saves,
-            world_msg,
-            items: catalog(),
-            recent: HashMap::new(),
-        }
+        Game::new(WorldMap::empty(WORLD_RADIUS), &GameOptions { monsters: false, linger_seconds: 0.5 }, saves)
     }
 
     fn knight() -> Character {
@@ -488,6 +494,46 @@ mod tests {
     /// Every message waiting on a connection, decoded.
     fn received(kept: &mut mpsc::Receiver<Vec<u8>>) -> Vec<ServerMsg> {
         std::iter::from_fn(|| kept.try_recv().ok()).map(|bytes| fightworld_protocol::decode(&bytes).unwrap()).collect()
+    }
+
+    fn skies(told: &[ServerMsg]) -> Vec<(f32, bool)> {
+        told.iter()
+            .filter_map(|msg| match msg {
+                ServerMsg::Sky { seconds, raining } => Some((*seconds, *raining)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_joiner_is_told_the_time_and_the_weather() {
+        let mut game = game();
+        game.world.set_clock(900.0);
+        game.world.set_raining(true);
+        let (_, mut kept) = join(&mut game, 1, Progress::new(ClassId::Knight));
+        assert_eq!(skies(&received(&mut kept)), vec![(900.0, true)]);
+    }
+
+    #[test]
+    fn the_sky_is_told_every_five_seconds_and_when_the_rain_turns() {
+        let mut game = game();
+        let (_, mut kept) = join(&mut game, 1, Progress::new(ClassId::Knight));
+        received(&mut kept);
+        for _ in 0..SKY_EVERY_TICKS - 1 {
+            game.step();
+        }
+        assert!(skies(&received(&mut kept)).is_empty(), "not before five seconds are up");
+        game.step();
+        let told = skies(&received(&mut kept));
+        assert_eq!(told.len(), 1);
+        assert!(!told[0].1);
+        game.world.set_raining(true);
+        game.step();
+        let told = skies(&received(&mut kept));
+        assert_eq!(told.len(), 1, "at once, and once");
+        assert!(told[0].1);
+        game.step();
+        assert!(skies(&received(&mut kept)).is_empty());
     }
 
     #[test]
