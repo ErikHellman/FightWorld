@@ -1,0 +1,172 @@
+//! Coming and going: joining with saved progress, the grace after a disconnect, and forfeits.
+
+use std::collections::VecDeque;
+
+use fightworld_protocol::{Appearance, Body, ClassId, EntityId};
+
+use super::fighter::Fighter;
+use super::{MAX_INPUTS_PER_TICK, Pilot, SPAWN_PROTECTION_SECONDS, SPAWN_RADIUS, World, sanitize_name};
+use crate::combat::status::StatusKind;
+use crate::items::inventory::Inventory;
+use crate::map::PLAYER_RADIUS;
+use crate::movement::TICK_DT;
+use crate::progress::{LEVEL_CAP, player_max_hp};
+
+/// Seconds a disconnected character stays in the world before it is forfeited.
+pub const LINGER_SECONDS: f32 = 10.0;
+/// A character that leaves the world with no more than this share of its health pays XP to
+/// whoever hurt it; with more, they get nothing.
+pub const LOW_HEALTH: f32 = 0.2;
+
+/// What lasts of a character between sessions.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Progress {
+    pub level: u32,
+    pub xp: u32,
+    pub kills: u32,
+    pub inventory: Inventory,
+}
+
+impl Progress {
+    /// A brand new character of `class`.
+    pub fn new(class: ClassId) -> Self {
+        Self { level: 1, xp: 0, kills: 0, inventory: Inventory::starter(class) }
+    }
+}
+
+impl World {
+    /// Puts a character into the world with its saved progress.
+    pub fn join(&mut self, name: &str, appearance: Appearance, progress: Progress) -> EntityId {
+        let id = self.next_id;
+        self.next_id += 1;
+        let level = progress.level.clamp(1, LEVEL_CAP);
+        let mut f = Fighter::new(
+            sanitize_name(name),
+            Body::Player { appearance },
+            level,
+            player_max_hp(appearance.class, level),
+            PLAYER_RADIUS,
+        );
+        // Spread arrivals on a small ring so new players do not stack.
+        let angle = id as f32 * 2.4;
+        (f.x, f.z) = (angle.cos() * SPAWN_RADIUS, angle.sin() * SPAWN_RADIUS);
+        f.statuses.add(StatusKind::Invulnerable, SPAWN_PROTECTION_SECONDS);
+        self.fighters.insert(id, f);
+        self.pilots.insert(
+            id,
+            Pilot {
+                inputs: VecDeque::new(),
+                input_credit: MAX_INPUTS_PER_TICK,
+                idle_ticks: 0,
+                last_input_seq: 0,
+                xp: progress.xp,
+                kills: progress.kills,
+                inventory: progress.inventory,
+                potion_cooldown: 0.0,
+                linger: None,
+            },
+        );
+        self.refresh_stats(id);
+        if let Some(f) = self.fighters.get_mut(&id) {
+            f.hp = f.max_hp;
+        }
+        id
+    }
+
+    /// A player's progress as it would be saved now.
+    pub fn progress(&self, id: EntityId) -> Option<Progress> {
+        let (f, pilot) = (self.fighters.get(&id)?, self.pilots.get(&id)?);
+        Some(Progress { level: f.level, xp: pilot.xp, kills: pilot.kills, inventory: pilot.inventory.clone() })
+    }
+
+    /// How long disconnected characters stay. Tests shorten it.
+    pub fn set_linger(&mut self, secs: f32) {
+        self.linger_seconds = secs;
+    }
+
+    /// The player's connection is gone; the character stays, standing and vulnerable, for a while.
+    pub fn disconnect(&mut self, id: EntityId) {
+        let linger = self.linger_seconds;
+        if let Some(pilot) = self.pilots.get_mut(&id)
+            && pilot.linger.is_none()
+        {
+            pilot.linger = Some(linger);
+            pilot.inputs.clear();
+        }
+        if let Some(f) = self.fighters.get_mut(&id) {
+            f.buffered = None;
+            f.moving = false;
+        }
+    }
+
+    /// The player is back in time: the character is theirs again. Returns false when it was not waiting.
+    pub fn reconnect(&mut self, id: EntityId) -> bool {
+        let Some(pilot) = self.pilots.get_mut(&id) else { return false };
+        if pilot.linger.take().is_none() {
+            return false;
+        }
+        // The new connection numbers its inputs from 1.
+        pilot.last_input_seq = 0;
+        pilot.inputs.clear();
+        true
+    }
+
+    pub fn lingering(&self, id: EntityId) -> bool {
+        self.pilots.get(&id).is_some_and(|p| p.linger.is_some())
+    }
+
+    /// The player quits while in the world: the character dies where it stands and departs.
+    pub fn leave(&mut self, id: EntityId) {
+        if self.pilots.contains_key(&id) {
+            self.forfeit(id);
+        }
+    }
+
+    /// Counts down disconnected characters and forfeits those whose grace has run out.
+    pub(super) fn step_lingering(&mut self) {
+        let mut due = Vec::new();
+        for (&id, pilot) in &mut self.pilots {
+            if let Some(left) = pilot.linger.as_mut() {
+                *left -= TICK_DT;
+                if *left <= 1e-4 {
+                    due.push(id);
+                }
+            }
+        }
+        for id in due {
+            self.forfeit(id);
+        }
+    }
+
+    /// Ends a character's session: one still alive dies with the usual losses, and pays XP to its
+    /// attackers only if it was nearly dead anyway. It departs at the end of the tick.
+    fn forfeit(&mut self, id: EntityId) {
+        if let Some(pilot) = self.pilots.get_mut(&id) {
+            pilot.linger = None;
+        }
+        if let Some(f) = self.fighters.get(&id)
+            && f.alive()
+        {
+            if f.hp > LOW_HEALTH * f.max_hp {
+                self.damage_log.remove(&id);
+            }
+            self.kill(id, None);
+        }
+        if !self.departed.contains(&id) {
+            self.departed.push(id);
+        }
+    }
+
+    /// Characters whose session ended, with their progress to save. They are removed from the world.
+    pub fn drain_departed(&mut self) -> Vec<(EntityId, Progress)> {
+        let departed = std::mem::take(&mut self.departed);
+        departed
+            .into_iter()
+            .filter_map(|id| {
+                let progress = self.progress(id)?;
+                self.remove_player(id);
+                Some((id, progress))
+            })
+            .collect()
+    }
+}

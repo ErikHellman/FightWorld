@@ -337,13 +337,17 @@ impl World {
         (angle.cos() * SPAWN_RADIUS, angle.sin() * SPAWN_RADIUS)
     }
 
-    /// Players whose death has run its course stand up somewhere new.
+    /// Players whose death has run its course stand up somewhere new, unless they are away or have departed.
     pub(super) fn respawn_due(&mut self) {
         let due: Vec<EntityId> = self
             .pilots
             .keys()
             .copied()
-            .filter(|id| self.fighters.get(id).is_some_and(|f| f.dead_for.is_some_and(|left| left <= 1e-4)))
+            .filter(|id| {
+                self.fighters.get(id).is_some_and(|f| f.dead_for.is_some_and(|left| left <= 1e-4))
+                    && self.pilots.get(id).is_some_and(|p| p.linger.is_none())
+                    && !self.departed.contains(id)
+            })
             .collect();
         for id in due {
             let (x, z) = self.respawn_point();

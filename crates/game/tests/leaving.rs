@@ -1,0 +1,137 @@
+use fightworld_game::items::defs::find;
+use fightworld_game::items::inventory::Inventory;
+use fightworld_game::map::WorldMap;
+use fightworld_game::progress::LEVEL_CAP;
+use fightworld_game::world::{LINGER_SECONDS, MoveInput, Progress, World};
+use fightworld_protocol::{Action, Appearance, ClassId, EntityId, Event, FLAG_DEAD};
+
+fn world() -> World {
+    World::new(WorldMap::empty(250.0))
+}
+
+fn look(class: ClassId) -> Appearance {
+    Appearance { class, color_scheme: 0, show_headgear: true, show_back: true }
+}
+
+fn join(w: &mut World, class: ClassId) -> EntityId {
+    let id = w.add_player("P", look(class));
+    w.end_protection(id);
+    id
+}
+
+fn run(w: &mut World, secs: f32) {
+    for _ in 0..(secs * 20.0).round() as u32 {
+        w.tick();
+    }
+}
+
+fn dead(w: &World, id: EntityId) -> bool {
+    w.states().iter().any(|s| s.id == id && s.flags & FLAG_DEAD != 0)
+}
+
+fn rich_progress() -> Progress {
+    let mut inventory = Inventory::starter(ClassId::Knight);
+    inventory.gold = 500;
+    inventory.add(find("gem").unwrap(), 3);
+    inventory.weapon = find("dawnblade");
+    Progress { level: 7, xp: 120, kills: 4, inventory }
+}
+
+#[test]
+fn joining_restores_saved_progress() {
+    let mut w = world();
+    let id = w.join("Ada", look(ClassId::Knight), rich_progress());
+    let info = w.info(id).unwrap();
+    assert_eq!(info.level, 7);
+    assert_eq!(info.weapon, find("dawnblade"));
+    // 140 × (1 + 0.06 × 6) = 190.4
+    assert_eq!(info.max_hp, 190);
+    assert_eq!(w.self_state(id).unwrap().xp, 120);
+    assert_eq!(w.kills(id), Some(4));
+    assert_eq!(w.progress(id), Some(rich_progress()));
+    let silly = w.join("Bo", look(ClassId::Mage), Progress { level: 999, ..Progress::new(ClassId::Mage) });
+    assert_eq!(w.info(silly).unwrap().level, LEVEL_CAP);
+    let zero = w.join("Cy", look(ClassId::Mage), Progress { level: 0, ..Progress::new(ClassId::Mage) });
+    assert_eq!(w.info(zero).unwrap().level, 1);
+}
+
+#[test]
+fn a_disconnected_character_stands_vulnerable_then_dies_and_departs() {
+    let mut w = world();
+    let id = w.join("Ada", look(ClassId::Knight), rich_progress());
+    w.end_protection(id);
+    w.disconnect(id);
+    assert!(w.lingering(id));
+    w.strike(id, 10.0);
+    assert!(w.states().iter().any(|s| s.id == id && s.hp == 181), "it can still be hurt");
+    run(&mut w, LINGER_SECONDS - 1.0);
+    assert!(w.drain_departed().is_empty());
+    w.drain_events();
+    run(&mut w, 1.5);
+    let events = w.drain_events();
+    assert!(events.contains(&Event::Died { id, killer: None }));
+    assert!(events.iter().any(|e| matches!(e, Event::Dropped { gold: 250, .. })));
+    let departed = w.drain_departed();
+    assert_eq!(departed.len(), 1);
+    let (gone, progress) = &departed[0];
+    assert_eq!(*gone, id);
+    assert_eq!(progress.inventory.gold, 250, "saved with its losses");
+    assert_eq!(progress.level, 7);
+    assert!(w.info(id).is_none(), "and gone from the world");
+    assert!(w.drain_departed().is_empty());
+}
+
+#[test]
+fn reconnecting_in_time_resumes_the_character() {
+    let mut w = world();
+    let id = join(&mut w, ClassId::Rogue);
+    for seq in 1..=5 {
+        w.queue_input(id, MoveInput { seq, move_x: 1.0, move_z: 0.0, aim_x: 1.0, aim_z: 0.0, action: Action::None });
+    }
+    run(&mut w, 1.0);
+    assert_eq!(w.last_input_seq(id), Some(5));
+    w.disconnect(id);
+    run(&mut w, LINGER_SECONDS - 2.0);
+    assert!(w.reconnect(id));
+    assert!(!w.lingering(id));
+    assert_eq!(w.last_input_seq(id), Some(0), "the new connection counts its inputs from the start");
+    run(&mut w, 5.0);
+    assert!(w.drain_departed().is_empty());
+    assert!(!dead(&w, id));
+    assert!(!w.reconnect(id), "nothing to resume when it never left");
+}
+
+#[test]
+fn leaving_with_health_to_spare_pays_attackers_nothing() {
+    let mut w = world();
+    let attacker = join(&mut w, ClassId::Mage);
+    let healthy = join(&mut w, ClassId::Knight);
+    let wounded = join(&mut w, ClassId::Knight);
+    w.hit(attacker, healthy, 100.0);
+    w.leave(healthy);
+    w.tick();
+    assert_eq!(w.self_state(attacker).unwrap().xp, 0, "40 of 140 is more than a fifth");
+    w.hit(attacker, wounded, 115.0);
+    w.leave(wounded);
+    w.tick();
+    assert_eq!(w.self_state(attacker).unwrap().xp, 30, "25 of 140 is less than a fifth");
+    assert_eq!(w.drain_departed().len(), 2);
+}
+
+#[test]
+fn a_character_killed_while_away_pays_once() {
+    let mut w = world();
+    let killer = join(&mut w, ClassId::Mage);
+    let id = w.join("Ada", look(ClassId::Knight), rich_progress());
+    w.end_protection(id);
+    w.disconnect(id);
+    w.hit(killer, id, 1000.0);
+    let first_drops = w.drain_events().iter().filter(|e| matches!(e, Event::Dropped { .. })).count();
+    assert!(first_drops > 0);
+    // It stays down while away, and is not killed again when the grace runs out.
+    run(&mut w, LINGER_SECONDS + 1.0);
+    let events = w.drain_events();
+    assert!(!events.iter().any(|e| matches!(e, Event::Dropped { .. } | Event::Died { .. } | Event::Respawned { .. })));
+    let departed = w.drain_departed();
+    assert_eq!(departed[0].1.inventory.gold, 250);
+}

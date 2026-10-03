@@ -3,6 +3,7 @@
 mod combat;
 mod drops;
 mod fighter;
+mod leaving;
 mod monsters;
 mod progression;
 mod spawner;
@@ -10,14 +11,14 @@ mod spawner;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use fightworld_protocol::{
-    Action, Appearance, Body, ClassId, EntityId, EntityInfo, EntityState, Event, MonsterKind, SelfState, SkillInfo,
+    Action, Appearance, ClassId, EntityId, EntityInfo, EntityState, Event, MonsterKind, SelfState, SkillInfo,
 };
 
 use crate::clock::{Clock, START_SECONDS};
-use crate::combat::defs::{DODGE, SKILL_UNLOCK_LEVELS, STARTING_LEVEL, kit};
+use crate::combat::defs::{DODGE, SKILL_UNLOCK_LEVELS, kit};
 use crate::combat::status::StatusKind;
 use crate::items::inventory::Inventory;
-use crate::map::{PLAYER_RADIUS, WorldMap};
+use crate::map::WorldMap;
 use crate::movement::{PLAYER_SPEED, TICK_DT};
 use crate::progress::xp_to_next;
 use crate::rng::Rng;
@@ -28,6 +29,7 @@ use monsters::Brain;
 use progression::DamageLog;
 
 pub use drops::{DROP_SECONDS, Order, PICKUP_RANGE, POTION_COOLDOWN};
+pub use leaving::{LINGER_SECONDS, LOW_HEALTH, Progress};
 pub use monsters::WANDER_RADIUS;
 
 pub const MAX_QUEUED_INPUTS: usize = 10;
@@ -110,6 +112,8 @@ struct Pilot {
     inventory: Inventory,
     /// Seconds before another potion may be drunk.
     potion_cooldown: f32,
+    /// Seconds left before a disconnected player's character is forfeited; None while connected.
+    linger: Option<f32>,
 }
 
 pub struct World {
@@ -145,6 +149,10 @@ pub struct World {
     drops: Vec<GroundDrop>,
     /// Players whose belongings changed since the last drain_inventories.
     dirty: BTreeSet<EntityId>,
+    /// Characters whose session ended this tick.
+    departed: Vec<EntityId>,
+    /// How long disconnected characters stay.
+    linger_seconds: f32,
 }
 
 impl World {
@@ -171,6 +179,8 @@ impl World {
             changed: BTreeSet::new(),
             drops: Vec::new(),
             dirty: BTreeSet::new(),
+            departed: Vec::new(),
+            linger_seconds: LINGER_SECONDS,
         }
     }
 
@@ -195,30 +205,9 @@ impl World {
         self.clock = Clock::at(seconds);
     }
 
+    /// A brand new character, for tests and tools.
     pub fn add_player(&mut self, name: &str, appearance: Appearance) -> EntityId {
-        let id = self.next_id;
-        self.next_id += 1;
-        let max_hp = kit(appearance.class).max_hp;
-        let mut f =
-            Fighter::new(sanitize_name(name), Body::Player { appearance }, STARTING_LEVEL, max_hp, PLAYER_RADIUS);
-        // Spread spawns on a small ring so new players do not stack.
-        let angle = id as f32 * 2.4;
-        (f.x, f.z) = (angle.cos() * SPAWN_RADIUS, angle.sin() * SPAWN_RADIUS);
-        f.statuses.add(StatusKind::Invulnerable, SPAWN_PROTECTION_SECONDS);
-        self.fighters.insert(id, f);
-        let pilot = Pilot {
-            inputs: VecDeque::new(),
-            input_credit: MAX_INPUTS_PER_TICK,
-            idle_ticks: 0,
-            last_input_seq: 0,
-            xp: 0,
-            kills: 0,
-            inventory: Inventory::starter(appearance.class),
-            potion_cooldown: 0.0,
-        };
-        self.pilots.insert(id, pilot);
-        self.refresh_stats(id);
-        id
+        self.join(name, appearance, Progress::new(appearance.class))
     }
 
     /// Removes a player and what they deployed. Their shots already in the air fly on.
@@ -234,6 +223,8 @@ impl World {
             d.owner != id
         });
         self.fighters.remove(&id);
+        self.dirty.remove(&id);
+        self.changed.remove(&id);
         true
     }
 
@@ -272,6 +263,7 @@ impl World {
         self.step_drops();
         self.forget_old_damage();
         self.respawn_due();
+        self.step_lingering();
         self.remove_corpses();
         self.spawn_monsters();
     }
@@ -287,6 +279,10 @@ impl World {
                 pilot.last_input_seq = last.seq;
             }
             pilot.inputs.clear();
+            f.moving = false;
+            return;
+        }
+        if pilot.linger.is_some() {
             f.moving = false;
             return;
         }
@@ -443,6 +439,7 @@ mod tests {
     use super::*;
     use crate::items::defs::{starter_offhand, starter_weapon};
     use crate::movement::{PLAYER_SPEED, TICK_DT};
+    use fightworld_protocol::Body;
 
     fn look(class: ClassId) -> Appearance {
         Appearance { class, color_scheme: 0, show_headgear: true, show_back: true }
