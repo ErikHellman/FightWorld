@@ -46,9 +46,56 @@ pub struct EntityState {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export)]
+pub struct ModelDef {
+    pub name: String,
+    /// Tall enough to hide a player; the client fades it when it blocks the view.
+    pub fade: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Placement {
+    /// Index into `WorldData::models`.
+    pub model: u16,
+    pub x: f32,
+    pub z: f32,
+    pub rot: f32,
+    pub scale: f32,
+    /// Collision circle radius in world units; 0 means walk-through.
+    pub collider: f32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct WorldData {
+    pub radius: f32,
+    /// Heights form a `grid_size` x `grid_size` grid, row-major (z rows, x columns).
+    pub grid_size: u32,
+    pub cell: f32,
+    /// World coordinate of grid index 0 on both axes.
+    pub origin: f32,
+    pub min_height: f32,
+    pub max_height: f32,
+    /// One little-endian u16 per grid vertex, mapping 0..=65535 to min_height..=max_height.
+    #[serde(with = "serde_bytes")]
+    #[ts(type = "Uint8Array")]
+    pub heights: Vec<u8>,
+    pub creeks: Vec<Vec<[f32; 2]>>,
+    pub wade_half_width: f32,
+    pub wade_speed_factor: f32,
+    pub water_half_width: f32,
+    pub water_above_bed: f32,
+    pub player_radius: f32,
+    pub models: Vec<ModelDef>,
+    pub placements: Vec<Placement>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
 #[serde(tag = "type")]
 pub enum ServerMsg {
     Welcome { your_id: EntityId, tick_rate: u32, world_half_size: f32, player_speed: f32 },
+    World { world: WorldData },
     Spawned { info: EntityInfo },
     Despawned { id: EntityId },
     Snapshot { tick: u32, last_input_seq: u32, entities: Vec<EntityState> },
@@ -111,5 +158,38 @@ mod tests {
     #[test]
     fn garbage_fails_to_decode() {
         assert!(decode::<ClientMsg>(&[0xff, 0x00, 0x13]).is_err());
+    }
+
+    fn sample_world() -> WorldData {
+        WorldData {
+            radius: 250.0,
+            grid_size: 2,
+            cell: 2.0,
+            origin: -1.0,
+            min_height: -3.0,
+            max_height: 4.0,
+            heights: vec![200; 1000],
+            creeks: vec![vec![[0.0, 1.0], [2.0, 3.0]]],
+            wade_half_width: 3.5,
+            wade_speed_factor: 0.55,
+            water_half_width: 4.2,
+            water_above_bed: 0.95,
+            player_radius: 0.5,
+            models: vec![ModelDef { name: "crypt".into(), fade: true }],
+            placements: vec![Placement { model: 0, x: 1.0, z: 2.0, rot: 0.5, scale: 1.0, collider: 4.2 }],
+        }
+    }
+
+    #[test]
+    fn world_msg_round_trips() {
+        let msg = ServerMsg::World { world: sample_world() };
+        assert_eq!(decode::<ServerMsg>(&encode(&msg)).unwrap(), msg);
+    }
+
+    #[test]
+    fn heights_are_encoded_as_binary_not_as_an_integer_array() {
+        // 1000 bytes of value 200 take 2000 bytes as an integer array but about 1000 as bin.
+        let bytes = encode(&ServerMsg::World { world: sample_world() });
+        assert!(bytes.len() < 1500, "encoded {} bytes", bytes.len());
     }
 }
