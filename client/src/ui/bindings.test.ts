@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Command, Device } from "../game/gamepad";
-import { captureHint, inventoryHelp, label } from "./bindings";
+import { captureHint, inventoryHelp, label, shopHelp } from "./bindings";
 
 const COMMANDS: Command[] = [
   "Attack",
@@ -61,5 +61,10 @@ describe("hints", () => {
     expect(inventoryHelp("keyboard")).toContain("Right-click");
     expect(inventoryHelp("playstation")).toContain("✕: wear or drink");
     expect(inventoryHelp("playstation")).toContain("○: close");
+  });
+
+  it("explains the shop with the pad's buttons", () => {
+    expect(shopHelp("keyboard")).toBe("F or click the world: close");
+    expect(shopHelp("xbox")).toContain("A: buy, sell or leave");
   });
 });

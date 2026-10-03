@@ -51,3 +51,9 @@ export function inventoryHelp(device: Device): string {
   const b = (c: Command) => label(c, device);
   return `D-pad: choose · ${b("Use")}: wear or drink · ${b("Drop")}: drop · ${b("Close")}: close`;
 }
+
+/** The line at the bottom of the innkeeper's panel. */
+export function shopHelp(device: Device): string {
+  if (device === "keyboard") return "F or click the world: close";
+  return `D-pad: choose · ${label("Use", device)}: buy, sell or leave · ${label("Close", device)}: close`;
+}

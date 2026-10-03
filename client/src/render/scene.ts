@@ -1,16 +1,24 @@
 import * as THREE from "three";
-import { DISTANCE, LOOK_HEIGHT, Orbit, aboveGround, orbitOffset } from "../game/orbit";
+import { DISTANCE, LOOK_HEIGHT, Orbit, aboveGround, orbitOffset, roomFit } from "../game/orbit";
 import type { WorldData } from "../protocol/WorldData";
 import { Heightfield } from "../world/heightfield";
+import { inRoom } from "../world/tavern";
+import type { EntityView } from "./entityView";
 import { updateFade } from "./fade";
 import { buildFlowers } from "./flowers";
 import { type PropLibrary, buildProps } from "./props";
+import { buildTavern } from "./tavern";
 import { buildTerrain } from "./terrain";
 import { buildWater } from "./water";
 
 const SKY = 0x9fd8f5;
+const INDOORS = 0x1d140d;
 const MIN_ZOOM = 0.5;
 const MAX_ZOOM = 2;
+/** The tavern's floor is flat, far from any terrain. */
+const FLOOR_Y = 0;
+/** How far the camera keeps from the tavern's walls. */
+const CAMERA_MARGIN = 0.8;
 
 export interface GameScene {
   scene: THREE.Scene;
@@ -22,26 +30,44 @@ export interface GameScene {
   turn(dx: number, dy: number): void;
   /** The camera's heading around the player; 0 looks along -Z. */
   readonly yaw: number;
+  /** Turn the camera to a heading, as when stepping through a door. */
+  setYaw(yaw: number): void;
+  /** A dark, warmly lit look for inside the tavern, or daylight outside it. */
+  setIndoors(on: boolean): void;
   /** Where a world point appears on screen, in CSS pixels. */
   toScreen(x: number, y: number, z: number): { x: number; y: number; visible: boolean };
   dispose(): void;
 }
 
-export function createScene(canvas: HTMLCanvasElement, world: WorldData, props: PropLibrary): GameScene {
+export function createScene(
+  canvas: HTMLCanvasElement,
+  world: WorldData,
+  props: PropLibrary,
+  innkeeper: EntityView,
+): GameScene {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(SKY);
   scene.fog = new THREE.Fog(SKY, 90, 230);
-  scene.add(new THREE.HemisphereLight(0xffffff, 0x6b8f4e, 1.2));
+  const hemisphere = new THREE.HemisphereLight(0xffffff, 0x6b8f4e, 1.2);
+  scene.add(hemisphere);
   const sun = new THREE.DirectionalLight(0xfff2cc, 1.6);
   sun.position.set(30, 50, 20);
   scene.add(sun);
 
   const hf = new Heightfield(world);
+  const heightAt = (x: number, z: number) => (inRoom(world.tavern, x, z) ? FLOOR_Y : hf.heightAt(x, z));
   const water = buildWater(hf, world);
-  scene.add(buildTerrain(hf, world), water.mesh, buildProps(world, hf, props), buildFlowers(world, hf));
+  const tavern = buildTavern(world.tavern, props, innkeeper);
+  scene.add(
+    buildTerrain(hf, world),
+    water.mesh,
+    buildProps(world, heightAt, props),
+    buildFlowers(world, heightAt),
+    tavern.group,
+  );
 
   const camera = new THREE.PerspectiveCamera(55, 1, 0.1, 400);
   const orbit = new Orbit();
@@ -63,22 +89,26 @@ export function createScene(canvas: HTMLCanvasElement, world: WorldData, props: 
   const bufferSize = new THREE.Vector2();
   const chest = new THREE.Vector3();
   const projected = new THREE.Vector3();
+  let lastRender = 0;
 
   return {
     scene,
     camera,
-    heightAt: (x, z) => hf.heightAt(x, z),
+    heightAt,
     render: (timeSeconds) => {
       water.update(timeSeconds);
+      tavern.update(timeSeconds - lastRender || 0);
+      lastRender = timeSeconds;
       renderer.render(scene, camera);
     },
     follow: (x, z) => {
-      const y = hf.heightAt(x, z);
+      const y = heightAt(x, z);
       const look = y + LOOK_HEIGHT;
       const o = orbitOffset(orbit.yaw, orbit.pitch, DISTANCE * zoom);
-      const cx = x + o.x;
-      const cz = z + o.z;
-      camera.position.set(cx, aboveGround(look + o.y, hf.heightAt(cx, cz)), cz);
+      const fit = inRoom(world.tavern, x, z) ? roomFit(world.tavern, x, z, o.x, o.z, CAMERA_MARGIN) : 1;
+      const cx = x + o.x * fit;
+      const cz = z + o.z * fit;
+      camera.position.set(cx, aboveGround(look + o.y * fit, heightAt(cx, cz)), cz);
       camera.lookAt(x, look, z);
       camera.updateMatrixWorld();
       renderer.getDrawingBufferSize(bufferSize);
@@ -87,6 +117,16 @@ export function createScene(canvas: HTMLCanvasElement, world: WorldData, props: 
     turn: (dx, dy) => orbit.turn(dx, dy),
     get yaw() {
       return orbit.yaw;
+    },
+    setYaw: (yaw) => {
+      orbit.yaw = yaw;
+    },
+    setIndoors: (on) => {
+      const color = new THREE.Color(on ? INDOORS : SKY);
+      scene.background = color;
+      scene.fog = on ? new THREE.Fog(INDOORS, 30, 70) : new THREE.Fog(SKY, 90, 230);
+      hemisphere.intensity = on ? 0.45 : 1.2;
+      sun.intensity = on ? 0.35 : 1.6;
     },
     toScreen: (x, y, z) => {
       projected.set(x, y, z).project(camera);

@@ -1,5 +1,8 @@
 use fightworld_protocol::{ClassId, EquipSlot, ItemId, ItemInfo, PotionKind, Rarity};
 
+/// The innkeeper sells for this many times what they pay.
+pub const SHOP_MARKUP: u32 = 2;
+
 /// What wearing an item adds.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Bonus {
@@ -39,7 +42,7 @@ pub struct ItemDef {
     pub model: &'static str,
     pub rarity: Rarity,
     pub kind: ItemKind,
-    /// Gold an innkeeper pays for one.
+    /// Gold an innkeeper pays for one; they sell for `SHOP_MARKUP` times this.
     pub value: u32,
 }
 
@@ -49,6 +52,16 @@ impl ItemDef {
             ItemKind::Gear { .. } => 1,
             ItemKind::Potion { .. } | ItemKind::Valuable => 5,
         }
+    }
+
+    /// What the innkeeper asks for one, if they sell it: potions short of the huge ones, and common
+    /// and rare class gear. They pay `value`, half of it, for anything.
+    pub fn price(&self) -> Option<u32> {
+        let stocked = match self.kind {
+            ItemKind::Potion { .. } | ItemKind::Gear { class: Some(_), .. } => self.rarity != Rarity::Epic,
+            _ => false,
+        };
+        stocked.then_some(self.value * SHOP_MARKUP)
     }
 
     pub fn slot(&self) -> Option<EquipSlot> {
@@ -107,6 +120,7 @@ impl ItemDef {
             potion,
             max_stack: self.max_stack(),
             value: self.value,
+            price: self.price(),
             effect: self.effect(),
         }
     }

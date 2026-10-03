@@ -13,6 +13,7 @@ use crate::monsters::defs::{Habitat, MAX_LEVEL, MonsterDef, damage_factor, max_h
 use crate::monsters::spawn::{WILDS_INNER, habitat_point, in_habitat};
 use crate::movement::TICK_DT;
 use crate::rng::Rng;
+use crate::tavern::in_room;
 use crate::zones::{VILLAGE, ZONES};
 
 /// Strolls stay within this distance of home.
@@ -38,7 +39,7 @@ pub(super) struct Brain {
 
 /// Whether a monster can hunt this player: alive and not hidden.
 fn huntable(f: &Fighter) -> bool {
-    f.alive() && !f.statuses.has(StatusKind::Stealth)
+    f.alive() && !f.statuses.has(StatusKind::Stealth) && !in_room(f.x, f.z)
 }
 
 /// Steps toward `goal` (if any) at `speed`, plus `push` away from crowding monsters. Returns how far it moved.

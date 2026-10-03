@@ -26,3 +26,17 @@ export function coinModel(gold: number): string {
 export function itemLabel(item: ItemInfo, count: number): string {
   return count > 1 ? `${item.name} ×${count}` : item.name;
 }
+
+/** What the innkeeper offers a character of `cls`: potions, and gear that class wears. */
+export function forSale(items: ItemInfo[], cls: ClassId): ItemInfo[] {
+  return items.filter((i) => i.price !== null && (i.class === null || i.class === cls));
+}
+
+/** Whether buying one `item` would go through, or what stops it. Mirrors `buy` in crates/game/src/world/inn.rs. */
+export function buyable(item: ItemInfo, inventory: InventoryView, items: ItemInfo[]): "ok" | "gold" | "room" {
+  if (item.price === null || inventory.gold < item.price) return "gold";
+  const room = inventory.slots.some(
+    (s) => s === null || (s.item === item.id && s.count < (items[s.item]?.max_stack ?? 1)),
+  );
+  return room ? "ok" : "room";
+}

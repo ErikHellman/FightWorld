@@ -14,6 +14,7 @@ import {
   readPad,
   stickTurn,
 } from "./gamepad";
+import { MovementHold } from "./movementHold";
 import { toWorld } from "./orbit";
 import type { Vec2 } from "./prediction";
 
@@ -54,6 +55,7 @@ export class Input {
   private down = new Set<string>();
   private listeners = new AbortController();
   private actions = new ActionQueue();
+  private movementHold = new MovementHold();
   /** The game has the mouse: it turns the camera and its buttons fight. */
   private held = false;
   /** The pointer lock is ours right now. */
@@ -255,20 +257,29 @@ export class Input {
     this.listeners.abort();
   }
 
+  /** Send no movement until every movement key and the stick have been let go, as after a door turns the camera. */
+  holdMovementUntilReleased(): void {
+    this.movementHold.hold();
+  }
+
   /** Movement direction in world space; W, or the left stick pushed up, moves away from a camera at `yaw`. */
   moveDir(yaw: number): Vec2 {
     let x = 0;
     let z = 0;
+    let anyDown = false;
     for (const [code, d] of Object.entries(KEYS)) {
       if (this.down.has(code)) {
+        anyDown = true;
         x += d.x;
         z += d.z;
       }
     }
+    const stickPushed = this.padMove.x !== 0 || this.padMove.z !== 0;
+    if (!this.movementHold.allows(anyDown || stickPushed)) return { x: 0, z: 0 };
     const len = Math.hypot(x, z);
     if (len > 0) return toWorld({ x: x / len, z: z / len }, yaw);
     // The stick keeps its tilt, so a light push walks slower.
-    if (this.padMove.x !== 0 || this.padMove.z !== 0) return toWorld(this.padMove, yaw);
+    if (stickPushed) return toWorld(this.padMove, yaw);
     return { x: 0, z: 0 };
   }
 

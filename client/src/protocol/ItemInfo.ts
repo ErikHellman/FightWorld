@@ -21,9 +21,13 @@ slot: EquipSlot | null,
  */
 class: ClassId | null, potion: PotionKind | null, max_stack: number, 
 /**
- * Gold an innkeeper pays for one.
+ * Gold an innkeeper pays for one; they sell for `SHOP_MARKUP` times this.
  */
 value: number, 
+/**
+ * What the innkeeper asks for one; None when they do not sell it.
+ */
+price: number | null, 
 /**
  * What it does, in a few words: "+15% damage", "Restores 50 health".
  */

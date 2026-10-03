@@ -1,36 +1,36 @@
 import type { Dir } from "../game/gamepad";
 
-/** Worn cells across the top row of the bags panel. */
+/** The bags panel: worn gear across the top, then the bags in rows of four. */
 export const WORN_CELLS = 3;
-/** The bags below them, in rows of this many. */
 export const BAG_COLUMNS = 4;
-export const BAG_CELLS = 16;
+export const INVENTORY_ROWS = [WORN_CELLS, ...rowsOf(16, BAG_COLUMNS)];
 
-/** Cell index to row and column: row 0 is the worn gear, rows 1 and on the bags. */
-function place(index: number): { row: number; col: number } {
-  if (index < WORN_CELLS) return { row: 0, col: index };
-  const bag = index - WORN_CELLS;
-  return { row: 1 + Math.floor(bag / BAG_COLUMNS), col: bag % BAG_COLUMNS };
+/** Row widths for `count` cells laid out `width` to a row. */
+export function rowsOf(count: number, width: number): number[] {
+  const rows: number[] = [];
+  for (let left = count; left > 0; left -= width) rows.push(Math.min(width, left));
+  return rows;
 }
 
-function cellAt(row: number, col: number): number {
-  if (row === 0) return Math.min(col, WORN_CELLS - 1);
-  return WORN_CELLS + (row - 1) * BAG_COLUMNS + col;
-}
-
-/** The cell a D-pad press moves to; the edges hold, and moving between rows of different widths keeps the column where it can. */
-export function moveSelection(index: number, dir: Dir): number {
-  const rows = 1 + BAG_CELLS / BAG_COLUMNS;
-  const { row, col } = place(index);
-  const width = row === 0 ? WORN_CELLS : BAG_COLUMNS;
+/**
+ * The cell a D-pad press moves to, over cells laid out in rows of the given widths.
+ * The edges hold, and moving between rows of different widths keeps the column where it can.
+ */
+export function moveSelection(index: number, dir: Dir, rows: number[]): number {
+  const startOf = (row: number) => rows.slice(0, row).reduce((a, b) => a + b, 0);
+  let row = 0;
+  while (row < rows.length - 1 && index >= startOf(row + 1)) row++;
+  const start = startOf(row);
+  const col = index - start;
+  const into = (r: number) => startOf(r) + Math.min(col, rows[r]! - 1);
   switch (dir) {
     case "Left":
-      return cellAt(row, Math.max(0, col - 1));
+      return start + Math.max(0, col - 1);
     case "Right":
-      return cellAt(row, Math.min(width - 1, col + 1));
+      return start + Math.min(rows[row]! - 1, col + 1);
     case "Up":
-      return row === 0 ? index : cellAt(row - 1, col);
+      return row === 0 ? index : into(row - 1);
     case "Down":
-      return row === rows - 1 ? index : cellAt(row + 1, col);
+      return row === rows.length - 1 ? index : into(row + 1);
   }
 }

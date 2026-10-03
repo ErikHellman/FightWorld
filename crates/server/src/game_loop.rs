@@ -33,8 +33,13 @@ pub enum Command {
     Leave {
         conn: u64,
     },
-    /// Ends the account's session, telling its connection why. With `forfeit` the character dies
-    /// with the usual losses (signing out); without, it simply goes (it is being replaced).
+    /// The player asks to leave. Heeded only in the tavern, where it costs nothing.
+    Quit {
+        conn: u64,
+    },
+    /// Ends the account's session, telling its connection why. With `forfeit` the character leaves
+    /// as if its player quit (dying with the usual losses unless it is in the tavern); without, it
+    /// simply goes (it is being replaced).
     Kick {
         account_id: i64,
         reason: &'static str,
@@ -60,6 +65,9 @@ pub struct GameOptions {
 
 /// Capacity of each client's outgoing queue.
 pub const OUT_QUEUE: usize = 512;
+
+/// What a player who leaves from the tavern is told.
+pub const FAREWELL: &str = "You left the game. Your progress is saved.";
 /// Slots kept free for messages that must arrive (world, spawns, combat events); snapshots
 /// never use them. Sized so a fight's per-tick events fit for the whole starvation grace.
 const SNAPSHOT_RESERVE: usize = 448;
@@ -175,6 +183,15 @@ impl Game {
                     self.disconnect(id);
                 }
             }
+            Command::Quit { conn } => {
+                if let Some(id) = self.playing(conn)
+                    && self.world.in_tavern(id)
+                    && let Some(account_id) = self.clients.get(&id).map(|c| c.account_id)
+                {
+                    // Quitting in the tavern is safe: the character departs and is saved untouched.
+                    self.kick(account_id, FAREWELL, true);
+                }
+            }
             Command::Kick { account_id, reason, forfeit } => self.kick(account_id, reason, forfeit),
             Command::SaveAll { reply } => {
                 for id in self.clients.keys().copied().collect::<Vec<_>>() {
@@ -279,8 +296,9 @@ impl Game {
             client.conn = 0;
         }
         if forfeit {
-            // It dies where it stands and departs now, so that no one can take it over, or join
-            // with older progress, before its losses are saved.
+            // It leaves as if its player quit (dying only outside the tavern) and departs now, so
+            // that no one can take it over, or join with older progress, before its departure
+            // is saved.
             self.world.leave(id);
             self.publish_events();
             self.process_departures();
@@ -430,6 +448,7 @@ impl Game {
 #[cfg(test)]
 mod tests {
     use fightworld_game::map::WORLD_RADIUS;
+    use fightworld_game::tavern::TAVERN;
     use fightworld_protocol::{Appearance, ClassId, Gender};
 
     use super::*;
@@ -464,6 +483,39 @@ mod tests {
 
     fn shield_worn(game: &Game, id: EntityId) -> bool {
         game.world.inventory(id).expect("in the world").offhand.is_some()
+    }
+
+    /// Every message waiting on a connection, decoded.
+    fn received(kept: &mut mpsc::Receiver<Vec<u8>>) -> Vec<ServerMsg> {
+        std::iter::from_fn(|| kept.try_recv().ok()).map(|bytes| fightworld_protocol::decode(&bytes).unwrap()).collect()
+    }
+
+    #[test]
+    fn leaving_from_the_tavern_saves_without_losses() {
+        let mut game = game();
+        let (out, mut kept) = mpsc::channel(OUT_QUEUE);
+        let joined = game.join(1, &knight(), Progress::new(ClassId::Knight), out);
+        game.world.give_gold(joined.id, 300);
+        game.world.place(joined.id, TAVERN.x, TAVERN.z, 0.0);
+        game.handle(Command::Quit { conn: joined.conn });
+        assert!(game.clients.is_empty(), "the character left the world");
+        let (_, progress, _) = game.recent.get(&1).expect("its departure is remembered for the next join");
+        assert_eq!(progress.inventory.gold, 300);
+        assert!(progress.inventory.offhand.is_some());
+        let told = received(&mut kept);
+        assert!(told.contains(&ServerMsg::Rejected { reason: FAREWELL.into() }), "{told:?}");
+        // A second request from the same, now finished, connection does nothing.
+        game.handle(Command::Quit { conn: joined.conn });
+    }
+
+    #[test]
+    fn leaving_is_refused_outside_the_tavern() {
+        let mut game = game();
+        let (out, _kept) = mpsc::channel(OUT_QUEUE);
+        let joined = game.join(1, &knight(), Progress::new(ClassId::Knight), out);
+        game.handle(Command::Quit { conn: joined.conn });
+        assert!(game.clients.contains_key(&joined.id));
+        assert!(shield_worn(&game, joined.id));
     }
 
     #[test]

@@ -26,6 +26,9 @@ const ORC_RAIDER = `${SERIES_4}/1 - July 2023 - Orc Raider`;
 const ORC_BRUTE = `${SERIES_6}/2 - August 2025 - Orc Brute`;
 const PLANT_WARRIOR = `${SERIES_6}/5 - November 2025 - Plant Warrior`;
 const BLACK_KNIGHT = `${SERIES_5}/3 - September 2024 - Black Knight`;
+const FARMERS = `${SERIES_6}/12 - June 2026 - Farmers`;
+// Characters that are only scenery: drawn by the client, animated with the medium rig's idle.
+const NPCS = { Innkeeper: `${FARMERS}/characters/Farmer_A.glb` };
 
 // Monster models by MonsterKind (crates/protocol); a Rust test checks the manifest has them all.
 // Large-rig models are animated with the Rig_Large clips.
@@ -166,7 +169,28 @@ const MODEL_SOURCES = [
   {
     pack: "dungeon",
     dir: "KayKit Dungeon Pack 1.1/Assets/gltf",
-    names: ["key", "key_gold", "coin", "coin_stack_small", "coin_stack_medium", "coin_stack_large"],
+    names: [
+      "key",
+      "key_gold",
+      "coin",
+      "coin_stack_small",
+      "coin_stack_medium",
+      "coin_stack_large",
+      "floor_wood_large",
+      "wall",
+      "wall_doorway",
+      "wall_window_closed",
+      "wall_inset_shelves_decoratedA",
+      "pillar",
+      "bar_straight_A",
+      "keg",
+      "barrel_large",
+      "table_round_medium",
+      "stool_round",
+      "candle_lit",
+      "bottle_A_brown",
+      "torch_mounted",
+    ],
   },
   {
     pack: "skeletons",
@@ -215,6 +239,11 @@ for (const [kind, m] of Object.entries(MONSTERS)) {
     monsters[kind].texture = `monsters/${file}`;
   }
 }
+const npcs = {};
+for (const [name, model] of Object.entries(NPCS)) {
+  add(model, `npcs/${name}.glb`);
+  npcs[name] = `npcs/${name}.glb`;
+}
 
 const models = {};
 const missing = [];
@@ -257,6 +286,7 @@ const manifest = {
   large_animations: LARGE_ANIMATIONS.map((a) => `animations/${a}.glb`),
   models,
   monsters,
+  npcs,
 };
 writeFileSync(join(OUT, "manifest.json"), `${JSON.stringify(manifest, null, 2)}\n`);
 console.log(`Copied ${files.size} files (${(bytes / 1e6).toFixed(1)} MB) to ${OUT}`);

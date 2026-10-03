@@ -56,6 +56,8 @@ pub enum Order {
     Unequip(EquipSlot),
     Drop(u8),
     UsePotion(PotionKind),
+    Buy(ItemId),
+    Sell(u8),
 }
 
 impl World {
@@ -157,6 +159,8 @@ impl World {
                 None => false,
             },
             Order::UsePotion(kind) => return self.drink(id, kind),
+            Order::Buy(item) => return self.buy(id, item),
+            Order::Sell(slot) => return self.sell(id, slot),
         };
         if !changed {
             return;

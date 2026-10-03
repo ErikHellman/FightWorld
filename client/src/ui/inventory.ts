@@ -5,7 +5,7 @@ import type { EquipSlot } from "../protocol/EquipSlot";
 import type { InventoryView } from "../protocol/InventoryView";
 import type { ItemInfo } from "../protocol/ItemInfo";
 import { inventoryHelp } from "./bindings";
-import { WORN_CELLS, moveSelection } from "./grid";
+import { INVENTORY_ROWS, WORN_CELLS, moveSelection } from "./grid";
 import { RARITY_COLORS, slotAction } from "./items";
 
 export interface InventoryPanel {
@@ -135,7 +135,7 @@ export function createInventoryPanel(root: HTMLElement, send: (msg: ClientMsg) =
       return !panel.hidden;
     },
     navigate: (dir) => {
-      selected = moveSelection(selected, dir);
+      selected = moveSelection(selected, dir, INVENTORY_ROWS);
       highlight();
     },
     use: () => cells[selected]?.use?.(),

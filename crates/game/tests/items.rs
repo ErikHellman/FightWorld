@@ -1,6 +1,8 @@
 use std::collections::BTreeSet;
 
-use fightworld_game::items::defs::{ITEMS, ItemKind, catalog, find, gear, item, starter_offhand, starter_weapon};
+use fightworld_game::items::defs::{
+    ITEMS, ItemKind, SHOP_MARKUP, catalog, find, gear, item, starter_offhand, starter_weapon,
+};
 use fightworld_game::items::inventory::Inventory;
 use fightworld_game::items::loot::{death_losses, monster_loot, roll_item};
 use fightworld_game::monsters::defs::LootTier;
@@ -190,4 +192,37 @@ fn every_item_model_is_in_the_client_manifest() {
     for model in ITEMS.iter().map(|d| d.model).chain(["coin_stack_small", "coin_stack_medium", "coin_stack_large"]) {
         assert!(manifest.contains(&format!("\"{model}\":")), "{model} missing from manifest");
     }
+}
+
+#[test]
+fn the_innkeeper_stocks_everyday_potions_and_common_and_rare_class_gear() {
+    for def in ITEMS.iter() {
+        let stocked = match def.kind {
+            ItemKind::Potion { .. } => def.rarity != Rarity::Epic,
+            ItemKind::Gear { class: Some(_), .. } => def.rarity != Rarity::Epic,
+            _ => false,
+        };
+        assert_eq!(def.price(), stocked.then_some(def.value * SHOP_MARKUP), "{}", def.key);
+    }
+    for class in ClassId::ALL {
+        for slot in [EquipSlot::Weapon, EquipSlot::OffHand] {
+            for rarity in [Rarity::Common, Rarity::Rare] {
+                let id = gear(class, slot, rarity).unwrap();
+                assert!(catalog()[usize::from(id)].price.is_some(), "{class:?} {slot:?} {rarity:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn taking_one_leaves_the_rest_of_the_stack() {
+    let mut bags = Inventory::empty();
+    let gem = find("gem").unwrap();
+    bags.add(gem, 2);
+    assert_eq!(bags.take_one(0), Some(gem));
+    assert_eq!(bags.count(gem), 1);
+    assert_eq!(bags.take_one(0), Some(gem));
+    assert_eq!(bags.slots[0], None);
+    assert_eq!(bags.take_one(0), None);
+    assert_eq!(bags.take_one(99), None);
 }

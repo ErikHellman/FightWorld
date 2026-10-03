@@ -2,10 +2,11 @@ import { describe, expect, it } from "vitest";
 // Written by crates/game/tests/collision.rs (resolve_matches_the_shared_vectors).
 import vectors from "../../../crates/game/tests/fixtures/resolve_vectors.json";
 import type { WorldData } from "../protocol/WorldData";
+import { TAVERN } from "../world/tavernFixture";
 import { type MoveEnv, Predictor, moveEnvFromWorld, resolve, sanitizeDir, stepPosition } from "./prediction";
 
 function field(radius: number, extra: Partial<MoveEnv> = {}): MoveEnv {
-  return { radius, playerRadius: 0.5, colliders: [], creeks: [], wadeHalfWidth: 3.5, wadeSpeedFactor: 0.55, ...extra };
+  return { radius, playerRadius: 0.5, colliders: [], creeks: [], wadeHalfWidth: 3.5, wadeSpeedFactor: 0.55, tavern: TAVERN, ...extra };
 }
 
 describe("stepPosition", () => {
@@ -155,6 +156,7 @@ describe("agreement with the server", () => {
       creeks: [],
       wade_half_width: 3.5,
       wade_speed_factor: 0.55,
+      tavern: TAVERN,
       placements: [placement(260, 0.8), placement(5, 0), placement(-3, 2), placement(253, 0.6)],
     } as unknown as WorldData;
     expect(moveEnvFromWorld(world).colliders).toEqual([
@@ -162,5 +164,35 @@ describe("agreement with the server", () => {
       { x: -3, z: 0, r: 2 },
       { x: 253, z: 0, r: 0.6 },
     ]);
+  });
+});
+
+describe("the tavern", () => {
+  it("holds a walker in the room instead of the world circle", () => {
+    let p = { x: 0, z: 1000 };
+    for (let i = 0; i < 100; i++) p = stepPosition(field(250), p, 1, 0, 7, 0.05);
+    expect(p).toEqual({ x: 9, z: 1000 });
+  });
+
+  it("walks through the entrance and back out, as the server does", () => {
+    const p = new Predictor(field(250), 7, 0.05, { x: TAVERN.entrance.x, z: -20.5 });
+    p.applyLocal(0, -1);
+    expect(p.pos).toEqual({ x: TAVERN.entrance.to_x, z: TAVERN.entrance.to_z });
+    const out = new Predictor(field(250), 7, 0.05, { x: 0, z: 994.2 });
+    out.applyLocal(0, -1);
+    expect(out.pos).toEqual({ x: TAVERN.exit.to_x, z: TAVERN.exit.to_z });
+  });
+
+  it("shows a jump through a door at once, not as a streak across the map", () => {
+    const p = new Predictor(field(250), 7, 0.05, { x: TAVERN.entrance.x, z: -20.5 });
+    p.applyLocal(0, -1);
+    expect(p.renderPos(0)).toEqual({ x: TAVERN.entrance.to_x, z: TAVERN.entrance.to_z });
+  });
+
+  it("replays a door the server has not seen yet", () => {
+    const p = new Predictor(field(250), 7, 0.05, { x: TAVERN.entrance.x, z: -20.5 });
+    p.applyLocal(0, -1);
+    p.reconcile({ x: TAVERN.entrance.x, z: -20.5 }, 0);
+    expect(p.pos).toEqual({ x: TAVERN.entrance.to_x, z: TAVERN.entrance.to_z });
   });
 });

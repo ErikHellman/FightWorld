@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { InventoryView } from "../protocol/InventoryView";
 import type { ItemInfo } from "../protocol/ItemInfo";
 import { nearestDrop } from "../render/drops";
-import { coinModel, itemLabel, potionCount, slotAction } from "./items";
+import { buyable, coinModel, forSale, itemLabel, potionCount, slotAction } from "./items";
 
 const item = (id: number, over: Partial<ItemInfo>): ItemInfo => ({
   id,
@@ -14,6 +14,7 @@ const item = (id: number, over: Partial<ItemInfo>): ItemInfo => ({
   potion: null,
   max_stack: 1,
   value: 1,
+  price: null,
   effect: "",
   ...over,
 });
@@ -63,5 +64,33 @@ describe("nearestDrop", () => {
     expect(nearestDrop(drops, 0, 0)?.id).toBe(2);
     expect(nearestDrop(drops, 10, 3)).toBeNull();
     expect(nearestDrop([], 0, 0)).toBeNull();
+  });
+});
+
+describe("the innkeeper's shop", () => {
+  const stock = [
+    item(0, { name: "Sword", slot: "Weapon", class: "Knight", price: 20 }),
+    item(1, { name: "Health Potion", potion: "Health", max_stack: 5, price: 20 }),
+    item(2, { name: "Staff", slot: "Weapon", class: "Mage", price: 20 }),
+    item(3, { name: "Gem", max_stack: 5 }),
+  ];
+  const bags = (gold: number, filled: number, stack: { item: number; count: number } | null = null): InventoryView => {
+    const slots: InventoryView["slots"] = Array(16).fill(null);
+    for (let i = 0; i < filled; i++) slots[i] = { item: 3, count: 5 };
+    if (stack) slots[15] = stack;
+    return { gold, slots, weapon: null, offhand: null, trinket: null };
+  };
+
+  it("offers potions and the buyer's own class gear", () => {
+    expect(forSale(stock, "Knight").map((i) => i.name)).toEqual(["Sword", "Health Potion"]);
+  });
+
+  it("knows when the gold or the room is missing", () => {
+    expect(buyable(stock[1], bags(20, 0), stock)).toBe("ok");
+    expect(buyable(stock[1], bags(19, 0), stock)).toBe("gold");
+    expect(buyable(stock[0], bags(100, 16), stock)).toBe("room");
+    // A full bag still takes a potion that tops up a stack.
+    expect(buyable(stock[1], bags(100, 15, { item: 1, count: 4 }), stock)).toBe("ok");
+    expect(buyable(stock[1], bags(100, 15, { item: 1, count: 5 }), stock)).toBe("room");
   });
 });

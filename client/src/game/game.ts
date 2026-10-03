@@ -6,6 +6,7 @@ import type { InventoryView } from "../protocol/InventoryView";
 import type { ItemInfo } from "../protocol/ItemInfo";
 import type { ServerMsg } from "../protocol/ServerMsg";
 import type { SkillInfo } from "../protocol/SkillInfo";
+import type { TavernData } from "../protocol/TavernData";
 import { Drops } from "../render/drops";
 import { Effects } from "../render/effects";
 import type { EntityView, Held } from "../render/entityView";
@@ -14,7 +15,9 @@ import { label } from "../ui/bindings";
 import { type Hud, createHud } from "../ui/hud";
 import { createInventoryPanel } from "../ui/inventory";
 import { Overlay } from "../ui/overlay";
+import { createShopPanel } from "../ui/shop";
 import { FLAG, plateName, statusLabel } from "../ui/status";
+import { arrivalYaw, inRoom } from "../world/tavern";
 import { firstOnly } from "./firstOnly";
 import { consumeSteps } from "./fixedStep";
 import { Input } from "./input";
@@ -50,6 +53,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
   let hud: Hud | null = null;
   const conn = new Connection();
   const panel = createInventoryPanel(hudRoot, (msg) => conn.send(msg));
+  const shop = createShopPanel(hudRoot, (msg) => conn.send(msg));
   let stopped = false;
   // The server closes the socket right after a rejection; keep the first reason.
   // Tear everything down so a later login starts from a clean canvas.
@@ -59,11 +63,13 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
     overlay.dispose();
     hud?.dispose();
     panel.dispose();
+    shop.dispose();
     drops?.dispose();
     world?.dispose();
     onEnded(reason);
   });
   let world: GameScene | null = null;
+  let tavern: TavernData | null = null;
   let effects: Effects | null = null;
   let drops: Drops | null = null;
   let env: MoveEnv | null = null;
@@ -94,44 +100,67 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
   /** The panel needs both the bags and our class; whichever arrives last draws it. */
   const renderPanel = () => {
     const cls = myClass();
-    if (inventory && cls) panel.render(inventory, items, cls);
+    if (inventory && cls) {
+      panel.render(inventory, items, cls);
+      shop.render(inventory, items, cls);
+    }
   };
 
-  /** Close the bags; with the mouse, the game takes it back. */
-  const closePanel = () => {
+  /** How close to the innkeeper the shop can be opened. */
+  const SHOP_RANGE = 4;
+  const nearInnkeeper = (x: number, z: number) =>
+    tavern !== null && inRoom(tavern, x, z) && Math.hypot(x - tavern.innkeeper_x, z - tavern.innkeeper_z) <= SHOP_RANGE;
+  // Where we were drawn last frame.
+  let here = { x: 0, z: 0 };
+
+  /** Close the bags and the shop; with the mouse, the game takes it back. */
+  const closeMenus = () => {
     panel.close();
+    shop.close();
     input.menuOpen = false;
     if (input.device === "keyboard") input.capture();
   };
-  // Clicking the world leaves the bags.
+  /** Open the bags or the shop in place of the other; menus need the cursor, or the pad's buttons. */
+  const openMenu = (menu: { toggle(): boolean }) => {
+    panel.close();
+    shop.close();
+    menu.toggle();
+    input.menuOpen = true;
+    input.release();
+  };
+  // Clicking the world leaves the bags and the shop.
   input.onCaptureClick = () => {
     panel.close();
+    shop.close();
     input.menuOpen = false;
   };
   input.onCommand = (command) => {
-    if (command === "PickUp") conn.send({ type: "PickUp" });
-    else if (command === "Inventory") {
-      // The bags need the cursor, or the pad's buttons.
-      if (panel.open) closePanel();
-      else {
-        panel.toggle();
-        input.menuOpen = true;
-        input.release();
-      }
+    if (command === "PickUp") {
+      if (!nearInnkeeper(here.x, here.z)) conn.send({ type: "PickUp" });
+      else if (shop.open) closeMenus();
+      else openMenu(shop);
+    } else if (command === "Inventory") {
+      if (panel.open) closeMenus();
+      else openMenu(panel);
     } else if (command === "HealthPotion") conn.send({ type: "UsePotion", kind: "Health" });
     else if (command === "ResourcePotion") conn.send({ type: "UsePotion", kind: "Resource" });
   };
   input.onMenu = (command) => {
-    if (command === "Use") panel.use();
-    else if (command === "Drop") panel.drop();
-    else if (command === "Close") closePanel();
-    else panel.navigate(command);
+    if (command === "Close") closeMenus();
+    else if (panel.open) {
+      if (command === "Use") panel.use();
+      else if (command === "Drop") panel.drop();
+      else panel.navigate(command);
+    } else if (command === "Use") shop.use();
+    else if (command !== "Drop") shop.navigate(command);
   };
   input.onDeviceChange = (device) => {
     hud?.setDevice(device);
     panel.setDevice(device);
+    shop.setDevice(device);
   };
   panel.setDevice(input.device);
+  shop.setDevice(input.device);
 
   const handleEvent = (event: Event) => {
     switch (event.type) {
@@ -178,7 +207,8 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
         break;
       case "World":
         env = moveEnvFromWorld(msg.world);
-        world = createScene(canvas, msg.world, assets.props);
+        world = createScene(canvas, msg.world, assets.props, assets.npc("Innkeeper"));
+        tavern = msg.world.tavern;
         effects = new Effects(world.scene, world.heightAt, assets.props);
         drops = new Drops(world.scene, world.heightAt, assets.props, () => items);
         hud = createHud(hudRoot, kit, maxResource);
@@ -276,6 +306,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
   let acc = 0;
   // Start looking where the camera does, away from it.
   let aim = forward(0);
+  let indoors = false;
 
   const frame = (now: number) => {
     if (stopped) return;
@@ -302,14 +333,28 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
     }
     predictor.decay(frameDt);
     const p = predictor.renderPos(acc / dt);
+    here = p;
+    const inside = tavern !== null && inRoom(tavern, p.x, p.z);
+    if (inside !== indoors) {
+      indoors = inside;
+      // Walking out with the shop open closes it and hands the mouse back, as F does.
+      if (!inside && shop.open) closeMenus();
+      // The camera turns, so a key still held would walk back through the door.
+      input.holdMovementUntilReleased();
+      world.setIndoors(inside);
+      // Look the way the door leads, so the room (or the plaza) opens up in front of the player.
+      if (tavern) world.setYaw(arrivalYaw(inside ? tavern.entrance : tavern.exit));
+      aim = forward(world.yaw);
+    }
     const move = input.moveDir(world.yaw);
     me.x = p.x;
     me.z = p.z;
     if (!dead) me.view.object.rotation.y = Math.atan2(aim.x, aim.z);
     me.view.setMoving(!dead && predictor.speedFactor > 0 && (move.x !== 0 || move.z !== 0));
     world.follow(p.x, p.z);
+    const menuOpen = panel.open || shop.open;
     // A pad plays without the mouse.
-    hud?.setCaptured(input.captured || (input.device !== "keyboard" && !panel.open), panel.open);
+    hud?.setCaptured(input.captured || (input.device !== "keyboard" && !menuOpen), menuOpen);
 
     for (const [id, entity] of entities) {
       if (id !== myId) {
@@ -335,7 +380,9 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
     effects?.update(frameDt);
     drops?.update(frameDt);
     const near = dead ? null : drops?.nearest(p.x, p.z);
-    hud?.setPrompt(near ? `${label("PickUp", input.device)}  Pick up ${near.label}` : "");
+    const key = label("PickUp", input.device);
+    hud?.setPrompt(nearInnkeeper(p.x, p.z) ? `${key}  Trade with the innkeeper` : near ? `${key}  Pick up ${near.label}` : "");
+    hud?.setNotice(indoors ? "The Tavern \u2014 no fighting here. The innkeeper trades, and lets you leave the game safely." : "");
     world.render(now / 1000);
   };
   requestAnimationFrame(frame);

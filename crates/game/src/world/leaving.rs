@@ -11,6 +11,7 @@ use crate::items::inventory::Inventory;
 use crate::map::PLAYER_RADIUS;
 use crate::movement::TICK_DT;
 use crate::progress::{LEVEL_CAP, player_max_hp};
+use crate::tavern::in_room;
 
 /// Seconds a disconnected character stays in the world before it is forfeited.
 pub const LINGER_SECONDS: f32 = 10.0;
@@ -123,7 +124,7 @@ impl World {
         self.pilots.get(&id).is_some_and(|p| p.linger.is_some())
     }
 
-    /// The player quits while in the world: the character dies where it stands and departs.
+    /// The player quits: outside the tavern the character dies where it stands; either way it departs.
     pub fn leave(&mut self, id: EntityId) {
         if self.pilots.contains_key(&id) {
             self.forfeit(id);
@@ -146,14 +147,16 @@ impl World {
         }
     }
 
-    /// Ends a character's session: one still alive dies with the usual losses, and pays XP to its
-    /// attackers only if it was nearly dead anyway. It departs at the end of the tick.
+    /// Ends a character's session. One still alive outside the tavern dies with the usual losses, and
+    /// pays XP to its attackers only if it was nearly dead anyway; in the tavern it simply goes. It
+    /// departs at the end of the tick.
     fn forfeit(&mut self, id: EntityId) {
         if let Some(pilot) = self.pilots.get_mut(&id) {
             pilot.linger = None;
         }
         if let Some(f) = self.fighters.get(&id)
             && f.alive()
+            && !in_room(f.x, f.z)
         {
             if f.hp > LOW_HEALTH * f.max_hp {
                 self.damage_log.remove(&id);

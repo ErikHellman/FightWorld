@@ -174,8 +174,10 @@ pub struct ItemInfo {
     pub class: Option<ClassId>,
     pub potion: Option<PotionKind>,
     pub max_stack: u8,
-    /// Gold an innkeeper pays for one.
+    /// Gold an innkeeper pays for one; they sell for `SHOP_MARKUP` times this.
     pub value: u32,
+    /// What the innkeeper asks for one; None when they do not sell it.
+    pub price: Option<u32>,
     /// What it does, in a few words: "+15% damage", "Restores 50 health".
     pub effect: String,
 }
@@ -418,6 +420,16 @@ pub enum ClientMsg {
     UsePotion {
         kind: PotionKind,
     },
+    /// Buys one from the innkeeper.
+    Buy {
+        item: ItemId,
+    },
+    /// Sells one of what is in a bag slot to the innkeeper.
+    Sell {
+        slot: u8,
+    },
+    /// Saves and leaves the world; only heeded in the tavern.
+    LeaveGame,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -467,6 +479,40 @@ pub struct Placement {
     pub collider: f32,
 }
 
+/// A spot that takes whoever steps within `radius` of it to (`to_x`, `to_z`), facing `to_facing`.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Doorway {
+    pub x: f32,
+    pub z: f32,
+    pub radius: f32,
+    pub to_x: f32,
+    pub to_z: f32,
+    /// 0 looks along +Z.
+    pub to_facing: f32,
+}
+
+/// The tavern's room, which lies far beyond the forest, and the doors in and out of it.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct TavernData {
+    /// Centre of the room.
+    pub x: f32,
+    pub z: f32,
+    /// From the centre to the middle of the side and end walls.
+    pub half_width: f32,
+    pub half_depth: f32,
+    /// Half a wall's thickness.
+    pub wall: f32,
+    /// In the village, in front of the tavern's door.
+    pub entrance: Doorway,
+    /// Inside, at the door.
+    pub exit: Doorway,
+    pub innkeeper_x: f32,
+    pub innkeeper_z: f32,
+    pub innkeeper_facing: f32,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct WorldData {
@@ -490,6 +536,7 @@ pub struct WorldData {
     pub player_radius: f32,
     pub models: Vec<ModelDef>,
     pub placements: Vec<Placement>,
+    pub tavern: TavernData,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -629,6 +676,18 @@ mod tests {
             player_radius: 0.5,
             models: vec![ModelDef { name: "crypt".into(), fade: true }],
             placements: vec![Placement { model: 0, x: 1.0, z: 2.0, rot: 0.5, scale: 1.0, collider: 4.2 }],
+            tavern: TavernData {
+                x: 0.0,
+                z: 1000.0,
+                half_width: 10.0,
+                half_depth: 8.0,
+                wall: 0.5,
+                entrance: Doorway { x: -1.1, z: -21.1, radius: 1.2, to_x: 0.0, to_z: 995.5, to_facing: 0.0 },
+                exit: Doorway { x: 0.0, z: 993.2, radius: 1.2, to_x: -1.1, to_z: -18.0, to_facing: 0.0 },
+                innkeeper_x: -2.0,
+                innkeeper_z: 1006.3,
+                innkeeper_facing: 3.0,
+            },
         }
     }
 
@@ -641,8 +700,9 @@ mod tests {
     #[test]
     fn heights_are_encoded_as_binary_not_as_an_integer_array() {
         // 1000 bytes of value 200 take 2000 bytes as an integer array but about 1000 as bin.
-        let bytes = encode(&ServerMsg::World { world: sample_world() });
-        assert!(bytes.len() < 1500, "encoded {} bytes", bytes.len());
+        let with = encode(&ServerMsg::World { world: sample_world() }).len();
+        let without = encode(&ServerMsg::World { world: WorldData { heights: Vec::new(), ..sample_world() } }).len();
+        assert!(with - without < 1100, "the heights took {} bytes", with - without);
     }
 
     #[test]
@@ -772,6 +832,7 @@ mod tests {
             potion: None,
             max_stack: 1,
             value: 40,
+            price: Some(80),
             effect: "+15% damage".into(),
         };
         let mut slots = vec![None; INVENTORY_SLOTS];
@@ -800,6 +861,9 @@ mod tests {
             ClientMsg::Unequip { slot: EquipSlot::OffHand },
             ClientMsg::DropItem { slot: 15 },
             ClientMsg::UsePotion { kind: PotionKind::Health },
+            ClientMsg::Buy { item: 4 },
+            ClientMsg::Sell { slot: 2 },
+            ClientMsg::LeaveGame,
         ] {
             assert_eq!(decode::<ClientMsg>(&encode(&msg)).unwrap(), msg);
         }

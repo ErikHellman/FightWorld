@@ -2,7 +2,6 @@ import * as THREE from "three";
 import type { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import type { Placement } from "../protocol/Placement";
 import type { WorldData } from "../protocol/WorldData";
-import type { Heightfield } from "../world/heightfield";
 import { withFade } from "./fade";
 
 /** Loaded world models by manifest name. */
@@ -20,7 +19,11 @@ export async function loadProps(models: Record<string, string>, loader: GLTFLoad
 }
 
 /** One InstancedMesh per model mesh per chunk, for every placement the server sent. */
-export function buildProps(world: WorldData, hf: Heightfield, library: PropLibrary): THREE.Group {
+export function buildProps(
+  world: WorldData,
+  heightAt: (x: number, z: number) => number,
+  library: PropLibrary,
+): THREE.Group {
   const group = new THREE.Group();
   const buckets = new Map<string, Placement[]>();
   for (const p of world.placements) {
@@ -59,7 +62,7 @@ export function buildProps(world: WorldData, hf: Heightfield, library: PropLibra
       }
       const instances = new THREE.InstancedMesh(node.geometry, material, placements.length);
       placements.forEach((p, i) => {
-        translation.set(p.x, hf.heightAt(p.x, p.z), p.z);
+        translation.set(p.x, heightAt(p.x, p.z), p.z);
         rotation.setFromAxisAngle(UP, p.rot);
         scale.setScalar(p.scale);
         place.compose(translation, rotation, scale);
