@@ -1,9 +1,47 @@
+import type { WorldData } from "../protocol/WorldData";
+import { distToCreeks } from "../world/math";
+
 export interface Vec2 {
   x: number;
   z: number;
 }
 
-// Mirrors crates/game/src/movement.rs. Keep the two in step.
+export interface Circle {
+  x: number;
+  z: number;
+  r: number;
+}
+
+/** What movement needs to know about the world. */
+export interface MoveEnv {
+  radius: number;
+  playerRadius: number;
+  colliders: Circle[];
+  creeks: [number, number][][];
+  wadeHalfWidth: number;
+  wadeSpeedFactor: number;
+}
+
+export function moveEnvFromWorld(world: WorldData): MoveEnv {
+  const colliders: Circle[] = [];
+  for (const p of world.placements) {
+    // The forest wall is beyond the world edge; the edge clamp already keeps players out.
+    if (p.collider > 0 && Math.hypot(p.x, p.z) < world.radius + p.collider + world.player_radius) {
+      colliders.push({ x: p.x, z: p.z, r: p.collider });
+    }
+  }
+  return {
+    radius: world.radius,
+    playerRadius: world.player_radius,
+    colliders,
+    creeks: world.creeks,
+    wadeHalfWidth: world.wade_half_width,
+    wadeSpeedFactor: world.wade_speed_factor,
+  };
+}
+
+// The functions below mirror crates/game/src/movement.rs, collision.rs and map.rs. Keep them in step.
+
 export function sanitizeDir(x: number, z: number): Vec2 {
   const len = Math.hypot(x, z);
   if (!Number.isFinite(len) || len < 1e-4) return { x: 0, z: 0 };
@@ -11,16 +49,33 @@ export function sanitizeDir(x: number, z: number): Vec2 {
   return { x, z };
 }
 
-function clamp(v: number, lo: number, hi: number): number {
-  return Math.min(hi, Math.max(lo, v));
+function resolve(colliders: Circle[], x: number, z: number, r: number): Vec2 {
+  for (let pass = 0; pass < 2; pass++) {
+    for (const c of colliders) {
+      const dx = x - c.x;
+      const dz = z - c.z;
+      const min = c.r + r;
+      const d = Math.hypot(dx, dz);
+      if (d >= min) continue;
+      if (d < 1e-5) {
+        x = c.x + min;
+      } else {
+        x = c.x + (dx / d) * min;
+        z = c.z + (dz / d) * min;
+      }
+    }
+  }
+  return { x, z };
 }
 
-export function stepPosition(pos: Vec2, dirX: number, dirZ: number, speed: number, dt: number, halfSize: number): Vec2 {
+export function stepPosition(env: MoveEnv, pos: Vec2, dirX: number, dirZ: number, speed: number, dt: number): Vec2 {
   const d = sanitizeDir(dirX, dirZ);
-  return {
-    x: clamp(pos.x + d.x * speed * dt, -halfSize, halfSize),
-    z: clamp(pos.z + d.z * speed * dt, -halfSize, halfSize),
-  };
+  const wading = distToCreeks(env.creeks, pos.x, pos.z) < env.wadeHalfWidth;
+  const v = wading ? speed * env.wadeSpeedFactor : speed;
+  const p = resolve(env.colliders, pos.x + d.x * v * dt, pos.z + d.z * v * dt, env.playerRadius);
+  const distance = Math.hypot(p.x, p.z);
+  if (distance > env.radius) return { x: (p.x / distance) * env.radius, z: (p.z / distance) * env.radius };
+  return p;
 }
 
 interface PendingInput {
@@ -34,13 +89,13 @@ export class Predictor {
   private prev: Vec2;
   private pending: PendingInput[] = [];
   private seq = 0;
+  private env: MoveEnv;
   private speed: number;
-  private halfSize: number;
   private dt: number;
 
-  constructor(speed: number, halfSize: number, dt: number, start: Vec2) {
+  constructor(env: MoveEnv, speed: number, dt: number, start: Vec2) {
+    this.env = env;
     this.speed = speed;
-    this.halfSize = halfSize;
     this.dt = dt;
     this.pos = start;
     this.prev = start;
@@ -51,7 +106,7 @@ export class Predictor {
     this.seq += 1;
     this.pending.push({ seq: this.seq, moveX, moveZ });
     this.prev = this.pos;
-    this.pos = stepPosition(this.pos, moveX, moveZ, this.speed, this.dt, this.halfSize);
+    this.pos = stepPosition(this.env, this.pos, moveX, moveZ, this.speed, this.dt);
     return this.seq;
   }
 
@@ -60,7 +115,7 @@ export class Predictor {
     this.pending = this.pending.filter((p) => p.seq > lastSeq);
     let pos = serverPos;
     for (const p of this.pending) {
-      pos = stepPosition(pos, p.moveX, p.moveZ, this.speed, this.dt, this.halfSize);
+      pos = stepPosition(this.env, pos, p.moveX, p.moveZ, this.speed, this.dt);
     }
     this.pos = pos;
   }
