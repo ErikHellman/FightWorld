@@ -167,6 +167,8 @@ impl Fighter {
             body: self.body,
             level: self.level,
             max_hp: self.max_hp.round() as u16,
+            weapon: None,
+            offhand: None,
         }
     }
 }

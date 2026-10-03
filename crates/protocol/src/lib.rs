@@ -129,6 +129,76 @@ pub enum Body {
     Monster { kind: MonsterKind },
 }
 
+/// Index of an item in the catalogue sent in `Welcome`.
+pub type ItemId = u16;
+
+/// Bag slots a character has.
+pub const INVENTORY_SLOTS: usize = 16;
+
+/// Where an item is worn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub enum EquipSlot {
+    Weapon,
+    OffHand,
+    Trinket,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub enum Rarity {
+    Common,
+    Rare,
+    Epic,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub enum PotionKind {
+    Health,
+    Resource,
+}
+
+/// One entry of the item catalogue; `id` is its index there.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ItemInfo {
+    pub id: ItemId,
+    pub name: String,
+    /// Asset manifest model, drawn in hand and on the ground.
+    pub model: String,
+    pub rarity: Rarity,
+    /// Where it is worn; `None` for potions and valuables.
+    pub slot: Option<EquipSlot>,
+    /// The only class that may wear it; `None` when anyone may (trinkets) or nobody wears it.
+    pub class: Option<ClassId>,
+    pub potion: Option<PotionKind>,
+    pub max_stack: u8,
+    /// Gold an innkeeper pays for one.
+    pub value: u32,
+    /// What it does, in a few words: "+15% damage", "Restores 50 health".
+    pub effect: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ItemStack {
+    pub item: ItemId,
+    pub count: u8,
+}
+
+/// What a player carries. Sent only to them, whole, whenever it changes.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct InventoryView {
+    pub gold: u32,
+    /// Always `INVENTORY_SLOTS` long; `None` is an empty slot.
+    pub slots: Vec<Option<ItemStack>>,
+    pub weapon: Option<ItemId>,
+    pub offhand: Option<ItemId>,
+    pub trinket: Option<ItemId>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct Character {
@@ -212,6 +282,8 @@ pub struct SkillInfo {
     pub name: String,
     pub cost: f32,
     pub cooldown: f32,
+    /// The level at which it can be used.
+    pub unlock_level: u32,
 }
 
 /// What only the player themself is told each snapshot.
@@ -223,6 +295,13 @@ pub struct SelfState {
     pub cooldowns: [f32; 5],
     /// Multiplier on movement speed right now: 0 while stunned, rooted, dashing or dead.
     pub speed_factor: f32,
+    pub level: u32,
+    /// XP earned toward the next level.
+    pub xp: u32,
+    /// XP the next level needs.
+    pub xp_next: u32,
+    /// Seconds before another potion may be drunk.
+    pub potion_cooldown: f32,
 }
 
 pub const FLAG_DEAD: u8 = 1;
@@ -291,13 +370,54 @@ pub enum Event {
     Undeployed {
         id: u32,
     },
+    LevelUp {
+        id: EntityId,
+        level: u32,
+    },
+    /// Something lies on the ground: `gold` coins, or `count` of `item`.
+    Dropped {
+        id: u32,
+        x: f32,
+        z: f32,
+        gold: u32,
+        item: Option<ItemId>,
+        count: u8,
+    },
+    /// It was picked up or crumbled away.
+    DropGone {
+        id: u32,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export)]
 #[serde(tag = "type")]
 pub enum ClientMsg {
-    Input { seq: u32, move_x: f32, move_z: f32, aim_x: f32, aim_z: f32, action: Action },
+    Input {
+        seq: u32,
+        move_x: f32,
+        move_z: f32,
+        aim_x: f32,
+        aim_z: f32,
+        action: Action,
+    },
+    /// Picks up the nearest thing on the ground within reach.
+    PickUp,
+    /// Wears what is in a bag slot, putting what was worn there in its place.
+    Equip {
+        slot: u8,
+    },
+    /// Moves worn gear into a free bag slot.
+    Unequip {
+        slot: EquipSlot,
+    },
+    /// Drops a whole bag slot on the ground.
+    DropItem {
+        slot: u8,
+    },
+    UsePotion {
+        kind: PotionKind,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -308,6 +428,9 @@ pub struct EntityInfo {
     pub body: Body,
     pub level: u32,
     pub max_hp: u16,
+    /// What it holds; monsters hold nothing the catalogue knows.
+    pub weapon: Option<ItemId>,
+    pub offhand: Option<ItemId>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -373,13 +496,42 @@ pub struct WorldData {
 #[ts(export)]
 #[serde(tag = "type")]
 pub enum ServerMsg {
-    Welcome { your_id: EntityId, tick_rate: u32, player_speed: f32, max_resource: f32, kit: Vec<SkillInfo> },
-    World { world: WorldData },
-    Spawned { info: EntityInfo },
-    Despawned { id: EntityId },
-    Snapshot { tick: u32, last_input_seq: u32, you: SelfState, entities: Vec<EntityState> },
-    Events { events: Vec<Event> },
-    Rejected { reason: String },
+    Welcome {
+        your_id: EntityId,
+        tick_rate: u32,
+        player_speed: f32,
+        max_resource: f32,
+        kit: Vec<SkillInfo>,
+        items: Vec<ItemInfo>,
+    },
+    World {
+        world: WorldData,
+    },
+    Spawned {
+        info: EntityInfo,
+    },
+    Despawned {
+        id: EntityId,
+    },
+    Snapshot {
+        tick: u32,
+        last_input_seq: u32,
+        you: SelfState,
+        entities: Vec<EntityState>,
+    },
+    Events {
+        events: Vec<Event>,
+    },
+    Rejected {
+        reason: String,
+    },
+    /// An entity's level or held gear changed.
+    Changed {
+        info: EntityInfo,
+    },
+    Inventory {
+        inventory: InventoryView,
+    },
 }
 
 pub fn encode<T: Serialize>(msg: &T) -> Vec<u8> {
@@ -405,7 +557,15 @@ mod tests {
         let msg = ServerMsg::Snapshot {
             tick: 3,
             last_input_seq: 9,
-            you: SelfState { resource: 0.0, cooldowns: [0.0; 5], speed_factor: 1.0 },
+            you: SelfState {
+                resource: 0.0,
+                cooldowns: [0.0; 5],
+                speed_factor: 1.0,
+                level: 1,
+                xp: 0,
+                xp_next: 100,
+                potion_cooldown: 0.0,
+            },
             entities: vec![EntityState { id: 1, x: 1.5, z: -2.0, facing: 0.3, moving: true, hp: 1, flags: 0 }],
         };
         assert_eq!(decode::<ServerMsg>(&encode(&msg)).unwrap(), msg);
@@ -550,7 +710,15 @@ mod tests {
         let msg = ServerMsg::Snapshot {
             tick: 1,
             last_input_seq: 2,
-            you: SelfState { resource: 55.5, cooldowns: [0.0, 1.5, 0.0, 9.0, 0.25], speed_factor: 0.5 },
+            you: SelfState {
+                resource: 55.5,
+                cooldowns: [0.0, 1.5, 0.0, 9.0, 0.25],
+                speed_factor: 0.5,
+                level: 1,
+                xp: 0,
+                xp_next: 100,
+                potion_cooldown: 0.0,
+            },
             entities: vec![EntityState {
                 id: 1,
                 x: 0.0,
@@ -568,7 +736,15 @@ mod tests {
     fn spawned_monsters_and_players_round_trip() {
         let rogue = Appearance { class: ClassId::Rogue, color_scheme: 1, show_headgear: false, show_back: true };
         for body in [Body::Monster { kind: MonsterKind::SkeletonGolem }, Body::Player { appearance: rogue }] {
-            let info = EntityInfo { id: 9, name: "Skeleton Golem".into(), body, level: 12, max_hp: 1060 };
+            let info = EntityInfo {
+                id: 9,
+                name: "Skeleton Golem".into(),
+                body,
+                level: 12,
+                max_hp: 1060,
+                weapon: None,
+                offhand: None,
+            };
             let msg = ServerMsg::Spawned { info };
             assert_eq!(decode::<ServerMsg>(&encode(&msg)).unwrap(), msg);
         }
@@ -582,5 +758,79 @@ mod tests {
         assert_eq!(MonsterKind::ALL.len(), 11);
         assert_eq!(MonsterKind::ALL[0], MonsterKind::SkeletonMinion);
         assert_eq!(MonsterKind::ALL[10], MonsterKind::BlackKnight);
+    }
+
+    #[test]
+    fn inventory_and_catalogue_round_trip() {
+        let sword = ItemInfo {
+            id: 3,
+            name: "Knight's Blade".into(),
+            model: "sword_A".into(),
+            rarity: Rarity::Rare,
+            slot: Some(EquipSlot::Weapon),
+            class: Some(ClassId::Knight),
+            potion: None,
+            max_stack: 1,
+            value: 40,
+            effect: "+15% damage".into(),
+        };
+        let mut slots = vec![None; INVENTORY_SLOTS];
+        slots[2] = Some(ItemStack { item: 50, count: 4 });
+        let inventory = InventoryView { gold: 1234, slots, weapon: Some(3), offhand: None, trinket: Some(44) };
+        for msg in [
+            ServerMsg::Inventory { inventory },
+            ServerMsg::Welcome {
+                your_id: 1,
+                tick_rate: 20,
+                player_speed: 7.0,
+                max_resource: 100.0,
+                kit: vec![SkillInfo { name: "Slash".into(), cost: 0.0, cooldown: 0.7, unlock_level: 1 }],
+                items: vec![sword],
+            },
+        ] {
+            assert_eq!(decode::<ServerMsg>(&encode(&msg)).unwrap(), msg);
+        }
+    }
+
+    #[test]
+    fn orders_round_trip_and_are_named_like_the_enum() {
+        for msg in [
+            ClientMsg::PickUp,
+            ClientMsg::Equip { slot: 3 },
+            ClientMsg::Unequip { slot: EquipSlot::OffHand },
+            ClientMsg::DropItem { slot: 15 },
+            ClientMsg::UsePotion { kind: PotionKind::Health },
+        ] {
+            assert_eq!(decode::<ClientMsg>(&encode(&msg)).unwrap(), msg);
+        }
+        assert!(String::from_utf8_lossy(&encode(&ClientMsg::PickUp)).contains("PickUp"));
+    }
+
+    #[test]
+    fn drops_level_ups_and_changes_round_trip() {
+        let info = EntityInfo {
+            id: 5,
+            name: "Ada".into(),
+            body: Body::Player {
+                appearance: Appearance { class: ClassId::Mage, color_scheme: 0, show_headgear: true, show_back: true },
+            },
+            level: 7,
+            max_hp: 120,
+            weapon: Some(30),
+            offhand: None,
+        };
+        for msg in [
+            ServerMsg::Events {
+                events: vec![
+                    Event::LevelUp { id: 5, level: 7 },
+                    Event::Dropped { id: 9, x: 1.0, z: 2.0, gold: 37, item: None, count: 0 },
+                    Event::Dropped { id: 10, x: 1.5, z: 2.0, gold: 0, item: Some(12), count: 2 },
+                    Event::DropGone { id: 9 },
+                ],
+            },
+            ServerMsg::Changed { info },
+        ] {
+            assert_eq!(decode::<ServerMsg>(&encode(&msg)).unwrap(), msg);
+        }
     }
 }

@@ -12,7 +12,7 @@ use fightworld_protocol::{
 };
 
 use crate::clock::{Clock, START_SECONDS};
-use crate::combat::defs::{DODGE, STARTING_LEVEL, kit};
+use crate::combat::defs::{DODGE, SKILL_UNLOCK_LEVELS, STARTING_LEVEL, kit};
 use crate::combat::status::StatusKind;
 use crate::map::{PLAYER_RADIUS, WorldMap};
 use crate::movement::{PLAYER_SPEED, TICK_DT};
@@ -326,7 +326,15 @@ impl World {
     /// What only a player is told about themself.
     pub fn self_state(&self, id: EntityId) -> Option<SelfState> {
         let f = self.fighters.get(&id).filter(|_| self.pilots.contains_key(&id))?;
-        Some(SelfState { resource: f.resource, cooldowns: f.cooldowns, speed_factor: f.speed_factor() })
+        Some(SelfState {
+            resource: f.resource,
+            cooldowns: f.cooldowns,
+            speed_factor: f.speed_factor(),
+            level: f.level,
+            xp: 0,
+            xp_next: 0,
+            potion_cooldown: 0.0,
+        })
     }
 
     /// `Deployed` events for everything currently standing, for a client that just joined.
@@ -337,9 +345,16 @@ impl World {
     /// The skill bar of a class: attack, three skills, dodge.
     pub fn kit_info(class: ClassId) -> Vec<SkillInfo> {
         let kit = kit(class);
+        let unlocks = [1, SKILL_UNLOCK_LEVELS[0], SKILL_UNLOCK_LEVELS[1], SKILL_UNLOCK_LEVELS[2], 1];
         [&kit.attack, &kit.skills[0], &kit.skills[1], &kit.skills[2], &DODGE]
             .into_iter()
-            .map(|s| SkillInfo { name: s.name.to_string(), cost: s.cost, cooldown: s.cooldown })
+            .zip(unlocks)
+            .map(|(s, unlock_level)| SkillInfo {
+                name: s.name.to_string(),
+                cost: s.cost,
+                cooldown: s.cooldown,
+                unlock_level,
+            })
             .collect()
     }
 
@@ -563,6 +578,8 @@ mod tests {
             body: Body::Player { appearance: look(ClassId::Druid) },
             level: STARTING_LEVEL,
             max_hp: 100,
+            weapon: None,
+            offhand: None,
         };
         assert_eq!(world.info(id), Some(expected));
         assert_eq!(world.infos().len(), 1);

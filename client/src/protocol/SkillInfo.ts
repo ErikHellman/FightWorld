@@ -3,4 +3,8 @@
 /**
  * One entry of a class's kit, for the skill bar: attack, three skills, dodge.
  */
-export type SkillInfo = { name: string, cost: number, cooldown: number, };
+export type SkillInfo = { name: string, cost: number, cooldown: number, 
+/**
+ * The level at which it can be used.
+ */
+unlock_level: number, };

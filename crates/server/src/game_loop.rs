@@ -118,6 +118,7 @@ fn handle(world: &mut World, clients: &mut Clients, world_msg: &[u8], cmd: Comma
                 player_speed: PLAYER_SPEED,
                 max_resource: MAX_RESOURCE,
                 kit: World::kit_info(character.appearance.class),
+                items: Vec::new(),
             };
             let _ = out.try_send(encode(&welcome));
             let _ = out.try_send(world_msg.to_vec());

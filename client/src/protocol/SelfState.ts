@@ -11,4 +11,16 @@ cooldowns: [number, number, number, number, number],
 /**
  * Multiplier on movement speed right now: 0 while stunned, rooted, dashing or dead.
  */
-speed_factor: number, };
+speed_factor: number, level: number, 
+/**
+ * XP earned toward the next level.
+ */
+xp: number, 
+/**
+ * XP the next level needs.
+ */
+xp_next: number, 
+/**
+ * Seconds before another potion may be drunk.
+ */
+potion_cooldown: number, };
