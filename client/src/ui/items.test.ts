@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { InventoryView } from "../protocol/InventoryView";
 import type { ItemInfo } from "../protocol/ItemInfo";
+import { nearestDrop } from "../render/drops";
 import { coinModel, itemLabel, potionCount, slotAction } from "./items";
 
 const item = (id: number, over: Partial<ItemInfo>): ItemInfo => ({
@@ -49,5 +50,18 @@ describe("items", () => {
     expect(coinModel(500)).toBe("coin_stack_large");
     expect(itemLabel(items[1], 3)).toBe("Health Potion ×3");
     expect(itemLabel(items[0], 1)).toBe("Sword");
+  });
+});
+
+describe("nearestDrop", () => {
+  it("finds the closest drop within reach", () => {
+    const drops = [
+      { id: 1, x: 0, z: 2, label: "Gem" },
+      { id: 2, x: 0, z: 1, label: "Sword" },
+      { id: 3, x: 10, z: 0, label: "Far" },
+    ];
+    expect(nearestDrop(drops, 0, 0)?.id).toBe(2);
+    expect(nearestDrop(drops, 10, 3)).toBeNull();
+    expect(nearestDrop([], 0, 0)).toBeNull();
   });
 });

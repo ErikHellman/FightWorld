@@ -91,3 +91,19 @@ html, body { margin: 0; height: 100%; overflow: hidden; font-family: system-ui, 
 }
 .xp-gain { color: #e8c547; font-size: 15px; }
 .level-up { color: #fff3a8; font-size: 24px; }
+
+.inv-panel {
+  position: absolute; right: 16px; top: 50%; transform: translateY(-50%); pointer-events: auto;
+  background: #fff8e7; border: 3px solid #7a5230; border-radius: 14px; padding: 12px; color: #4a3520; width: 292px;
+}
+.inv-panel[hidden] { display: none; }
+.inv-panel h2 { margin: 0 0 8px; font-size: 16px; color: #7a5230; }
+.inv-panel p { margin: 8px 0 0; font-size: 11px; color: #7a5230; }
+.inv-worn, .inv-bags { display: grid; grid-template-columns: repeat(4, 64px); gap: 6px; margin-bottom: 8px; }
+.inv-worn { grid-template-columns: repeat(3, 64px); }
+.inv-cell {
+  position: relative; width: 64px; height: 52px; padding: 3px; font: inherit; font-size: 10px; line-height: 1.1;
+  background: #fff; border: 2px solid #c9a36b; border-radius: 8px; color: #4a3520; cursor: pointer; overflow: hidden;
+}
+.inv-cell.empty { background: #f3e6c8; color: #b09060; cursor: default; }
+.inv-cell b { position: absolute; right: 3px; bottom: 2px; font-size: 11px; }

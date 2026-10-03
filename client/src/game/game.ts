@@ -2,13 +2,16 @@ import type { Assets } from "../assets/load";
 import { Connection } from "../net/connection";
 import type { EntityInfo } from "../protocol/EntityInfo";
 import type { Event } from "../protocol/Event";
+import type { InventoryView } from "../protocol/InventoryView";
 import type { ItemInfo } from "../protocol/ItemInfo";
 import type { ServerMsg } from "../protocol/ServerMsg";
 import type { SkillInfo } from "../protocol/SkillInfo";
+import { Drops } from "../render/drops";
 import { Effects } from "../render/effects";
 import type { EntityView, Held } from "../render/entityView";
 import { type GameScene, createScene } from "../render/scene";
 import { type Hud, createHud } from "../ui/hud";
+import { createInventoryPanel } from "../ui/inventory";
 import { Overlay } from "../ui/overlay";
 import { FLAG, plateName, statusLabel } from "../ui/status";
 import { firstOnly } from "./firstOnly";
@@ -41,6 +44,8 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
   const input = new Input(canvas);
   const overlay = new Overlay(hudRoot);
   let hud: Hud | null = null;
+  const conn = new Connection();
+  const panel = createInventoryPanel(hudRoot, (msg) => conn.send(msg));
   let stopped = false;
   // The server closes the socket right after a rejection; keep the first reason.
   // Tear everything down so a later login starts from a clean canvas.
@@ -49,13 +54,14 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
     input.dispose();
     overlay.dispose();
     hud?.dispose();
+    panel.dispose();
+    drops?.dispose();
     world?.dispose();
     onEnded(reason);
   });
-  const conn = new Connection();
-
   let world: GameScene | null = null;
   let effects: Effects | null = null;
+  let drops: Drops | null = null;
   let env: MoveEnv | null = null;
   let myId = 0;
   let dt = 0.05;
@@ -63,6 +69,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
   let kit: SkillInfo[] = [];
   let maxResource = 100;
   let items: ItemInfo[] = [];
+  let inventory: InventoryView | null = null;
   let lastLevel = 0;
   let lastXp = 0;
   let predictor: Predictor | null = null;
@@ -74,6 +81,24 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
     weapon: info.weapon === null ? undefined : items[info.weapon]?.model,
     offhand: info.offhand === null ? undefined : items[info.offhand]?.model,
   });
+
+  /** Our own class, once our character has spawned. */
+  const myClass = () => {
+    const body = entities.get(myId)?.info.body;
+    return body?.type === "Player" ? body.appearance.class : null;
+  };
+  /** The panel needs both the bags and our class; whichever arrives last draws it. */
+  const renderPanel = () => {
+    const cls = myClass();
+    if (inventory && cls) panel.render(inventory, items, cls);
+  };
+
+  input.onKey = (code) => {
+    if (code === "KeyF") conn.send({ type: "PickUp" });
+    else if (code === "KeyI") panel.toggle();
+    else if (code === "Digit1") conn.send({ type: "UsePotion", kind: "Health" });
+    else if (code === "Digit2") conn.send({ type: "UsePotion", kind: "Resource" });
+  };
 
   const handleEvent = (event: Event) => {
     switch (event.type) {
@@ -95,6 +120,10 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
         }
         break;
       }
+      case "Dropped":
+      case "DropGone":
+        drops?.handle(event);
+        break;
       case "Died":
       case "Respawned":
         // Snapshots carry the dead flag; nothing else to do yet.
@@ -118,6 +147,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
         env = moveEnvFromWorld(msg.world);
         world = createScene(canvas, msg.world, assets.props);
         effects = new Effects(world.scene, world.heightAt, assets.props);
+        drops = new Drops(world.scene, world.heightAt, assets.props, () => items);
         hud = createHud(hudRoot, kit, maxResource);
         break;
       case "Rejected":
@@ -140,15 +170,19 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
           x: 0,
           z: 0,
         });
+        if (info.id === myId) renderPanel();
         break;
       }
       case "Changed": {
         const entity = entities.get(msg.info.id);
         if (!entity || !world) break;
+        const before = heldFor(entity.info);
         entity.info = msg.info;
         overlay.rename(msg.info.id, plateName(msg.info.name, msg.info.level));
-        if (msg.info.body.type === "Player") {
-          // New gear in hand: a fresh view is simplest; it picks up where the old one stood.
+        const after = heldFor(msg.info);
+        // Only new gear in hand needs a fresh view (it picks up where the old one stood);
+        // rebuilding for a level-up would replay the death animation and drop action animations.
+        if (msg.info.body.type === "Player" && (before.weapon !== after.weapon || before.offhand !== after.offhand)) {
           world.scene.remove(entity.view.object);
           entity.view = assets.characters(msg.info.body.appearance, heldFor(msg.info));
           world.scene.add(entity.view.object);
@@ -157,6 +191,8 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
       }
       case "Inventory":
         hud?.setInventory(msg.inventory, items);
+        inventory = msg.inventory;
+        renderPanel();
         break;
       case "Despawned": {
         const entity = entities.get(msg.id);
@@ -258,6 +294,9 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
     }
 
     effects?.update(frameDt);
+    drops?.update(frameDt);
+    const near = dead ? null : drops?.nearest(p.x, p.z);
+    hud?.setPrompt(near ? `F  Pick up ${near.label}` : "");
     world.render(now / 1000);
   };
   requestAnimationFrame(frame);

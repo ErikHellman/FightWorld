@@ -22,6 +22,8 @@ export class Input {
   /** Shift is held: mouse movement turns the camera and the aim stays where it was. */
   private turning = false;
   private turn = { dx: 0, dy: 0 };
+  /** Called once per press of F, I, 1 or 2. */
+  onKey: (code: string) => void = () => {};
 
   constructor(private canvas: HTMLCanvasElement) {
     const signal = this.listeners.signal;
@@ -40,6 +42,7 @@ export class Input {
       "keydown",
       (e) => {
         if (e.repeat) return;
+        if (["KeyF", "KeyI", "Digit1", "Digit2"].includes(e.code)) this.onKey(e.code);
         if (e.code === "ShiftLeft" || e.code === "ShiftRight") this.startTurning();
         else if (e.code === "KeyQ") this.actions.press("Skill2");
         else if (e.code === "KeyE") this.actions.press("Skill3");
