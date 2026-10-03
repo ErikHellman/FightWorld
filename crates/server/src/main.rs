@@ -17,10 +17,16 @@ async fn main() {
         config.public_url
     );
     if !config.static_dir.join("index.html").is_file() {
+        // Without the client every page is a 404, which looks like a broken server.
+        let source = if std::env::var_os("STATIC_DIR").is_some() { "STATIC_DIR is set to" } else { "the default is" };
         tracing::error!(
-            "no client found in {}: every page will be a 404. Build it with `npm install && npm run build` in client/, or set STATIC_DIR",
-            config.static_dir.display()
+            "no client found: {source} {:?}, which has no index.html (looked in {}). \
+             Unset STATIC_DIR to use this repository's client/dist, or build the client with \
+             `npm install && npm run build` in client/.",
+            config.static_dir,
+            std::path::absolute(&config.static_dir).unwrap_or_else(|_| config.static_dir.clone()).display()
         );
+        std::process::exit(1);
     }
     let router = match app(config).await {
         Ok(router) => router,
