@@ -117,3 +117,15 @@ html, body { margin: 0; height: 100%; overflow: hidden; font-family: system-ui, 
 }
 .inv-cell.empty { background: #f3e6c8; color: #b09060; cursor: default; }
 .inv-cell b { position: absolute; right: 3px; bottom: 2px; font-size: 11px; }
+
+.shop-panel h3 { margin: 8px 0 6px; font-size: 13px; color: #7a5230; }
+.shop-wares { display: flex; flex-direction: column; gap: 4px; max-height: 220px; overflow-y: auto; }
+.shop-ware, .shop-leave {
+  font: inherit; font-size: 12px; text-align: left; padding: 5px 8px; background: #fff; color: #4a3520;
+  border: 2px solid #c9a36b; border-radius: 8px; cursor: pointer;
+}
+.shop-ware:disabled { opacity: 0.45; cursor: default; }
+.shop-leave { margin-top: 10px; width: 100%; text-align: center; font-weight: 800; background: #7a5230; color: #fff8e7; border-color: #7a5230; }
+.hud-notice { position: absolute; top: 16px; left: 50%; transform: translateX(-50%); padding: 4px 14px;
+  background: rgba(42, 28, 18, 0.8); color: #ffe08a; border-radius: 8px; font-weight: 700; pointer-events: none; }
+.hud-notice[hidden] { display: none; }
