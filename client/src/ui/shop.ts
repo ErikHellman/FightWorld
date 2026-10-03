@@ -4,8 +4,10 @@ import type { ClientMsg } from "../protocol/ClientMsg";
 import type { InventoryView } from "../protocol/InventoryView";
 import type { ItemInfo } from "../protocol/ItemInfo";
 import { shopHelp } from "./bindings";
+import { button, itemCell, panelHeader, wareRow } from "./cells";
 import { BAG_COLUMNS, moveSelection, rowsOf } from "./grid";
-import { RARITY_COLORS, buyable, forSale } from "./items";
+import type { ItemIcons } from "./itemIcons";
+import { buyable, forSale } from "./items";
 
 export interface ShopPanel {
   render(view: InventoryView, items: ItemInfo[], cls: ClassId): void;
@@ -24,20 +26,8 @@ export interface ShopPanel {
 
 const REFUSED = { gold: "Not enough gold", room: "No room in your bags" };
 
-function button(parent: HTMLElement, className: string, text: string): HTMLButtonElement {
-  const el = document.createElement("button");
-  el.className = className;
-  el.type = "button";
-  // A clicked button must not keep focus, or the next Space (dodge) would click it again.
-  el.tabIndex = -1;
-  el.onmousedown = (e) => e.preventDefault();
-  el.textContent = text;
-  parent.append(el);
-  return el;
-}
-
 /** The innkeeper: buy wares, sell what is in the bags one at a time, or leave the game safely. */
-export function createShopPanel(root: HTMLElement, send: (msg: ClientMsg) => void): ShopPanel {
+export function createShopPanel(root: HTMLElement, send: (msg: ClientMsg) => void, icons: ItemIcons): ShopPanel {
   const panel = document.createElement("div");
   panel.className = "inv-panel shop-panel";
   panel.hidden = true;
@@ -59,18 +49,15 @@ export function createShopPanel(root: HTMLElement, send: (msg: ClientMsg) => voi
   return {
     render: (view, items, cls) => {
       panel.replaceChildren();
-      const title = document.createElement("h2");
-      title.textContent = `The innkeeper \u2014 you have ${view.gold} gold`;
-      panel.append(title);
+      panelHeader(panel, "The innkeeper", view.gold);
       const wares = document.createElement("div");
       wares.className = "shop-wares";
       panel.append(wares);
       const sellCells: HTMLButtonElement[] = [];
       const waresButtons: HTMLButtonElement[] = [];
       for (const item of forSale(items, cls)) {
-        const el = button(wares, "shop-ware", `${item.name} \u2014 ${item.price} gold`);
+        const el = wareRow(wares, icons, item);
         waresButtons.push(el);
-        el.style.borderColor = RARITY_COLORS[item.rarity];
         const verdict = buyable(item, view, items);
         el.disabled = verdict !== "ok";
         el.title = verdict === "ok" ? `${item.effect}\nClick to buy` : REFUSED[verdict];
@@ -84,16 +71,10 @@ export function createShopPanel(root: HTMLElement, send: (msg: ClientMsg) => voi
       panel.append(bags);
       view.slots.forEach((stack, i) => {
         const item = stack ? items[stack.item] : undefined;
-        const el = button(bags, item ? "inv-cell" : "inv-cell empty", item ? item.name : "");
+        const el = itemCell(bags, icons, item, stack?.count ?? 0, "");
         sellCells.push(el);
-        if (!item || !stack) return;
-        el.style.borderColor = RARITY_COLORS[item.rarity];
+        if (!item) return;
         el.title = `Sell ${item.name} for ${item.value} gold`;
-        if (stack.count > 1) {
-          const n = document.createElement("b");
-          n.textContent = String(stack.count);
-          el.append(n);
-        }
         el.onclick = () => send({ type: "Sell", slot: i });
       });
       const leave = button(panel, "shop-leave", "Leave the game");
