@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { FLAG, statusLabel } from "./status";
+import { FLAG, plateName, statusLabel } from "./status";
 
 describe("statusLabel", () => {
   it("is empty when nothing is going on", () => {
@@ -18,5 +18,12 @@ describe("statusLabel", () => {
   it("lists several, and nothing for the dead", () => {
     expect(statusLabel(FLAG.stunned | FLAG.enraged)).toBe("Stunned · Enraged");
     expect(statusLabel(FLAG.dead | FLAG.stunned)).toBe("");
+  });
+});
+
+describe("plateName", () => {
+  it("puts the level before the name", () => {
+    expect(plateName("Skeleton Minion", 8)).toBe("Lv 8 Skeleton Minion");
+    expect(plateName("Ada", 6)).toBe("Lv 6 Ada");
   });
 });

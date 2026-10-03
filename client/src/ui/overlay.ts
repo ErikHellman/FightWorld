@@ -21,9 +21,9 @@ export class Overlay {
     root.append(this.layer);
   }
 
-  plate(id: number, name: string): void {
+  plate(id: number, name: string, hostile = false): void {
     const root = document.createElement("div");
-    root.className = "plate";
+    root.className = hostile ? "plate monster" : "plate";
     const label = document.createElement("span");
     label.textContent = name;
     const bar = document.createElement("div");

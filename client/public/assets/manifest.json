@@ -53,6 +53,11 @@
     "animations/Rig_Medium_CombatMelee.glb",
     "animations/Rig_Medium_CombatRanged.glb"
   ],
+  "large_animations": [
+    "animations/Rig_Large_General.glb",
+    "animations/Rig_Large_MovementBasic.glb",
+    "animations/Rig_Large_CombatMelee.glb"
+  ],
   "models": {
     "building_tavern_blue": "models/hexagon/building_tavern_blue.gltf",
     "building_home_A_blue": "models/hexagon/building_home_A_blue.gltf",
@@ -99,6 +104,65 @@
     "staff": "models/adventurers/staff.gltf",
     "spellbook_open": "models/adventurers/spellbook_open.gltf",
     "druid_staff": "models/adventurers/druid_staff.gltf",
-    "turret_base": "models/adventurers/turret_base.gltf"
+    "turret_base": "models/adventurers/turret_base.gltf",
+    "Skeleton_Blade": "models/skeletons/Skeleton_Blade.gltf",
+    "Skeleton_Dagger": "models/skeletons/Skeleton_Dagger.gltf",
+    "Skeleton_Axe": "models/skeletons/Skeleton_Axe.gltf",
+    "Skeleton_Shield_Small_A": "models/skeletons/Skeleton_Shield_Small_A.gltf",
+    "Skeleton_Staff": "models/skeletons/Skeleton_Staff.gltf",
+    "Skeleton_Golem_Axe_Large": "models/skeletons/Skeleton_Golem_Axe_Large.gltf",
+    "Orc_Axe": "models/orcs/Orc_Axe.gltf",
+    "Orc_Axe_Large": "models/orcs/Orc_Axe_Large.gltf",
+    "PlantWarrior_Spear": "models/plants/PlantWarrior_Spear.gltf",
+    "PlantWarrior_Shield": "models/plants/PlantWarrior_Shield.gltf",
+    "BlackKnight_Sword_Large": "models/blackknight/BlackKnight_Sword_Large.gltf",
+    "BlackKnight_Shield_Large": "models/blackknight/BlackKnight_Shield_Large.gltf"
+  },
+  "monsters": {
+    "SkeletonMinion": {
+      "model": "monsters/SkeletonMinion.glb",
+      "rig": "medium"
+    },
+    "SkeletonRogue": {
+      "model": "monsters/SkeletonRogue.glb",
+      "rig": "medium"
+    },
+    "SkeletonWarrior": {
+      "model": "monsters/SkeletonWarrior.glb",
+      "rig": "medium"
+    },
+    "SkeletonMage": {
+      "model": "monsters/SkeletonMage.glb",
+      "rig": "medium"
+    },
+    "Necromancer": {
+      "model": "monsters/Necromancer.glb",
+      "rig": "medium"
+    },
+    "SkeletonGolem": {
+      "model": "monsters/SkeletonGolem.glb",
+      "rig": "large"
+    },
+    "OrcRaider": {
+      "model": "monsters/OrcRaider.glb",
+      "rig": "medium",
+      "texture": "monsters/orc_texture_A.png"
+    },
+    "OrcBrute": {
+      "model": "monsters/OrcBrute.glb",
+      "rig": "large"
+    },
+    "PlantWarrior": {
+      "model": "monsters/PlantWarrior.glb",
+      "rig": "medium"
+    },
+    "Werewolf": {
+      "model": "monsters/Werewolf.glb",
+      "rig": "medium"
+    },
+    "BlackKnight": {
+      "model": "monsters/BlackKnight.glb",
+      "rig": "large"
+    }
   }
 }

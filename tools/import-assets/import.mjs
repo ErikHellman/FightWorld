@@ -16,6 +16,38 @@ const ANIMATIONS = [
   "Rig_Medium_CombatRanged",
 ];
 
+const LARGE_ANIMATIONS = ["Rig_Large_General", "Rig_Large_MovementBasic", "Rig_Large_CombatMelee"];
+
+const SKELETONS = "KayKit Skeletons 1.1";
+const SERIES_4 = "KayKit Mystery Monthly Series 4 (1.1)";
+const SERIES_5 = "KayKit Mystery Monthly Series 5 (1.1)";
+const SERIES_6 = "KayKit Mystery Monthly Series 6 (1.1)";
+const ORC_RAIDER = `${SERIES_4}/1 - July 2023 - Orc Raider`;
+const ORC_BRUTE = `${SERIES_6}/2 - August 2025 - Orc Brute`;
+const PLANT_WARRIOR = `${SERIES_6}/5 - November 2025 - Plant Warrior`;
+const BLACK_KNIGHT = `${SERIES_5}/3 - September 2024 - Black Knight`;
+
+// Monster models by MonsterKind (crates/protocol); a Rust test checks the manifest has them all.
+// Large-rig models are animated with the Rig_Large clips.
+const MONSTERS = {
+  SkeletonMinion: { model: `${SKELETONS}/characters/gltf/Skeleton_Minion.glb`, rig: "medium" },
+  SkeletonRogue: { model: `${SKELETONS}/characters/gltf/Skeleton_Rogue.glb`, rig: "medium" },
+  SkeletonWarrior: { model: `${SKELETONS}/characters/gltf/Skeleton_Warrior.glb`, rig: "medium" },
+  SkeletonMage: { model: `${SKELETONS}/characters/gltf/Skeleton_Mage.glb`, rig: "medium" },
+  Necromancer: { model: `${SKELETONS}/characters/gltf/Necromancer.glb`, rig: "medium" },
+  SkeletonGolem: { model: `${SKELETONS}/characters/gltf/Skeleton_Golem.glb`, rig: "large" },
+  // The Orc Raider model comes without its texture.
+  OrcRaider: {
+    model: `${ORC_RAIDER}/character/OrcRaider.glb`,
+    rig: "medium",
+    texture: `${ORC_RAIDER}/textures/orc_texture_A.png`,
+  },
+  OrcBrute: { model: `${ORC_BRUTE}/characters/OrcBrute.glb`, rig: "large" },
+  PlantWarrior: { model: `${PLANT_WARRIOR}/characters/PlantWarrior.glb`, rig: "medium" },
+  Werewolf: { model: `${SERIES_4}/4 - October 2023 - Werewolf/characters/gltf/Werewolf_Wolf.glb`, rig: "medium" },
+  BlackKnight: { model: `${BLACK_KNIGHT}/characters/BlackKnight.glb`, rig: "large" },
+};
+
 const HEXAGON = "KayKit Medieval Hexagon Pack 1.0.1";
 // The game is always summer: every hexagon model gets the summer palette.
 const SUMMER = { "hexagons_medieval.png": `${HEXAGON}/Textures/hexagons_medieval_Summer.png` };
@@ -87,6 +119,21 @@ const MODEL_SOURCES = [
       "turret_base",
     ],
   },
+  {
+    pack: "skeletons",
+    dir: `${SKELETONS}/assets/gltf`,
+    names: [
+      "Skeleton_Blade",
+      "Skeleton_Dagger",
+      "Skeleton_Axe",
+      "Skeleton_Shield_Small_A",
+      "Skeleton_Staff",
+      "Skeleton_Golem_Axe_Large",
+    ],
+  },
+  { pack: "orcs", dir: `${ORC_BRUTE}/assets/gltf`, names: ["Orc_Axe", "Orc_Axe_Large"] },
+  { pack: "plants", dir: `${PLANT_WARRIOR}/assets/gltf`, names: ["PlantWarrior_Spear", "PlantWarrior_Shield"] },
+  { pack: "blackknight", dir: `${BLACK_KNIGHT}/assets/gltf`, names: ["BlackKnight_Sword_Large", "BlackKnight_Shield_Large"] },
 ];
 
 /** Every copy as { from (relative to KAYKIT), to (relative to OUT) }; later entries overwrite earlier ones. */
@@ -105,6 +152,19 @@ for (const c of CLASSES) {
 }
 for (const a of ANIMATIONS) {
   add(`KayKit Character Animations 1.1/Animations/gltf/Rig_Medium/${a}.glb`, `animations/${a}.glb`);
+}
+for (const a of LARGE_ANIMATIONS) {
+  add(`KayKit Character Animations 1.1/Animations/gltf/Rig_Large/${a}.glb`, `animations/${a}.glb`);
+}
+const monsters = {};
+for (const [kind, m] of Object.entries(MONSTERS)) {
+  add(m.model, `monsters/${kind}.glb`);
+  monsters[kind] = { model: `monsters/${kind}.glb`, rig: m.rig };
+  if (m.texture) {
+    const file = m.texture.split("/").pop();
+    add(m.texture, `monsters/${file}`);
+    monsters[kind].texture = `monsters/${file}`;
+  }
 }
 
 const models = {};
@@ -145,7 +205,9 @@ const manifest = {
   characters: Object.fromEntries(CLASSES.map((c) => [c, `characters/${c}.glb`])),
   character_textures: characterTextures,
   animations: ANIMATIONS.map((a) => `animations/${a}.glb`),
+  large_animations: LARGE_ANIMATIONS.map((a) => `animations/${a}.glb`),
   models,
+  monsters,
 };
 writeFileSync(join(OUT, "manifest.json"), `${JSON.stringify(manifest, null, 2)}\n`);
 console.log(`Copied ${files.size} files (${(bytes / 1e6).toFixed(1)} MB) to ${OUT}`);

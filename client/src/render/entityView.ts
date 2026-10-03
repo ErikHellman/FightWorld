@@ -1,6 +1,7 @@
 import type * as THREE from "three";
 import type { Anim } from "../protocol/Anim";
 import type { Appearance } from "../protocol/Appearance";
+import type { MonsterKind } from "../protocol/MonsterKind";
 
 export interface EntityView {
   object: THREE.Object3D;
@@ -13,3 +14,5 @@ export interface EntityView {
 }
 
 export type ViewFactory = (appearance: Appearance) => EntityView;
+
+export type MonsterFactory = (kind: MonsterKind) => EntityView;

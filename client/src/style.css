@@ -34,6 +34,8 @@ html, body { margin: 0; height: 100%; overflow: hidden; font-family: system-ui, 
 .plate span { font-size: 13px; font-weight: 700; color: #fff; text-shadow: 0 1px 2px #000, 0 0 3px #000; }
 .plate div { width: 64px; height: 6px; margin: 2px auto 0; background: #3b1d1d; border: 1px solid #1c0e0e; border-radius: 4px; overflow: hidden; }
 .plate i { display: block; height: 100%; background: #6bbf59; }
+.plate.monster span { color: #ffc2b3; }
+.plate.monster i { background: #d9534f; }
 .damage {
   position: absolute; transform: translate(-50%, -50%); font-weight: 800; font-size: 18px; color: #ffe08a;
   text-shadow: 0 1px 2px #000, 0 0 3px #000; animation: damage-rise 0.8s ease-out forwards;

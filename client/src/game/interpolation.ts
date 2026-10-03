@@ -23,6 +23,11 @@ export class SnapshotBuffer {
     if (this.samples.length > MAX_SAMPLES) this.samples.shift();
   }
 
+  /** Forgets every sample, so the next one is drawn as is rather than blended with stale ones. */
+  clear(): void {
+    this.samples = [];
+  }
+
   sample(renderTime: number): Sample | null {
     const s = this.samples;
     if (s.length === 0) return null;

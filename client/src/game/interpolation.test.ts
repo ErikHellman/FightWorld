@@ -10,6 +10,17 @@ describe("lerpAngle", () => {
 });
 
 describe("SnapshotBuffer", () => {
+  it("clear forgets old samples", () => {
+    const buffer = new SnapshotBuffer();
+    buffer.push(s(0, 0));
+    buffer.push(s(50, 1));
+    buffer.clear();
+    expect(buffer.sample(1000)).toBeNull();
+    buffer.push(s(5000, 90));
+    // Back in view far away: it is drawn there, not somewhere between the old and the new spot.
+    expect(buffer.sample(4900)?.x).toBe(90);
+  });
+
   it("returns null when empty", () => {
     expect(new SnapshotBuffer().sample(10)).toBeNull();
   });

@@ -25,3 +25,8 @@ export function statusLabel(flags: number): string {
     .map(([, label]) => label)
     .join(" · ");
 }
+
+/** The text on a nameplate, level first: "Lv 8 Skeleton Minion". */
+export function plateName(name: string, level: number): string {
+  return `Lv ${level} ${name}`;
+}

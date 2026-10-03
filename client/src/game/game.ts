@@ -9,7 +9,7 @@ import type { EntityView } from "../render/entityView";
 import { type GameScene, createScene } from "../render/scene";
 import { type Hud, createHud } from "../ui/hud";
 import { Overlay } from "../ui/overlay";
-import { FLAG, statusLabel } from "../ui/status";
+import { FLAG, plateName, statusLabel } from "../ui/status";
 import { firstOnly } from "./firstOnly";
 import { consumeSteps } from "./fixedStep";
 import { Input } from "./input";
@@ -105,17 +105,16 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
         break;
       case "Spawned": {
         if (!world) break;
-        const body = msg.info.body;
-        // Monsters are drawn from Task 7 on.
-        if (body.type !== "Player") break;
-        const view = assets.characters(body.appearance);
+        const { info } = msg;
+        const view =
+          info.body.type === "Player" ? assets.characters(info.body.appearance) : assets.monsters(info.body.kind);
         world.scene.add(view.object);
-        overlay.plate(msg.info.id, msg.info.name);
-        entities.set(msg.info.id, {
-          info: msg.info,
+        overlay.plate(info.id, plateName(info.name, info.level), info.body.type === "Monster");
+        entities.set(info.id, {
+          info,
           view,
           buffer: new SnapshotBuffer(),
-          hp: msg.info.max_hp,
+          hp: info.max_hp,
           flags: 0,
           seen: snapshots,
           x: 0,
@@ -140,6 +139,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
         for (const e of msg.entities) {
           const entity = entities.get(e.id);
           if (!entity) continue;
+          const returning = entity.seen < snapshots - 1;
           entity.hp = e.hp;
           entity.flags = e.flags;
           entity.seen = snapshots;
@@ -150,6 +150,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
             hud?.update(e.hp, entity.info.max_hp, msg.you);
             hud?.setDead((e.flags & FLAG_DEAD) !== 0);
           } else {
+            if (returning) entity.buffer.clear();
             entity.buffer.push({ t: now, x: e.x, z: e.z, facing: e.facing, moving: e.moving });
           }
         }
@@ -208,7 +209,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
       const y = world.heightAt(entity.x, entity.z);
       entity.view.object.position.set(entity.x, y, entity.z);
       entity.view.setDead((entity.flags & FLAG_DEAD) !== 0);
-      entity.view.update(frameDt);
+      if (entity.view.object.visible) entity.view.update(frameDt);
       const plateAt = world.toScreen(entity.x, y + PLATE_HEIGHT, entity.z);
       plateAt.visible &&= entity.view.object.visible;
       overlay.place(id, plateAt, entity.hp / Math.max(1, entity.info.max_hp), statusLabel(entity.flags));

@@ -144,3 +144,12 @@ fn habitat_points_land_in_their_areas() {
     assert!(in_habitat(Habitat::Graveyard, graveyard.x, graveyard.z, WORLD_RADIUS));
     assert!(!in_habitat(Habitat::ForestEdge, 0.0, 100.0, WORLD_RADIUS));
 }
+
+#[test]
+fn every_monster_is_in_the_client_manifest() {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../client/public/assets/manifest.json");
+    let manifest = std::fs::read_to_string(path).expect("run node tools/import-assets/import.mjs");
+    for kind in MonsterKind::ALL {
+        assert!(manifest.contains(&format!("\"{kind:?}\":")), "{kind:?} missing from manifest");
+    }
+}
