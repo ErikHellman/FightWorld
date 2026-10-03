@@ -7,7 +7,7 @@ import type { ClassId } from "../protocol/ClassId";
 import { partVisible } from "./appearance";
 import { DEATH, IDLE, MEDIUM_ACTIONS, RUN } from "./clips";
 import type { EntityView, ViewFactory } from "./entityView";
-import { HANDS, LOADOUT } from "./loadout";
+import { HANDS, HELD_ROTATION, LOADOUT } from "./loadout";
 import type { PropLibrary } from "./props";
 
 const FADE = 0.15;
@@ -101,7 +101,11 @@ export function attachHeld(model: THREE.Object3D, held: { right?: string; left?:
     const name = held[hand];
     const weapon = name ? props.get(name) : undefined;
     const bone = model.getObjectByName(HAND_BONES[hand]);
-    if (weapon && bone) bone.add(weapon.clone());
+    if (!weapon || !bone) continue;
+    const copy = weapon.clone();
+    const turn = HELD_ROTATION[name as string];
+    if (turn) copy.rotation.set(...turn);
+    bone.add(copy);
   }
 }
 

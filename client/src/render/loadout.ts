@@ -12,6 +12,12 @@ export const LOADOUT: Record<ClassId, { right?: string; left?: string }> = {
   Druid: { right: "druid_staff" },
 };
 
+/** Held models that are built along other axes than the Adventurers ones, turned to match. */
+export const HELD_ROTATION: Record<string, [number, number, number]> = {
+  bow_A_withString: [0, Math.PI / 2, 0],
+  bow_C_withString: [0, Math.PI / 2, 0],
+};
+
 /** Which hand each class holds its weapon and off-hand in; `null` is not drawn (the ranger's quiver). */
 export const HANDS: Record<ClassId, { weapon: "right" | "left"; offhand: "right" | "left" | null }> = {
   Knight: { weapon: "right", offhand: "left" },
