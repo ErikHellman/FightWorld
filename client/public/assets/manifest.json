@@ -1,0 +1,16 @@
+{
+  "license": "KayKit assets by Kay Lousberg (www.kaylousberg.com), CC0",
+  "characters": {
+    "Knight": "characters/Knight.glb",
+    "Barbarian": "characters/Barbarian.glb",
+    "Rogue": "characters/Rogue.glb",
+    "Ranger": "characters/Ranger.glb",
+    "Engineer": "characters/Engineer.glb",
+    "Mage": "characters/Mage.glb",
+    "Druid": "characters/Druid.glb"
+  },
+  "animations": [
+    "animations/Rig_Medium_General.glb",
+    "animations/Rig_Medium_MovementBasic.glb"
+  ]
+}
