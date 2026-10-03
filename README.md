@@ -33,6 +33,19 @@ The store tests also run against PostgreSQL when a database is given:
 TEST_DATABASE_URL=postgres://postgres:test@localhost:5433/postgres cargo test -p fightworld-server --test store
 ```
 
+## Playing
+
+| Input | Action |
+|---|---|
+| W A S D | Move |
+| Mouse | Aim |
+| Left click (hold) | Basic attack |
+| Right click, Q, E | The three class skills |
+| Space | Dodge roll (brief invulnerability) |
+| Mouse wheel | Zoom |
+
+Skills cost the blue resource, which refills by itself. Dying costs nothing yet; you respawn after 5 seconds with 3 seconds of protection that ends when you attack. Every skill's numbers live in `crates/game/src/combat/defs.rs`.
+
 ## Develop
 
 ```bash
