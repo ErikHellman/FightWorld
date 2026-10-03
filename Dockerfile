@@ -15,6 +15,8 @@ COPY crates crates
 RUN cargo build --release -p fightworld-server
 
 FROM debian:trixie-slim
+# Sign-in talks to identity providers over HTTPS and needs the system CA certificates.
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY --from=server /app/target/release/fightworld-server /app/fightworld-server
 COPY --from=client /app/client/dist /app/static

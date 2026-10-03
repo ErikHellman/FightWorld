@@ -44,6 +44,7 @@ pub async fn app(config: Config) -> Result<Router, String> {
         Some(seed) => WorldMap::generate(seed),
         None => WorldMap::empty(WORLD_RADIUS),
     };
+    let http = reqwest::Client::builder().build().map_err(|error| format!("http client: {error}"))?;
     let state = AppState {
         game: game_loop::spawn_game(map),
         store,
@@ -51,7 +52,7 @@ pub async fn app(config: Config) -> Result<Router, String> {
         providers: Arc::new(config.providers),
         secure_cookies: config.public_url.starts_with("https://"),
         public_url: config.public_url,
-        http: reqwest::Client::new(),
+        http,
     };
     let index = config.static_dir.join("index.html");
     Ok(Router::new()

@@ -21,6 +21,18 @@ Open http://localhost:8080 in two browser tabs.
 
 The server generates the world (hills, creeks, forest edge, buildings) from `WORLD_SEED` and sends it to each client on join. The same seed always gives the same world. Movement rules exist twice, in `crates/game/src/map.rs` and `client/src/game/prediction.ts`; change them together.
 
+## Accounts and characters
+
+Players sign in with Google or GitHub (or the dev login when `DEV_LOGIN=true`) and create one character: name, class, pronoun, colour scheme and whether headgear and a cape or pack are shown. Accounts, sessions and characters are stored in PostgreSQL, which `docker compose` starts alongside the server. Without `DATABASE_URL` the server keeps them in memory and forgets them on restart.
+
+To enable a provider, register an OAuth app with it, set its redirect URL to `<PUBLIC_URL>/auth/<google|github>/callback`, and put the client ID and secret in `.env` (see `.env.example`).
+
+The store tests also run against PostgreSQL when a database is given:
+
+```bash
+TEST_DATABASE_URL=postgres://postgres:test@localhost:5433/postgres cargo test -p fightworld-server --test store
+```
+
 ## Develop
 
 ```bash
