@@ -4,6 +4,7 @@ pub mod clock;
 pub mod collision;
 pub mod combat;
 pub mod creeks;
+pub mod items;
 pub mod layout;
 pub mod map;
 pub mod models;

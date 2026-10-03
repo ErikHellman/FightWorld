@@ -3,6 +3,14 @@ use fightworld_protocol::{Anim, MonsterKind, ProjectileKind};
 use crate::combat::defs::{Effect, Shot, SkillDef, arc, one, shot, skill};
 use crate::zones::{VILLAGE, ZONES};
 
+/// How rich a monster's loot is, and how much XP it is worth.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LootTier {
+    Common,
+    Elite,
+    Boss,
+}
+
 pub const MAX_LEVEL: u32 = 30;
 /// A monster gains a level for every this many units between where it spawns and the village centre.
 pub const LEVEL_DISTANCE: f32 = 20.0;
@@ -60,6 +68,8 @@ pub struct MonsterDef {
     pub night_only: bool,
     /// Wanders the whole map instead of staying near where it spawned.
     pub roams: bool,
+    /// How rich its loot is.
+    pub loot: LootTier,
 }
 
 const fn bolt(speed: f32, range: f32, damage: f32) -> Shot {
@@ -85,6 +95,7 @@ pub static MONSTERS: [MonsterDef; 11] = [
         respawn_delay: 0.0,
         night_only: false,
         roams: false,
+        loot: LootTier::Common,
     },
     MonsterDef {
         kind: MonsterKind::SkeletonRogue,
@@ -103,6 +114,7 @@ pub static MONSTERS: [MonsterDef; 11] = [
         respawn_delay: 0.0,
         night_only: false,
         roams: false,
+        loot: LootTier::Common,
     },
     MonsterDef {
         kind: MonsterKind::SkeletonWarrior,
@@ -134,6 +146,7 @@ pub static MONSTERS: [MonsterDef; 11] = [
         respawn_delay: 0.0,
         night_only: false,
         roams: false,
+        loot: LootTier::Common,
     },
     MonsterDef {
         kind: MonsterKind::SkeletonMage,
@@ -152,6 +165,7 @@ pub static MONSTERS: [MonsterDef; 11] = [
         respawn_delay: 0.0,
         night_only: false,
         roams: false,
+        loot: LootTier::Common,
     },
     MonsterDef {
         kind: MonsterKind::Necromancer,
@@ -192,6 +206,7 @@ pub static MONSTERS: [MonsterDef; 11] = [
         respawn_delay: 60.0,
         night_only: false,
         roams: false,
+        loot: LootTier::Elite,
     },
     MonsterDef {
         kind: MonsterKind::SkeletonGolem,
@@ -223,6 +238,7 @@ pub static MONSTERS: [MonsterDef; 11] = [
         respawn_delay: 300.0,
         night_only: false,
         roams: false,
+        loot: LootTier::Boss,
     },
     MonsterDef {
         kind: MonsterKind::OrcRaider,
@@ -241,6 +257,7 @@ pub static MONSTERS: [MonsterDef; 11] = [
         respawn_delay: 0.0,
         night_only: false,
         roams: false,
+        loot: LootTier::Common,
     },
     MonsterDef {
         kind: MonsterKind::OrcBrute,
@@ -272,6 +289,7 @@ pub static MONSTERS: [MonsterDef; 11] = [
         respawn_delay: 0.0,
         night_only: false,
         roams: false,
+        loot: LootTier::Elite,
     },
     MonsterDef {
         kind: MonsterKind::PlantWarrior,
@@ -303,6 +321,7 @@ pub static MONSTERS: [MonsterDef; 11] = [
         respawn_delay: 0.0,
         night_only: false,
         roams: false,
+        loot: LootTier::Common,
     },
     MonsterDef {
         kind: MonsterKind::Werewolf,
@@ -334,6 +353,7 @@ pub static MONSTERS: [MonsterDef; 11] = [
         respawn_delay: 0.0,
         night_only: true,
         roams: false,
+        loot: LootTier::Elite,
     },
     MonsterDef {
         kind: MonsterKind::BlackKnight,
@@ -365,6 +385,7 @@ pub static MONSTERS: [MonsterDef; 11] = [
         respawn_delay: 900.0,
         night_only: false,
         roams: true,
+        loot: LootTier::Boss,
     },
 ];
 
