@@ -17,6 +17,10 @@ docker compose up --build
 
 Open http://localhost:8080 in two browser tabs.
 
+## The world
+
+The server generates the world (hills, creeks, forest edge, buildings) from `WORLD_SEED` and sends it to each client on join. The same seed always gives the same world. Movement rules exist twice, in `crates/game/src/map.rs` and `client/src/game/prediction.ts`; change them together.
+
 ## Develop
 
 ```bash
