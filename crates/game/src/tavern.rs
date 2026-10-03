@@ -16,10 +16,10 @@ pub const TAVERN: TavernData = TavernData {
     half_depth: 8.0,
     wall: 0.5,
     // Against the front of the building (its collider reaches z = -21.8), and into the room past the exit.
-    // The model's door sits right of the building's centre, so the doorway is at x = 1.0.
-    entrance: Doorway { x: 1.0, z: -21.1, radius: 1.2, to_x: 0.0, to_z: 995.5, to_facing: 0.0 },
+    // The model's door sits at x ≈ -1.1, left of the building's centre as seen from the plaza.
+    entrance: Doorway { x: -1.1, z: -21.1, radius: 1.2, to_x: 0.0, to_z: 995.5, to_facing: 0.0 },
     // In the doorway of the south wall, and out onto the plaza clear of the entrance.
-    exit: Doorway { x: 0.0, z: 993.2, radius: 1.2, to_x: 1.0, to_z: -18.0, to_facing: 0.0 },
+    exit: Doorway { x: 0.0, z: 993.2, radius: 1.2, to_x: -1.1, to_z: -18.0, to_facing: 0.0 },
     innkeeper_x: -2.0,
     innkeeper_z: 1006.3,
     innkeeper_facing: PI,
