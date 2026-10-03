@@ -101,7 +101,7 @@ pub struct ClassKit {
 }
 
 #[allow(clippy::too_many_arguments)]
-const fn skill(
+pub const fn skill(
     name: &'static str,
     cost: f32,
     cooldown: f32,
@@ -114,15 +114,15 @@ const fn skill(
     SkillDef { name, cost, cooldown, windup, lock, lock_move, anim, effect }
 }
 
-const fn shot(kind: ProjectileKind, speed: f32, range: f32, radius: f32, damage: f32) -> Shot {
+pub const fn shot(kind: ProjectileKind, speed: f32, range: f32, radius: f32, damage: f32) -> Shot {
     Shot { kind, speed, range, radius, damage, pierce: false, explode: None, root: 0.0 }
 }
 
-const fn one(shot: Shot) -> Effect {
+pub const fn one(shot: Shot) -> Effect {
     Effect::Shots { count: 1, spread: 0.0, shot }
 }
 
-const fn arc(range: f32, half_angle: f32, damage: f32) -> Effect {
+pub const fn arc(range: f32, half_angle: f32, damage: f32) -> Effect {
     Effect::Arc { range, half_angle, damage, stun: 0.0 }
 }
 
