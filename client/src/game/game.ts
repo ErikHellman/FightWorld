@@ -3,6 +3,7 @@ import type { ClassId } from "../protocol/ClassId";
 import type { ServerMsg } from "../protocol/ServerMsg";
 import type { EntityView, ViewFactory } from "../render/entityView";
 import { type GameScene, createScene } from "../render/scene";
+import { firstOnly } from "./firstOnly";
 import { consumeSteps } from "./fixedStep";
 import { Input } from "./input";
 import { SnapshotBuffer } from "./interpolation";
@@ -23,6 +24,8 @@ export function startGame(
   factory: ViewFactory,
   onRejected: (reason: string) => void,
 ): void {
+  // The server closes the socket right after a rejection; keep the first reason.
+  const end = firstOnly(onRejected);
   const input = new Input(canvas);
   const conn = new Connection({ type: "Hello", name, class: cls });
 
@@ -45,7 +48,7 @@ export function startGame(
         world = createScene(canvas, halfSize);
         break;
       case "Rejected":
-        onRejected(msg.reason);
+        end(msg.reason);
         break;
       case "Spawned": {
         if (!world) break;
@@ -75,7 +78,7 @@ export function startGame(
       }
     }
   };
-  conn.onClose = () => onRejected("Disconnected from the server.");
+  conn.onClose = () => end("Disconnected from the server.");
 
   let last = performance.now();
   let acc = 0;
@@ -85,9 +88,10 @@ export function startGame(
     requestAnimationFrame(frame);
     const frameDt = (now - last) / 1000;
     last = now;
-    if (!world) return;
+    // Nothing to frame until the first snapshot has placed our own character.
+    if (!world || !predictor || !myView) return;
 
-    if (predictor && myView) {
+    {
       const r = consumeSteps(acc + frameDt, dt, MAX_STEPS_PER_FRAME);
       acc = r.remainder;
       for (let i = 0; i < r.steps; i++) {

@@ -1,0 +1,7 @@
+.git
+target
+**/node_modules
+client/dist
+docs
+.env
+.superpowers
