@@ -24,6 +24,6 @@ async fn unknown_path_serves_index_html() {
 #[tokio::test]
 async fn an_unreachable_database_is_a_startup_error_not_a_panic() {
     let config = Config { database_url: Some("postgres://nobody@127.0.0.1:1/none".into()), ..Config::for_tests() };
-    let error = fightworld_server::app(config).await.err().expect("startup must fail");
+    let Err(error) = fightworld_server::app(config).await else { panic!("startup must fail") };
     assert!(error.contains("database"), "{error}");
 }

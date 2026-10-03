@@ -21,9 +21,14 @@ pub struct MoveInput {
     pub aim_z: f32,
 }
 
-pub fn sanitize_name(raw: &str) -> String {
+/// Control characters removed, trimmed, at most 16 characters. May be empty.
+pub fn clean_name(raw: &str) -> String {
     let cleaned: String = raw.chars().filter(|c| !c.is_control()).collect();
-    let name: String = cleaned.trim().chars().take(MAX_NAME_CHARS).collect();
+    cleaned.trim().chars().take(MAX_NAME_CHARS).collect()
+}
+
+pub fn sanitize_name(raw: &str) -> String {
+    let name = clean_name(raw);
     if name.is_empty() { "Adventurer".to_string() } else { name }
 }
 

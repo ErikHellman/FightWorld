@@ -10,6 +10,7 @@ use crate::config::Config;
 use crate::oauth::Provider;
 use crate::store::Store;
 
+pub mod auth;
 pub mod config;
 pub mod game_loop;
 pub mod oauth;
@@ -55,6 +56,7 @@ pub async fn app(config: Config) -> Result<Router, String> {
     Ok(Router::new()
         .route("/healthz", get(|| async { "ok" }))
         .route("/ws", get(ws::ws_handler))
+        .merge(auth::routes())
         .fallback_service(ServeDir::new(&config.static_dir).fallback(ServeFile::new(index)))
         .with_state(state))
 }
