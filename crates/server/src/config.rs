@@ -18,6 +18,15 @@ fn env(name: &str) -> Option<String> {
     std::env::var(name).ok().filter(|value| !value.trim().is_empty())
 }
 
+/// Where the built client is when `STATIC_DIR` is not set: `client/dist` in this repository,
+/// found from where the server was compiled so it works from any working directory.
+/// Deployments (the Docker image) set `STATIC_DIR` instead.
+pub fn default_static_dir() -> PathBuf {
+    PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../client/dist"))
+        .canonicalize()
+        .unwrap_or_else(|_| PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../client/dist")))
+}
+
 impl Config {
     pub fn from_env() -> Self {
         let mut providers = Vec::new();
@@ -28,7 +37,7 @@ impl Config {
             providers.push(Provider::github(id, secret));
         }
         Self {
-            static_dir: PathBuf::from(env("STATIC_DIR").unwrap_or_else(|| "client/dist".into())),
+            static_dir: env("STATIC_DIR").map(PathBuf::from).unwrap_or_else(default_static_dir),
             dev_login: env("DEV_LOGIN").is_some_and(|v| v == "true"),
             world_seed: Some(env("WORLD_SEED").and_then(|s| s.parse().ok()).unwrap_or(1)),
             database_url: env("DATABASE_URL"),
@@ -50,5 +59,17 @@ impl Config {
             public_url: "http://localhost:8080".into(),
             providers: Vec::new(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_default_static_dir_does_not_depend_on_the_working_directory() {
+        let dir = default_static_dir();
+        assert!(dir.is_absolute(), "{dir:?} would be looked up relative to wherever the server was started");
+        assert!(dir.ends_with("client/dist"));
     }
 }

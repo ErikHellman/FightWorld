@@ -16,6 +16,12 @@ async fn main() {
         config.database_url.is_some(),
         config.public_url
     );
+    if !config.static_dir.join("index.html").is_file() {
+        tracing::error!(
+            "no client found in {}: every page will be a 404. Build it with `npm install && npm run build` in client/, or set STATIC_DIR",
+            config.static_dir.display()
+        );
+    }
     let router = match app(config).await {
         Ok(router) => router,
         Err(error) => {
