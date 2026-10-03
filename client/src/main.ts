@@ -1,26 +1,162 @@
+import { devLogin, fetchMe, fetchProviders, logout, saveCharacter } from "./api";
 import { loadAssets } from "./assets/load";
 import { startGame } from "./game/game";
+import type { Appearance } from "./protocol/Appearance";
+import type { Character } from "./protocol/Character";
 import type { ClassId } from "./protocol/ClassId";
+import type { Gender } from "./protocol/Gender";
+import type { Me } from "./protocol/Me";
+import { authErrorMessage } from "./ui/messages";
+import { type Preview, createPreview } from "./ui/preview";
 
-const form = document.getElementById("login") as HTMLFormElement;
-const nameInput = document.getElementById("name") as HTMLInputElement;
-const classSelect = document.getElementById("class") as HTMLSelectElement;
-const error = document.getElementById("error") as HTMLParagraphElement;
-const canvas = document.getElementById("game") as HTMLCanvasElement;
+const CLASSES: ClassId[] = ["Knight", "Barbarian", "Rogue", "Ranger", "Engineer", "Mage", "Druid"];
+
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+const menu = $("menu");
+const error = $("error");
+const sections = { signin: $("signin"), create: $("create"), lobby: $("lobby") };
+const canvas = $<HTMLCanvasElement>("game");
+const nameInput = $<HTMLInputElement>("name");
+const classSelect = $<HTMLSelectElement>("class");
+const genderSelect = $<HTMLSelectElement>("gender");
+const headgear = $<HTMLInputElement>("headgear");
+const back = $<HTMLInputElement>("back");
+const createForm = $<HTMLFormElement>("create-form");
+const cancelCreate = $<HTMLButtonElement>("cancel-create");
 
 const assets = loadAssets();
+let preview: Preview | null = null;
+let current: Me | null = null;
 
-form.addEventListener("submit", async (e) => {
-  e.preventDefault();
+for (const cls of CLASSES) classSelect.add(new Option(cls, cls));
+
+function show(section: keyof typeof sections): void {
+  menu.hidden = false;
+  for (const [name, element] of Object.entries(sections)) element.hidden = name !== section;
+  if (section !== "create" && preview) {
+    preview.dispose();
+    preview = null;
+  }
+}
+
+function fail(err: unknown): void {
+  error.textContent = err instanceof Error ? err.message : String(err);
+}
+
+/** Runs a UI action, showing whatever goes wrong instead of failing silently. */
+async function attempt(action: () => Promise<void>): Promise<void> {
   error.textContent = "";
   try {
-    const loaded = await assets;
-    form.hidden = true;
-    startGame(canvas, nameInput.value, classSelect.value as ClassId, loaded, (reason) => {
-      error.textContent = reason;
-      form.hidden = false;
-    });
+    await action();
   } catch (err) {
-    error.textContent = `Could not load game assets: ${String(err)}`;
+    fail(err);
   }
+}
+
+function formAppearance(): Appearance {
+  const scheme = createForm.querySelector<HTMLInputElement>('input[name="scheme"]:checked');
+  return {
+    class: classSelect.value as ClassId,
+    color_scheme: Number(scheme?.value ?? 0),
+    show_headgear: headgear.checked,
+    show_back: back.checked,
+  };
+}
+
+async function showSignIn(): Promise<void> {
+  show("signin");
+  const providers = await fetchProviders();
+  const list = $("providers");
+  list.replaceChildren();
+  for (const provider of providers) {
+    if (provider.id === "dev") continue;
+    const link = document.createElement("a");
+    link.className = "provider";
+    link.href = `/auth/${encodeURIComponent(provider.id)}/login`;
+    link.textContent = `Sign in with ${provider.name}`;
+    list.append(link);
+  }
+  $("dev").hidden = !providers.some((p) => p.id === "dev");
+  if (providers.length === 0) fail("No sign-in method is configured on this server.");
+}
+
+async function showCreate(existing: Character | null): Promise<void> {
+  show("create");
+  cancelCreate.hidden = existing === null;
+  if (existing) {
+    nameInput.value = existing.name;
+    classSelect.value = existing.appearance.class;
+    genderSelect.value = existing.gender;
+    headgear.checked = existing.appearance.show_headgear;
+    back.checked = existing.appearance.show_back;
+    const scheme = createForm.querySelector<HTMLInputElement>(`input[name="scheme"][value="${existing.appearance.color_scheme}"]`);
+    if (scheme) scheme.checked = true;
+  }
+  const loaded = await assets;
+  preview = createPreview($<HTMLCanvasElement>("preview"), loaded.characters);
+  preview.show(formAppearance());
+}
+
+function showLobby(me: Me): void {
+  show("lobby");
+  const c = me.character!;
+  $("who").textContent = `${c.name} the ${c.appearance.class}, signed in as ${me.display_name}.`;
+}
+
+async function refresh(): Promise<void> {
+  current = await fetchMe();
+  if (!current) await showSignIn();
+  else if (!current.character) await showCreate(null);
+  else showLobby(current);
+}
+
+createForm.addEventListener("input", () => preview?.show(formAppearance()));
+
+createForm.addEventListener("submit", (e) => {
+  e.preventDefault();
+  void attempt(async () => {
+    await saveCharacter({ name: nameInput.value, gender: genderSelect.value as Gender, appearance: formAppearance() });
+    await refresh();
+  });
+});
+
+cancelCreate.addEventListener("click", () => void attempt(refresh));
+
+$("dev").addEventListener("submit", (e) => {
+  e.preventDefault();
+  void attempt(async () => {
+    await devLogin($<HTMLInputElement>("dev-name").value);
+    await refresh();
+  });
+});
+
+$("reroll").addEventListener("click", () => void attempt(() => showCreate(current?.character ?? null)));
+
+$("signout").addEventListener("click", () =>
+  void attempt(async () => {
+    await logout();
+    await refresh();
+  }),
+);
+
+$("play").addEventListener("click", () =>
+  void attempt(async () => {
+    const loaded = await assets;
+    menu.hidden = true;
+    startGame(canvas, loaded, (reason) => {
+      // Back to the menu; the session may have ended, so ask the server again.
+      void attempt(async () => {
+        await refresh();
+        fail(reason);
+      });
+    });
+  }),
+);
+
+const params = new URLSearchParams(location.search);
+const authError = authErrorMessage(params.get("auth_error"));
+if (params.has("auth_error")) history.replaceState(null, "", location.pathname);
+void attempt(async () => {
+  await refresh();
+  if (authError) fail(authError);
 });

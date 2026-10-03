@@ -9,6 +9,43 @@
     "Mage": "characters/Mage.glb",
     "Druid": "characters/Druid.glb"
   },
+  "character_textures": {
+    "Knight": [
+      "characters/knight_texture_alt_A.png",
+      "characters/knight_texture_alt_B.png",
+      "characters/knight_texture_alt_C.png"
+    ],
+    "Barbarian": [
+      "characters/barbarian_texture_alt_A.png",
+      "characters/barbarian_texture_alt_B.png",
+      "characters/barbarian_texture_alt_C.png"
+    ],
+    "Rogue": [
+      "characters/rogue_texture_alt_A.png",
+      "characters/rogue_texture_alt_B.png",
+      "characters/rogue_texture_alt_C.png"
+    ],
+    "Ranger": [
+      "characters/ranger_texture_alt_A.png",
+      "characters/ranger_texture_alt_B.png",
+      "characters/ranger_texture_alt_C.png"
+    ],
+    "Engineer": [
+      "characters/engineer_texture_alt_A.png",
+      "characters/engineer_texture_alt_B.png",
+      "characters/engineer_texture_alt_C.png"
+    ],
+    "Mage": [
+      "characters/mage_texture_alt_A.png",
+      "characters/mage_texture_alt_B.png",
+      "characters/mage_texture_alt_C.png"
+    ],
+    "Druid": [
+      "characters/druid_texture_alt_A.png",
+      "characters/druid_texture_alt_B.png",
+      "characters/druid_texture_alt_C.png"
+    ]
+  },
   "animations": [
     "animations/Rig_Medium_General.glb",
     "animations/Rig_Medium_MovementBasic.glb"

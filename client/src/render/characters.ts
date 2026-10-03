@@ -3,6 +3,7 @@ import type { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { clone as cloneSkinned } from "three/addons/utils/SkeletonUtils.js";
 import type { Manifest } from "../assets/manifest";
 import type { ClassId } from "../protocol/ClassId";
+import { partVisible } from "./appearance";
 import type { EntityView, ViewFactory } from "./entityView";
 
 const IDLE = "Idle_A";
@@ -39,13 +40,19 @@ class CharacterView implements EntityView {
   }
 }
 
-/** Loads every class model and the shared Rig_Medium clips once, then clones per entity. */
+/** Loads every class model, its colour schemes and the shared Rig_Medium clips once, then clones per entity. */
 export async function loadCharacterFactory(manifest: Manifest, loader: GLTFLoader): Promise<ViewFactory> {
   const clips = new Map<string, THREE.AnimationClip>();
   const classes = Object.keys(manifest.characters) as ClassId[];
-  const [animFiles, models] = await Promise.all([
+  const textureLoader = new THREE.TextureLoader();
+  const [animFiles, models, textures] = await Promise.all([
     Promise.all(manifest.animations.map((path) => loader.loadAsync(`/assets/${path}`))),
     Promise.all(classes.map((cls) => loader.loadAsync(`/assets/${manifest.characters[cls]}`))),
+    Promise.all(
+      classes.map((cls) =>
+        Promise.all((manifest.character_textures[cls] ?? []).map((path) => textureLoader.loadAsync(`/assets/${path}`))),
+      ),
+    ),
   ]);
   for (const file of animFiles) {
     for (const clip of file.animations) clips.set(clip.name, clip);
@@ -55,7 +62,38 @@ export async function loadCharacterFactory(manifest: Manifest, loader: GLTFLoade
   }
 
   const templates = new Map<ClassId, THREE.Object3D>();
-  classes.forEach((cls, i) => templates.set(cls, models[i].scene));
+  const schemes = new Map<ClassId, THREE.Texture[]>();
+  classes.forEach((cls, i) => {
+    templates.set(cls, models[i].scene);
+    for (const texture of textures[i]) {
+      // Match how GLTFLoader sets up the texture inside the model.
+      texture.flipY = false;
+      texture.colorSpace = THREE.SRGBColorSpace;
+    }
+    schemes.set(cls, textures[i]);
+  });
 
-  return (cls) => new CharacterView(cloneSkinned(templates.get(cls)!), clips);
+  // One recoloured material per (original material, scheme), shared by every character using it.
+  const recoloured = new Map<string, THREE.Material>();
+
+  return (appearance) => {
+    const model = cloneSkinned(templates.get(appearance.class)!);
+    const texture = schemes.get(appearance.class)?.[appearance.color_scheme - 1];
+    model.traverse((node) => {
+      if (!(node instanceof THREE.Mesh)) return;
+      node.visible = partVisible(node.name, appearance);
+      if (!texture) return;
+      const base = node.material as THREE.MeshStandardMaterial;
+      const key = `${base.uuid}:${appearance.color_scheme}`;
+      let material = recoloured.get(key);
+      if (!material) {
+        const copy = base.clone();
+        copy.map = texture;
+        material = copy;
+        recoloured.set(key, material);
+      }
+      node.material = material;
+    });
+    return new CharacterView(model, clips);
+  };
 }

@@ -8,18 +8,52 @@
   </head>
   <body>
     <canvas id="game"></canvas>
-    <form id="login">
+    <main id="menu">
       <h1>FightWorld</h1>
-      <label>Name <input id="name" maxlength="16" autocomplete="off" required /></label>
-      <label>Class
-        <select id="class">
-          <option>Knight</option><option>Barbarian</option><option>Rogue</option><option>Ranger</option>
-          <option>Engineer</option><option>Mage</option><option>Druid</option>
-        </select>
-      </label>
-      <button type="submit">Enter the world</button>
       <p id="error" role="alert"></p>
-    </form>
+
+      <section id="signin" hidden>
+        <p>Sign in to play.</p>
+        <div id="providers"></div>
+        <form id="dev" hidden>
+          <label>Dev name <input id="dev-name" maxlength="16" autocomplete="off" required /></label>
+          <button type="submit">Dev sign in</button>
+        </form>
+      </section>
+
+      <section id="create" hidden>
+        <canvas id="preview"></canvas>
+        <form id="create-form">
+          <label>Name <input id="name" minlength="2" maxlength="16" autocomplete="off" required /></label>
+          <label>Class <select id="class"></select></label>
+          <label>Pronoun
+            <select id="gender">
+              <option value="She">She</option>
+              <option value="He">He</option>
+              <option value="They" selected>They</option>
+            </select>
+          </label>
+          <fieldset>
+            <legend>Colours</legend>
+            <label><input type="radio" name="scheme" value="0" checked /> Classic</label>
+            <label><input type="radio" name="scheme" value="1" /> A</label>
+            <label><input type="radio" name="scheme" value="2" /> B</label>
+            <label><input type="radio" name="scheme" value="3" /> C</label>
+          </fieldset>
+          <label class="check"><input id="headgear" type="checkbox" checked /> Headgear</label>
+          <label class="check"><input id="back" type="checkbox" checked /> Cape or pack</label>
+          <button type="submit">Create character</button>
+          <button id="cancel-create" type="button" hidden>Keep my current character</button>
+        </form>
+      </section>
+
+      <section id="lobby" hidden>
+        <p id="who"></p>
+        <button id="play" type="button">Enter the world</button>
+        <button id="reroll" type="button" class="quiet">Create a new character</button>
+        <button id="signout" type="button" class="quiet">Sign out</button>
+      </section>
+    </main>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

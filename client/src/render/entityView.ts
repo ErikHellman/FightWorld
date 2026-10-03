@@ -1,5 +1,5 @@
 import type * as THREE from "three";
-import type { ClassId } from "../protocol/ClassId";
+import type { Appearance } from "../protocol/Appearance";
 
 export interface EntityView {
   object: THREE.Object3D;
@@ -7,4 +7,4 @@ export interface EntityView {
   update(dt: number): void;
 }
 
-export type ViewFactory = (cls: ClassId) => EntityView;
+export type ViewFactory = (appearance: Appearance) => EntityView;

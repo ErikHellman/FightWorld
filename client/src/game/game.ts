@@ -1,6 +1,5 @@
 import type { Assets } from "../assets/load";
 import { Connection } from "../net/connection";
-import type { ClassId } from "../protocol/ClassId";
 import type { ServerMsg } from "../protocol/ServerMsg";
 import type { EntityView } from "../render/entityView";
 import { type GameScene, createScene } from "../render/scene";
@@ -18,13 +17,7 @@ interface Remote {
   buffer: SnapshotBuffer;
 }
 
-export function startGame(
-  canvas: HTMLCanvasElement,
-  name: string,
-  cls: ClassId,
-  assets: Assets,
-  onRejected: (reason: string) => void,
-): void {
+export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (reason: string) => void): void {
   const input = new Input(canvas);
   let stopped = false;
   // The server closes the socket right after a rejection; keep the first reason.
@@ -33,9 +26,9 @@ export function startGame(
     stopped = true;
     input.dispose();
     world?.dispose();
-    onRejected(reason);
+    onEnded(reason);
   });
-  const conn = new Connection({ type: "Hello", name, class: cls });
+  const conn = new Connection();
 
   let world: GameScene | null = null;
   let env: MoveEnv | null = null;
@@ -62,7 +55,7 @@ export function startGame(
         break;
       case "Spawned": {
         if (!world) break;
-        const view = assets.characters(msg.info.class);
+        const view = assets.characters(msg.info.appearance);
         world.scene.add(view.object);
         if (msg.info.id === myId) myView = view;
         else remotes.set(msg.info.id, { view, buffer: new SnapshotBuffer() });

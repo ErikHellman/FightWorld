@@ -72,6 +72,15 @@ const files = new Map();
 const add = (from, to) => files.set(to, from);
 
 for (const c of CLASSES) add(`KayKit Adventurers 2.0/Characters/gltf/${c}.glb`, `characters/${c}.glb`);
+const TEXTURE_VARIANTS = ["A", "B", "C"];
+const characterTextures = {};
+for (const c of CLASSES) {
+  characterTextures[c] = TEXTURE_VARIANTS.map((v) => {
+    const file = `${c.toLowerCase()}_texture_alt_${v}.png`;
+    add(`KayKit Adventurers 2.0/Textures/${file}`, `characters/${file}`);
+    return `characters/${file}`;
+  });
+}
 for (const a of ANIMATIONS) {
   add(`KayKit Character Animations 1.1/Animations/gltf/Rig_Medium/${a}.glb`, `animations/${a}.glb`);
 }
@@ -112,6 +121,7 @@ for (const [to, from] of files) {
 const manifest = {
   license: "KayKit assets by Kay Lousberg (www.kaylousberg.com), CC0",
   characters: Object.fromEntries(CLASSES.map((c) => [c, `characters/${c}.glb`])),
+  character_textures: characterTextures,
   animations: ANIMATIONS.map((a) => `animations/${a}.glb`),
   models,
 };
