@@ -67,6 +67,9 @@ const SNAPSHOT_RESERVE: usize = 448;
 const MAX_STARVED_TICKS: u32 = 200;
 /// Ticks between saves of everyone online (one minute).
 const SAVE_EVERY_TICKS: u32 = 60 * TICK_RATE;
+/// Orders one connection may give per tick; the rest are dropped. Every drop or pick-up becomes
+/// an event for everyone, so an unthrottled client could flood the world with them.
+const MAX_ORDERS_PER_TICK: u8 = 4;
 
 struct Client {
     /// `None` while the player is away and the character lingers.
@@ -77,6 +80,8 @@ struct Client {
     name_key: String,
     /// Consecutive ticks on which there was no room for a snapshot.
     starved_ticks: u32,
+    /// Orders given since the last tick.
+    orders: u8,
 }
 
 #[derive(Debug, PartialEq)]
@@ -157,7 +162,11 @@ impl Game {
                 }
             }
             Command::Order { conn, order } => {
-                if let Some(id) = self.playing(conn) {
+                if let Some(id) = self.playing(conn)
+                    && let Some(client) = self.clients.get_mut(&id)
+                    && client.orders < MAX_ORDERS_PER_TICK
+                {
+                    client.orders += 1;
                     self.world.order(id, order);
                 }
             }
@@ -214,7 +223,7 @@ impl Game {
             _ => progress,
         };
         let id = self.world.join(&character.name, character.appearance, progress);
-        let client = Client { out: Some(out), conn, account_id, name_key: key, starved_ticks: 0 };
+        let client = Client { out: Some(out), conn, account_id, name_key: key, starved_ticks: 0, orders: 0 };
         self.clients.insert(id, client);
         self.welcome(id, character);
         let info = self.world.info(id).expect("player was just added");
@@ -313,6 +322,9 @@ impl Game {
 
     fn step(&mut self) {
         self.world.tick();
+        for client in self.clients.values_mut() {
+            client.orders = 0;
+        }
         let roster = self.world.drain_roster();
         for info in roster.spawned {
             self.broadcast(&ServerMsg::Spawned { info });
@@ -452,6 +464,26 @@ mod tests {
 
     fn shield_worn(game: &Game, id: EntityId) -> bool {
         game.world.inventory(id).expect("in the world").offhand.is_some()
+    }
+
+    #[test]
+    fn orders_beyond_four_per_tick_are_dropped() {
+        let mut game = game();
+        let (id, _a) = join(&mut game, 1, Progress::new(ClassId::Knight));
+        let conn = game.clients[&id].conn;
+        for key in ["gem", "small_gem", "large_gem", "fang", "copper_bar", "silver_bar"] {
+            let item = fightworld_game::items::defs::find(key).expect("a known item");
+            game.world.give(id, item, 1);
+        }
+        let held = |game: &Game| game.world.inventory(id).expect("in the world").slots.iter().flatten().count();
+        assert_eq!(held(&game), 6);
+        for slot in 0..6 {
+            game.handle(Command::Order { conn, order: Order::Drop(slot) });
+        }
+        assert_eq!(held(&game), 2, "only four orders got through");
+        game.step();
+        game.handle(Command::Order { conn, order: Order::Drop(4) });
+        assert_eq!(held(&game), 1, "the budget comes back with the next tick");
     }
 
     #[test]

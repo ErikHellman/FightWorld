@@ -54,6 +54,9 @@ export class Drops {
       return;
     }
     if (event.type !== "Dropped") return;
+    // A repeated Dropped for the same id must not leave the first one's object in the scene.
+    const old = this.drops.get(event.id);
+    if (old) this.scene.remove(old.object);
     const item = event.item === null ? undefined : this.items()[event.item];
     const model = item ? item.model : coinModel(event.gold);
     const label = item ? itemLabel(item, event.count) : `${event.gold} gold`;

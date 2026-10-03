@@ -22,6 +22,9 @@ function cell(parent: HTMLElement, item: ItemInfo | undefined, count: number, ca
   const el = document.createElement("button");
   el.className = "inv-cell";
   el.type = "button";
+  // A clicked cell must not keep focus, or the next Space (dodge) would click it again.
+  el.tabIndex = -1;
+  el.onmousedown = (e) => e.preventDefault();
   if (item) {
     el.style.borderColor = RARITY_COLORS[item.rarity];
     el.title = `${item.name} (${item.rarity})\n${item.effect}\nWorth ${item.value} gold`;

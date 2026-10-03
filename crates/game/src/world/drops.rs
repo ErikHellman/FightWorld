@@ -6,6 +6,7 @@ use fightworld_protocol::{Body, EntityId, EquipSlot, Event, InventoryView, ItemI
 
 use super::World;
 use crate::combat::defs::MAX_RESOURCE;
+use crate::items::inventory::Inventory;
 use crate::items::loot::{death_losses, monster_loot};
 use crate::movement::TICK_DT;
 
@@ -40,6 +41,11 @@ impl GroundDrop {
             count: self.stack.map_or(0, |s| s.count),
         }
     }
+}
+
+/// Whether changing from `before` to `after` gear would take away at least the health `hp` left.
+fn would_kill(before: &Inventory, after: &Inventory, hp: f32) -> bool {
+    hp + (after.bonus().health - before.bonus().health) < 1.0
 }
 
 /// What a player asks to do with their belongings.
@@ -116,13 +122,33 @@ impl World {
         if !f.alive() {
             return;
         }
-        let (x, z) = (f.x, f.z);
+        let (x, z, hp) = (f.x, f.z, f.hp);
         let Some(pilot) = self.pilots.get_mut(&id) else { return };
         let held = (pilot.inventory.weapon, pilot.inventory.offhand);
+        let class = appearance.class;
         let changed = match order {
             Order::PickUp => return self.pick_up(id, x, z),
-            Order::Equip(slot) => pilot.inventory.equip(usize::from(slot), appearance.class),
-            Order::Unequip(slot) => pilot.inventory.unequip(slot),
+            Order::Equip(slot) => {
+                let slot = usize::from(slot);
+                let mut probe = pilot.inventory.clone();
+                // Gear that holds a hurt player up cannot be swapped for worse: the lost health is
+                // never made up, and flooring at 1 hp would make toggling an endless heal.
+                if !probe.equip(slot, class) || would_kill(&pilot.inventory, &probe, hp) {
+                    return;
+                }
+                pilot.inventory = probe;
+                true
+            }
+            // A character always holds a weapon; swapping one for another goes through Equip.
+            Order::Unequip(EquipSlot::Weapon) => false,
+            Order::Unequip(slot) => {
+                let mut probe = pilot.inventory.clone();
+                if !probe.unequip(slot) || would_kill(&pilot.inventory, &probe, hp) {
+                    return;
+                }
+                pilot.inventory = probe;
+                true
+            }
             Order::Drop(slot) => match pilot.inventory.take(usize::from(slot)) {
                 Some(stack) => {
                     self.put_on_ground(x, z, 0, Some(stack));
@@ -146,33 +172,45 @@ impl World {
         }
     }
 
-    /// Takes the nearest drop within reach, if it fits.
+    /// Takes the nearest drop within reach that fits: gold always does, an item if the bags take all of it.
     fn pick_up(&mut self, id: EntityId, x: f32, z: f32) {
-        let nearest = self
+        let Some(pilot) = self.pilots.get_mut(&id) else { return };
+        let mut candidates: Vec<(f32, usize)> = self
             .drops
             .iter()
             .enumerate()
             .map(|(i, d)| ((d.x - x).hypot(d.z - z), i))
             .filter(|(distance, _)| *distance <= PICKUP_RANGE)
-            .min_by(|a, b| a.0.total_cmp(&b.0));
-        let (Some((_, i)), Some(pilot)) = (nearest, self.pilots.get_mut(&id)) else { return };
-        let drop = &self.drops[i];
-        if let Some(stack) = drop.stack {
-            let mut probe = pilot.inventory.clone();
-            if probe.add(stack.item, stack.count) > 0 {
-                return;
+            .collect();
+        candidates.sort_by(|a, b| a.0.total_cmp(&b.0));
+        for (_, i) in candidates {
+            let drop = &self.drops[i];
+            if let Some(stack) = drop.stack {
+                let mut probe = pilot.inventory.clone();
+                if probe.add(stack.item, stack.count) > 0 {
+                    continue;
+                }
+                pilot.inventory = probe;
             }
-            pilot.inventory = probe;
+            pilot.inventory.add_gold(drop.gold);
+            let gone = self.drops.swap_remove(i);
+            self.events.push(Event::DropGone { id: gone.id });
+            self.dirty.insert(id);
+            return;
         }
-        pilot.inventory.add_gold(drop.gold);
-        let gone = self.drops.swap_remove(i);
-        self.events.push(Event::DropGone { id: gone.id });
-        self.dirty.insert(id);
     }
 
     fn drink(&mut self, id: EntityId, kind: PotionKind) {
         let (Some(f), Some(pilot)) = (self.fighters.get_mut(&id), self.pilots.get_mut(&id)) else { return };
         if pilot.potion_cooldown > 0.0 {
+            return;
+        }
+        // A potion drunk at a full bar would be wasted: keep it, and start no cooldown.
+        let full = match kind {
+            PotionKind::Health => f.hp >= f.max_hp,
+            PotionKind::Resource => f.resource >= MAX_RESOURCE,
+        };
+        if full {
             return;
         }
         let Some(amount) = pilot.inventory.take_potion(kind) else { return };

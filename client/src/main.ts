@@ -114,6 +114,9 @@ createForm.addEventListener("input", () => preview?.show(formAppearance()));
 
 createForm.addEventListener("submit", (e) => {
   e.preventDefault();
+  const old = current?.character;
+  if (old && !confirm(`Creating a new character replaces ${old.name}: their level, gold and gear are lost. Continue?`))
+    return;
   void attempt(async () => {
     await saveCharacter({ name: nameInput.value, gender: genderSelect.value as Gender, appearance: formAppearance() });
     await refresh();

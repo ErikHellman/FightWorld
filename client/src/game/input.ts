@@ -42,7 +42,8 @@ export class Input {
       "keydown",
       (e) => {
         if (e.repeat) return;
-        if (["KeyF", "KeyI", "Digit1", "Digit2"].includes(e.code)) this.onKey(e.code);
+        const plain = !e.ctrlKey && !e.metaKey && !e.altKey;
+        if (plain && ["KeyF", "KeyI", "Digit1", "Digit2"].includes(e.code)) this.onKey(e.code);
         if (e.code === "ShiftLeft" || e.code === "ShiftRight") this.startTurning();
         else if (e.code === "KeyQ") this.actions.press("Skill2");
         else if (e.code === "KeyE") this.actions.press("Skill3");

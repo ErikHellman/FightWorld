@@ -39,12 +39,7 @@ async fn main() {
     let addr = SocketAddr::from(([0, 0, 0, 0], port));
     let listener = tokio::net::TcpListener::bind(addr).await.expect("bind port");
     tracing::info!("listening on {addr}");
-    axum::serve(listener, router)
-        .with_graceful_shutdown(async {
-            let _ = tokio::signal::ctrl_c().await;
-        })
-        .await
-        .expect("server error");
+    axum::serve(listener, router).with_graceful_shutdown(shutdown_signal()).await.expect("server error");
 
     let (reply, saved) = tokio::sync::oneshot::channel();
     if game.send(Command::SaveAll { reply }).await.is_ok() {
@@ -56,4 +51,29 @@ async fn main() {
     } else {
         tracing::error!("stopped, but saves may not have been written");
     }
+}
+
+/// Resolves on Ctrl-C, or on SIGTERM, which is what Docker sends to stop a container.
+async fn shutdown_signal() {
+    let ctrl_c = async {
+        let _ = tokio::signal::ctrl_c().await;
+    };
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{SignalKind, signal};
+        match signal(SignalKind::terminate()) {
+            Ok(mut terminate) => {
+                tokio::select! {
+                    () = ctrl_c => {}
+                    _ = terminate.recv() => {}
+                }
+            }
+            Err(error) => {
+                tracing::warn!("cannot listen for SIGTERM: {error}");
+                ctrl_c.await;
+            }
+        }
+    }
+    #[cfg(not(unix))]
+    ctrl_c.await;
 }

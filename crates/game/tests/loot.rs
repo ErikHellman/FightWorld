@@ -248,19 +248,40 @@ fn toggling_gear_does_not_heal() {
 }
 
 #[test]
-fn taking_off_a_shield_never_kills() {
+fn taking_off_gear_that_would_kill_is_refused() {
     let mut w = world();
     let me = join(&mut w, ClassId::Knight, 0.0, 0.0);
-    w.give(me, id("tower_shield"), 1);
-    w.order(me, Order::Equip(slot_of(&w, me, id("tower_shield"))));
+    let shield = id("tower_shield");
+    w.give(me, shield, 1);
+    w.order(me, Order::Equip(slot_of(&w, me, shield)));
     let max = w.info(me).unwrap().max_hp;
     w.strike(me, f32::from(max) - 5.0);
     assert_eq!(state(&w, me).hp, 5);
     w.drain_events();
-    w.order(me, Order::Unequip(EquipSlot::OffHand));
-    assert_eq!(state(&w, me).hp, 1, "the missing health is kept, but never fatal");
+    // Repeatedly toggling must never raise health: the shield stays on while it holds the player up.
+    for _ in 0..3 {
+        w.order(me, Order::Unequip(EquipSlot::OffHand));
+        assert_eq!(bag(&w, me).offhand, Some(shield), "refused: the shield stays worn");
+        assert_eq!(state(&w, me).hp, 5);
+        w.order(me, Order::Equip(0));
+        assert_eq!(state(&w, me).hp, 5);
+    }
     assert!(!w.drain_events().iter().any(|e| matches!(e, Event::Died { id, .. } if *id == me)));
-    assert!(w.self_state(me).unwrap().speed_factor > 0.0, "still alive");
+}
+
+#[test]
+fn a_swap_that_would_kill_is_refused_too() {
+    let mut w = world();
+    let me = join(&mut w, ClassId::Knight, 0.0, 0.0);
+    let (tower, round) = (id("tower_shield"), id("round_shield"));
+    w.give(me, tower, 1);
+    w.give(me, round, 1);
+    w.order(me, Order::Equip(slot_of(&w, me, tower)));
+    let max = w.info(me).unwrap().max_hp;
+    w.strike(me, f32::from(max) - 5.0);
+    w.order(me, Order::Equip(slot_of(&w, me, round)));
+    assert_eq!(bag(&w, me).offhand, Some(tower));
+    assert_eq!(state(&w, me).hp, 5);
 }
 
 #[test]
@@ -275,4 +296,46 @@ fn a_trinket_changing_max_health_is_announced() {
     assert_eq!(told.iter().find(|i| i.id == me).map(|i| i.max_hp), Some(before + 10));
     w.order(me, Order::Unequip(EquipSlot::Trinket));
     assert_eq!(w.drain_changed().iter().find(|i| i.id == me).map(|i| i.max_hp), Some(before));
+}
+
+#[test]
+fn a_full_bag_does_not_stop_picking_up_gold() {
+    let mut w = world();
+    let me = join(&mut w, ClassId::Rogue, 0.0, 0.0);
+    w.give(me, id("gem"), 1);
+    w.order(me, Order::Drop(0)); // a gem at the player's feet
+    for _ in 0..INVENTORY_SLOTS {
+        w.give(me, id("copper_bar"), 5);
+    }
+    let other = join(&mut w, ClassId::Knight, 2.0, 0.0);
+    w.give_gold(other, 100);
+    w.strike(other, 1e6); // half their gold lands 2 units away
+    w.drain_events();
+    let before = bag(&w, me).gold;
+    w.order(me, Order::PickUp);
+    assert_eq!(bag(&w, me).gold, before + 50, "the gold fits though the nearer gem does not");
+    assert_eq!(dropped(&w.drop_events()).iter().filter(|d| d.4 == Some(id("gem"))).count(), 1);
+}
+
+#[test]
+fn potions_are_not_wasted_on_a_full_bar() {
+    let mut w = world();
+    let me = join(&mut w, ClassId::Knight, 0.0, 0.0);
+    w.give(me, id("health_potion"), 1);
+    w.give(me, id("resource_potion"), 1);
+    let before = bag(&w, me);
+    w.order(me, Order::UsePotion(PotionKind::Health));
+    w.order(me, Order::UsePotion(PotionKind::Resource));
+    assert_eq!(bag(&w, me), before, "nothing is used up");
+    assert_eq!(w.self_state(me).unwrap().potion_cooldown, 0.0, "and no cooldown starts");
+}
+
+#[test]
+fn the_weapon_cannot_be_taken_off() {
+    let mut w = world();
+    let me = join(&mut w, ClassId::Knight, 0.0, 0.0);
+    let before = bag(&w, me);
+    w.order(me, Order::Unequip(EquipSlot::Weapon));
+    assert_eq!(bag(&w, me), before);
+    assert_eq!(bag(&w, me).weapon, Some(starter_weapon(ClassId::Knight)));
 }
