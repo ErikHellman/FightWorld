@@ -2,37 +2,106 @@ import * as THREE from "three";
 import type { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { clone as cloneSkinned } from "three/addons/utils/SkeletonUtils.js";
 import type { Manifest } from "../assets/manifest";
+import type { Anim } from "../protocol/Anim";
 import type { ClassId } from "../protocol/ClassId";
 import { partVisible } from "./appearance";
 import type { EntityView, ViewFactory } from "./entityView";
+import { LOADOUT } from "./loadout";
+import type { PropLibrary } from "./props";
 
 const IDLE = "Idle_A";
 const RUN = "Running_A";
-const FADE_SECONDS = 0.15;
+const DEATH = "Death_A";
+const FADE = 0.15;
+const QUICK_FADE = 0.06;
+/** Action clips are sped up so none outlasts the server's lock by much. */
+const MAX_ACTION_SECONDS = 0.7;
+
+const ACTION_CLIPS: Record<Anim, string> = {
+  Slash: "Melee_1H_Attack_Slice_Diagonal",
+  Chop: "Melee_1H_Attack_Chop",
+  Spin: "Melee_2H_Attack_Spin",
+  Stab: "Melee_1H_Attack_Stab",
+  Block: "Melee_Block",
+  Bow: "Ranged_Bow_Release",
+  Gun: "Ranged_2H_Shoot",
+  Cast: "Ranged_Magic_Shoot",
+  CastLong: "Ranged_Magic_Spellcasting",
+  Throw: "Throw",
+  Dodge: "Dodge_Forward",
+};
+
+// GLTFLoader strips the dot from the KayKit bone names "handslot.r" / "handslot.l".
+const HAND_BONES = { right: "handslotr", left: "handslotl" } as const;
 
 class CharacterView implements EntityView {
   object: THREE.Object3D;
   private mixer: THREE.AnimationMixer;
+  private clips: Map<string, THREE.AnimationClip>;
   private idle: THREE.AnimationAction;
   private run: THREE.AnimationAction;
+  /** The looping animation wanted right now: idle or run. */
+  private base: THREE.AnimationAction;
+  /** The action or death animation playing over the base, if any. */
+  private overlay: THREE.AnimationAction | null = null;
   private moving = false;
+  private dead = false;
 
   constructor(model: THREE.Object3D, clips: Map<string, THREE.AnimationClip>) {
     this.object = new THREE.Group();
     this.object.add(model);
+    this.clips = clips;
     this.mixer = new THREE.AnimationMixer(model);
     this.idle = this.mixer.clipAction(clips.get(IDLE)!);
     this.run = this.mixer.clipAction(clips.get(RUN)!);
+    this.base = this.idle;
     this.idle.play();
+    this.mixer.addEventListener("finished", (e) => {
+      if (e.action !== this.overlay || this.dead) return;
+      this.overlay.fadeOut(FADE);
+      this.base.reset().fadeIn(FADE).play();
+      this.overlay = null;
+    });
   }
 
   setMoving(moving: boolean): void {
     if (moving === this.moving) return;
     this.moving = moving;
-    const from = moving ? this.idle : this.run;
-    const to = moving ? this.run : this.idle;
-    to.reset().play();
-    from.crossFadeTo(to, FADE_SECONDS, false);
+    const next = moving ? this.run : this.idle;
+    if (!this.overlay) {
+      this.base.fadeOut(FADE);
+      next.reset().fadeIn(FADE).play();
+    }
+    this.base = next;
+  }
+
+  private overlayWith(name: string, fade: number, seconds: number | null): void {
+    const clip = this.clips.get(name);
+    if (!clip) return;
+    const action = this.mixer.clipAction(clip);
+    action.setLoop(THREE.LoopOnce, 1);
+    action.clampWhenFinished = true;
+    action.timeScale = seconds === null ? 1 : Math.max(1, clip.duration / seconds);
+    (this.overlay ?? this.base).fadeOut(fade);
+    action.reset().fadeIn(fade).play();
+    this.overlay = action;
+  }
+
+  playAction(anim: Anim): void {
+    if (this.dead) return;
+    this.overlayWith(ACTION_CLIPS[anim], QUICK_FADE, MAX_ACTION_SECONDS);
+  }
+
+  setDead(dead: boolean): void {
+    if (dead === this.dead) return;
+    this.dead = dead;
+    if (dead) {
+      this.overlayWith(DEATH, FADE, null);
+    } else {
+      this.overlay?.fadeOut(FADE);
+      this.overlay = null;
+      this.base.reset().fadeIn(FADE).play();
+    }
   }
 
   update(dt: number): void {
@@ -41,7 +110,7 @@ class CharacterView implements EntityView {
 }
 
 /** Loads every class model, its colour schemes and the shared Rig_Medium clips once, then clones per entity. */
-export async function loadCharacterFactory(manifest: Manifest, loader: GLTFLoader): Promise<ViewFactory> {
+export async function loadCharacterFactory(manifest: Manifest, loader: GLTFLoader, props: PropLibrary): Promise<ViewFactory> {
   const clips = new Map<string, THREE.AnimationClip>();
   const classes = Object.keys(manifest.characters) as ClassId[];
   const textureLoader = new THREE.TextureLoader();
@@ -57,7 +126,7 @@ export async function loadCharacterFactory(manifest: Manifest, loader: GLTFLoade
   for (const file of animFiles) {
     for (const clip of file.animations) clips.set(clip.name, clip);
   }
-  for (const name of [IDLE, RUN]) {
+  for (const name of [IDLE, RUN, DEATH, ...Object.values(ACTION_CLIPS)]) {
     if (!clips.has(name)) throw new Error(`Animation clip ${name} not found in imported assets`);
   }
 
@@ -94,6 +163,13 @@ export async function loadCharacterFactory(manifest: Manifest, loader: GLTFLoade
       }
       node.material = material;
     });
+    // Weapons hang on the hand bones and follow every animation.
+    const held = LOADOUT[appearance.class];
+    for (const hand of ["right", "left"] as const) {
+      const weapon = held[hand] ? props.get(held[hand]) : undefined;
+      const bone = model.getObjectByName(HAND_BONES[hand]);
+      if (weapon && bone) bone.add(weapon.clone());
+    }
     return new CharacterView(model, clips);
   };
 }

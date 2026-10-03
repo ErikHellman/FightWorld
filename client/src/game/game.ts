@@ -1,8 +1,14 @@
 import type { Assets } from "../assets/load";
 import { Connection } from "../net/connection";
+import type { EntityInfo } from "../protocol/EntityInfo";
+import type { Event } from "../protocol/Event";
 import type { ServerMsg } from "../protocol/ServerMsg";
+import type { SkillInfo } from "../protocol/SkillInfo";
+import { Effects } from "../render/effects";
 import type { EntityView } from "../render/entityView";
 import { type GameScene, createScene } from "../render/scene";
+import { type Hud, createHud } from "../ui/hud";
+import { Overlay } from "../ui/overlay";
 import { firstOnly } from "./firstOnly";
 import { consumeSteps } from "./fixedStep";
 import { Input } from "./input";
@@ -11,33 +17,73 @@ import { type MoveEnv, Predictor, moveEnvFromWorld } from "./prediction";
 
 const INTERP_DELAY_MS = 100;
 const MAX_STEPS_PER_FRAME = 5;
+// Mirrors FLAG_DEAD in crates/protocol.
+const FLAG_DEAD = 1;
+/** Where nameplates and damage numbers sit above the ground. */
+const PLATE_HEIGHT = 3.3;
+const DAMAGE_HEIGHT = 2.4;
 
-interface Remote {
+interface Entity {
+  info: EntityInfo;
   view: EntityView;
   buffer: SnapshotBuffer;
+  hp: number;
+  flags: number;
+  /** The last snapshot this entity appeared in; players in stealth drop out of ours. */
+  seen: number;
+  x: number;
+  z: number;
 }
 
 export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (reason: string) => void): void {
+  const hudRoot = document.getElementById("hud") as HTMLElement;
   const input = new Input(canvas);
+  const overlay = new Overlay(hudRoot);
+  let hud: Hud | null = null;
   let stopped = false;
   // The server closes the socket right after a rejection; keep the first reason.
   // Tear everything down so a later login starts from a clean canvas.
   const end = firstOnly((reason: string) => {
     stopped = true;
     input.dispose();
+    overlay.dispose();
+    hud?.dispose();
     world?.dispose();
     onEnded(reason);
   });
   const conn = new Connection();
 
   let world: GameScene | null = null;
+  let effects: Effects | null = null;
   let env: MoveEnv | null = null;
   let myId = 0;
   let dt = 0.05;
   let speed = 0;
+  let kit: SkillInfo[] = [];
+  let maxResource = 100;
   let predictor: Predictor | null = null;
-  let myView: EntityView | null = null;
-  const remotes = new Map<number, Remote>();
+  let snapshots = 0;
+  const entities = new Map<number, Entity>();
+
+  const handleEvent = (event: Event) => {
+    switch (event.type) {
+      case "Action":
+        entities.get(event.id)?.view.playAction(event.anim);
+        break;
+      case "Damage":
+        if (world) {
+          const y = world.heightAt(event.x, event.z) + DAMAGE_HEIGHT;
+          overlay.damage(event.amount, world.toScreen(event.x, y, event.z));
+        }
+        break;
+      case "Died":
+      case "Respawned":
+        // Snapshots carry the dead flag; nothing else to do yet.
+        break;
+      default:
+        effects?.handle(event);
+    }
+  };
 
   conn.onMessage = (msg: ServerMsg) => {
     switch (msg.type) {
@@ -45,10 +91,14 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
         myId = msg.your_id;
         dt = 1 / msg.tick_rate;
         speed = msg.player_speed;
+        kit = msg.kit;
+        maxResource = msg.max_resource;
         break;
       case "World":
         env = moveEnvFromWorld(msg.world);
         world = createScene(canvas, msg.world, assets.props);
+        effects = new Effects(world.scene, world.heightAt, assets.props);
+        hud = createHud(hudRoot, kit, maxResource);
         break;
       case "Rejected":
         end(msg.reason);
@@ -57,25 +107,47 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
         if (!world) break;
         const view = assets.characters(msg.info.appearance);
         world.scene.add(view.object);
-        if (msg.info.id === myId) myView = view;
-        else remotes.set(msg.info.id, { view, buffer: new SnapshotBuffer() });
+        overlay.plate(msg.info.id, msg.info.name);
+        entities.set(msg.info.id, {
+          info: msg.info,
+          view,
+          buffer: new SnapshotBuffer(),
+          hp: msg.info.max_hp,
+          flags: 0,
+          seen: snapshots,
+          x: 0,
+          z: 0,
+        });
         break;
       }
       case "Despawned": {
-        const remote = remotes.get(msg.id);
-        if (remote && world) world.scene.remove(remote.view.object);
-        remotes.delete(msg.id);
+        const entity = entities.get(msg.id);
+        if (entity && world) world.scene.remove(entity.view.object);
+        overlay.remove(msg.id);
+        entities.delete(msg.id);
         break;
       }
+      case "Events":
+        for (const event of msg.events) handleEvent(event);
+        break;
       case "Snapshot": {
         if (!env) break;
+        snapshots += 1;
         const now = performance.now();
         for (const e of msg.entities) {
+          const entity = entities.get(e.id);
+          if (!entity) continue;
+          entity.hp = e.hp;
+          entity.flags = e.flags;
+          entity.seen = snapshots;
           if (e.id === myId) {
             if (!predictor) predictor = new Predictor(env, speed, dt, { x: e.x, z: e.z });
-            else predictor.reconcile({ x: e.x, z: e.z }, msg.last_input_seq);
+            predictor.speedFactor = msg.you.speed_factor;
+            predictor.reconcile({ x: e.x, z: e.z }, msg.last_input_seq);
+            hud?.update(e.hp, entity.info.max_hp, msg.you);
+            hud?.setDead((e.flags & FLAG_DEAD) !== 0);
           } else {
-            remotes.get(e.id)?.buffer.push({ t: now, x: e.x, z: e.z, facing: e.facing, moving: e.moving });
+            entity.buffer.push({ t: now, x: e.x, z: e.z, facing: e.facing, moving: e.moving });
           }
         }
         break;
@@ -93,8 +165,10 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
     requestAnimationFrame(frame);
     const frameDt = (now - last) / 1000;
     last = now;
+    const me = entities.get(myId);
     // Nothing to frame until the first snapshot has placed our own character.
-    if (!world || !predictor || !myView) return;
+    if (!world || !predictor || !me) return;
+    const dead = (me.flags & FLAG_DEAD) !== 0;
 
     const r = consumeSteps(acc + frameDt, dt, MAX_STEPS_PER_FRAME);
     acc = r.remainder;
@@ -102,25 +176,40 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
       const move = input.moveDir();
       aim = input.aimDir(world.camera, predictor.pos, world.heightAt(predictor.pos.x, predictor.pos.z));
       const seq = predictor.applyLocal(move.x, move.z);
-      conn.send({ type: "Input", seq, move_x: move.x, move_z: move.z, aim_x: aim.x, aim_z: aim.z, action: "None" });
+      const action = input.takeAction();
+      conn.send({ type: "Input", seq, move_x: move.x, move_z: move.z, aim_x: aim.x, aim_z: aim.z, action });
     }
+    predictor.decay(frameDt);
     const p = predictor.renderPos(acc / dt);
     const move = input.moveDir();
-    myView.object.position.set(p.x, world.heightAt(p.x, p.z), p.z);
-    myView.object.rotation.y = Math.atan2(aim.x, aim.z);
-    myView.setMoving(move.x !== 0 || move.z !== 0);
-    myView.update(frameDt);
+    me.x = p.x;
+    me.z = p.z;
+    if (!dead) me.view.object.rotation.y = Math.atan2(aim.x, aim.z);
+    me.view.setMoving(!dead && predictor.speedFactor > 0 && (move.x !== 0 || move.z !== 0));
     world.follow(p.x, p.z);
 
-    for (const remote of remotes.values()) {
-      const s = remote.buffer.sample(now - INTERP_DELAY_MS);
-      if (!s) continue;
-      remote.view.object.position.set(s.x, world.heightAt(s.x, s.z), s.z);
-      remote.view.object.rotation.y = s.facing;
-      remote.view.setMoving(s.moving);
-      remote.view.update(frameDt);
+    for (const [id, entity] of entities) {
+      if (id !== myId) {
+        const s = entity.buffer.sample(now - INTERP_DELAY_MS);
+        // Not in the latest snapshot means hidden from us (stealth).
+        entity.view.object.visible = s !== null && entity.seen === snapshots;
+        if (s) {
+          entity.x = s.x;
+          entity.z = s.z;
+          entity.view.object.rotation.y = s.facing;
+          entity.view.setMoving(s.moving);
+        }
+      }
+      const y = world.heightAt(entity.x, entity.z);
+      entity.view.object.position.set(entity.x, y, entity.z);
+      entity.view.setDead((entity.flags & FLAG_DEAD) !== 0);
+      entity.view.update(frameDt);
+      const plateAt = world.toScreen(entity.x, y + PLATE_HEIGHT, entity.z);
+      plateAt.visible &&= entity.view.object.visible;
+      overlay.place(id, plateAt, entity.hp / Math.max(1, entity.info.max_hp));
     }
 
+    effects?.update(frameDt);
     world.render(now / 1000);
   };
   requestAnimationFrame(frame);

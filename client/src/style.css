@@ -27,3 +27,41 @@ html, body { margin: 0; height: 100%; overflow: hidden; font-family: system-ui, 
 #menu button.quiet { background: transparent; color: #7a5230; border-color: #c9a36b; font-weight: 600; }
 #providers { display: flex; flex-direction: column; gap: 8px; }
 #error { color: #b3261e; min-height: 1.2em; margin-bottom: 8px !important; }
+
+#hud { position: fixed; inset: 0; pointer-events: none; user-select: none; }
+.overlay { position: absolute; inset: 0; overflow: hidden; }
+.plate { position: absolute; top: 0; left: 0; text-align: center; white-space: nowrap; }
+.plate span { font-size: 13px; font-weight: 700; color: #fff; text-shadow: 0 1px 2px #000, 0 0 3px #000; }
+.plate div { width: 64px; height: 6px; margin: 2px auto 0; background: #3b1d1d; border: 1px solid #1c0e0e; border-radius: 4px; overflow: hidden; }
+.plate i { display: block; height: 100%; background: #6bbf59; }
+.damage {
+  position: absolute; transform: translate(-50%, -50%); font-weight: 800; font-size: 18px; color: #ffe08a;
+  text-shadow: 0 1px 2px #000, 0 0 3px #000; animation: damage-rise 0.8s ease-out forwards;
+}
+@keyframes damage-rise { to { transform: translate(-50%, -260%); opacity: 0; } }
+.hud-panel {
+  position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%);
+  display: flex; flex-direction: column; gap: 8px; align-items: center;
+}
+.hud-bars { display: flex; flex-direction: column; gap: 4px; width: 320px; }
+.hud-bar { position: relative; height: 16px; background: #2a1c12; border: 2px solid #7a5230; border-radius: 9px; overflow: hidden; }
+.hud-bar i { display: block; height: 100%; }
+.hud-bar.health i { background: #d9534f; }
+.hud-bar.resource { height: 10px; }
+.hud-bar.resource i { background: #4fa3e0; }
+.hud-bar span { position: absolute; inset: 0; font-size: 11px; line-height: 16px; text-align: center; color: #fff; font-weight: 700; text-shadow: 0 1px 1px #000; }
+.hud-skills { display: flex; gap: 6px; }
+.hud-skill {
+  position: relative; width: 62px; height: 62px; box-sizing: border-box; overflow: hidden;
+  background: #fff8e7; border: 2px solid #7a5230; border-radius: 10px; color: #4a3520;
+  display: flex; flex-direction: column; justify-content: space-between; padding: 4px; font-size: 10px; line-height: 1.1;
+}
+.hud-skill b { font-size: 11px; color: #7a5230; z-index: 1; }
+.hud-skill span { z-index: 1; font-weight: 600; }
+.hud-skill i { position: absolute; left: 0; right: 0; bottom: 0; background: rgba(40, 28, 18, 0.62); }
+.hud-skill.unaffordable { border-color: #4fa3e0; opacity: 0.75; }
+.hud-died {
+  position: absolute; top: 38%; left: 50%; transform: translate(-50%, -50%);
+  padding: 14px 22px; background: rgba(42, 28, 18, 0.85); color: #fff8e7; border-radius: 12px; font-size: 20px; font-weight: 700;
+}
+.hud-died[hidden] { display: none; }

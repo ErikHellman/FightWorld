@@ -19,6 +19,8 @@ export interface GameScene {
   heightAt(x: number, z: number): number;
   render(timeSeconds: number): void;
   follow(x: number, z: number): void;
+  /** Where a world point appears on screen, in CSS pixels. */
+  toScreen(x: number, y: number, z: number): { x: number; y: number; visible: boolean };
   dispose(): void;
 }
 
@@ -56,6 +58,7 @@ export function createScene(canvas: HTMLCanvasElement, world: WorldData, props: 
 
   const bufferSize = new THREE.Vector2();
   const chest = new THREE.Vector3();
+  const projected = new THREE.Vector3();
 
   return {
     scene,
@@ -72,6 +75,14 @@ export function createScene(canvas: HTMLCanvasElement, world: WorldData, props: 
       camera.updateMatrixWorld();
       renderer.getDrawingBufferSize(bufferSize);
       updateFade(camera, bufferSize, chest.set(x, y + 1.2, z));
+    },
+    toScreen: (x, y, z) => {
+      projected.set(x, y, z).project(camera);
+      return {
+        x: ((projected.x + 1) / 2) * window.innerWidth,
+        y: ((1 - projected.y) / 2) * window.innerHeight,
+        visible: projected.z < 1 && Math.abs(projected.x) < 1.2 && Math.abs(projected.y) < 1.2,
+      };
     },
     dispose: () => {
       window.removeEventListener("resize", resize);

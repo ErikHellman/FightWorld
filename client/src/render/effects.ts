@@ -1,0 +1,156 @@
+import * as THREE from "three";
+import type { Event } from "../protocol/Event";
+import type { ProjectileKind } from "../protocol/ProjectileKind";
+import type { PropLibrary } from "./props";
+
+/** Height above the ground at which shots fly. */
+const SHOT_HEIGHT = 1.3;
+const BURST_SECONDS = 0.35;
+
+interface Look {
+  color: number;
+  /** Width, height, length. */
+  size: [number, number, number];
+  glow?: boolean;
+}
+
+const LOOKS: Record<ProjectileKind, Look> = {
+  Arrow: { color: 0x8a5a2b, size: [0.08, 0.08, 1.1] },
+  Pellet: { color: 0x444444, size: [0.14, 0.14, 0.14] },
+  Bolt: { color: 0x9b6bff, size: [0.35, 0.35, 0.6], glow: true },
+  Fireball: { color: 0xff7a1a, size: [0.7, 0.7, 0.7], glow: true },
+  Thorn: { color: 0x4f9a3a, size: [0.12, 0.12, 0.7] },
+  Knife: { color: 0xcfd6dd, size: [0.06, 0.2, 0.5] },
+  Bomb: { color: 0x2b2b2b, size: [0.5, 0.5, 0.5] },
+  Roots: { color: 0x7a5230, size: [0.45, 0.45, 0.45] },
+  TurretShot: { color: 0xffd166, size: [0.16, 0.16, 0.5], glow: true },
+};
+
+interface Flying {
+  mesh: THREE.Mesh;
+  x: number;
+  z: number;
+  dirX: number;
+  dirZ: number;
+  speed: number;
+  left: number;
+}
+
+interface Ring {
+  mesh: THREE.Mesh;
+  age: number;
+  radius: number;
+}
+
+/** Projectiles, bursts and deployables: everything combat adds to the scene besides characters. */
+export class Effects {
+  private scene: THREE.Scene;
+  private heightAt: (x: number, z: number) => number;
+  private props: PropLibrary;
+  private shots = new Map<number, Flying>();
+  private rings: Ring[] = [];
+  private deployed = new Map<number, THREE.Object3D>();
+  private box = new THREE.BoxGeometry(1, 1, 1);
+  private ring = new THREE.RingGeometry(0.82, 1, 40).rotateX(-Math.PI / 2);
+
+  constructor(scene: THREE.Scene, heightAt: (x: number, z: number) => number, props: PropLibrary) {
+    this.scene = scene;
+    this.heightAt = heightAt;
+    this.props = props;
+  }
+
+  handle(event: Event): void {
+    switch (event.type) {
+      case "Shot": {
+        const look = LOOKS[event.kind];
+        const material = look.glow
+          ? new THREE.MeshBasicMaterial({ color: look.color })
+          : new THREE.MeshLambertMaterial({ color: look.color });
+        const mesh = new THREE.Mesh(this.box, material);
+        mesh.scale.set(...look.size);
+        mesh.rotation.y = Math.atan2(event.dir_x, event.dir_z);
+        this.scene.add(mesh);
+        const shot = { mesh, x: event.x, z: event.z, dirX: event.dir_x, dirZ: event.dir_z, speed: event.speed, left: event.range };
+        this.shots.set(event.id, shot);
+        this.position(shot);
+        break;
+      }
+      case "ShotEnded": {
+        const shot = this.shots.get(event.id);
+        if (shot) this.scene.remove(shot.mesh);
+        this.shots.delete(event.id);
+        if (event.burst > 0) this.burst(event.x, event.z, event.burst);
+        break;
+      }
+      case "Burst":
+        this.burst(event.x, event.z, event.radius);
+        break;
+      case "Deployed": {
+        const object = event.kind === "Turret" ? this.turret() : this.trap();
+        object.position.set(event.x, this.heightAt(event.x, event.z), event.z);
+        this.scene.add(object);
+        this.deployed.set(event.id, object);
+        break;
+      }
+      case "Undeployed": {
+        const object = this.deployed.get(event.id);
+        if (object) this.scene.remove(object);
+        this.deployed.delete(event.id);
+        break;
+      }
+    }
+  }
+
+  private turret(): THREE.Object3D {
+    const model = this.props.get("turret_base");
+    if (model) return model.clone();
+    return new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.7, 1.2, 8), new THREE.MeshLambertMaterial({ color: 0x8a8f98 }));
+  }
+
+  private trap(): THREE.Object3D {
+    const mesh = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.9, 0.9, 0.12, 16),
+      new THREE.MeshLambertMaterial({ color: 0x6b4a2b }),
+    );
+    mesh.position.y = 0.06;
+    const group = new THREE.Group();
+    group.add(mesh);
+    return group;
+  }
+
+  private burst(x: number, z: number, radius: number): void {
+    const material = new THREE.MeshBasicMaterial({ color: 0xfff2b0, transparent: true, depthWrite: false });
+    const mesh = new THREE.Mesh(this.ring, material);
+    mesh.position.set(x, this.heightAt(x, z) + 0.25, z);
+    this.scene.add(mesh);
+    this.rings.push({ mesh, age: 0, radius });
+  }
+
+  private position(shot: Flying): void {
+    shot.mesh.position.set(shot.x, this.heightAt(shot.x, shot.z) + SHOT_HEIGHT, shot.z);
+  }
+
+  update(dt: number): void {
+    for (const [id, shot] of this.shots) {
+      const step = Math.min(shot.speed * dt, shot.left);
+      shot.x += shot.dirX * step;
+      shot.z += shot.dirZ * step;
+      shot.left -= step;
+      this.position(shot);
+      // The server ends every shot; this only covers an end we never heard about.
+      if (shot.left <= 0) {
+        this.scene.remove(shot.mesh);
+        this.shots.delete(id);
+      }
+    }
+    this.rings = this.rings.filter((ring) => {
+      ring.age += dt;
+      const t = Math.min(1, ring.age / BURST_SECONDS);
+      ring.mesh.scale.setScalar(ring.radius * (0.3 + 0.7 * t));
+      (ring.mesh.material as THREE.MeshBasicMaterial).opacity = 1 - t;
+      if (t < 1) return true;
+      this.scene.remove(ring.mesh);
+      return false;
+    });
+  }
+}

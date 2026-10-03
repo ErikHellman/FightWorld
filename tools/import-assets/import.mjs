@@ -8,7 +8,13 @@ const KAYKIT = process.env.KAYKIT_DIR ?? "/Users/hellman/Documents/The Complete 
 const OUT = resolve(dirname(fileURLToPath(import.meta.url)), "../../client/public/assets");
 
 const CLASSES = ["Knight", "Barbarian", "Rogue", "Ranger", "Engineer", "Mage", "Druid"];
-const ANIMATIONS = ["Rig_Medium_General", "Rig_Medium_MovementBasic"];
+const ANIMATIONS = [
+  "Rig_Medium_General",
+  "Rig_Medium_MovementBasic",
+  "Rig_Medium_MovementAdvanced",
+  "Rig_Medium_CombatMelee",
+  "Rig_Medium_CombatRanged",
+];
 
 const HEXAGON = "KayKit Medieval Hexagon Pack 1.0.1";
 // The game is always summer: every hexagon model gets the summer palette.
@@ -65,6 +71,22 @@ const MODEL_SOURCES = [
     ],
   },
   { pack: "mixed", dir: "KayKit Mixed Bag 1/Assets/gltf", names: ["flax_flower_A", "flax_flower_B"] },
+  {
+    pack: "adventurers",
+    dir: "KayKit Adventurers 2.0/Assets/gltf",
+    names: [
+      "sword_1handed",
+      "shield_round",
+      "axe_1handed",
+      "dagger",
+      "bow_withString",
+      "shotgun",
+      "staff",
+      "spellbook_open",
+      "druid_staff",
+      "turret_base",
+    ],
+  },
 ];
 
 /** Every copy as { from (relative to KAYKIT), to (relative to OUT) }; later entries overwrite earlier ones. */

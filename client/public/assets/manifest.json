@@ -48,7 +48,10 @@
   },
   "animations": [
     "animations/Rig_Medium_General.glb",
-    "animations/Rig_Medium_MovementBasic.glb"
+    "animations/Rig_Medium_MovementBasic.glb",
+    "animations/Rig_Medium_MovementAdvanced.glb",
+    "animations/Rig_Medium_CombatMelee.glb",
+    "animations/Rig_Medium_CombatRanged.glb"
   ],
   "models": {
     "building_tavern_blue": "models/hexagon/building_tavern_blue.gltf",
@@ -86,6 +89,16 @@
     "Grass_1_A_Color1": "models/forest/Grass_1_A_Color1.gltf",
     "Grass_2_A_Color1": "models/forest/Grass_2_A_Color1.gltf",
     "flax_flower_A": "models/mixed/flax_flower_A.gltf",
-    "flax_flower_B": "models/mixed/flax_flower_B.gltf"
+    "flax_flower_B": "models/mixed/flax_flower_B.gltf",
+    "sword_1handed": "models/adventurers/sword_1handed.gltf",
+    "shield_round": "models/adventurers/shield_round.gltf",
+    "axe_1handed": "models/adventurers/axe_1handed.gltf",
+    "dagger": "models/adventurers/dagger.gltf",
+    "bow_withString": "models/adventurers/bow_withString.gltf",
+    "shotgun": "models/adventurers/shotgun.gltf",
+    "staff": "models/adventurers/staff.gltf",
+    "spellbook_open": "models/adventurers/spellbook_open.gltf",
+    "druid_staff": "models/adventurers/druid_staff.gltf",
+    "turret_base": "models/adventurers/turret_base.gltf"
   }
 }

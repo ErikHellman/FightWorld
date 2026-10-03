@@ -12,9 +12,7 @@ export interface Assets {
 export async function loadAssets(): Promise<Assets> {
   const manifest = (await (await fetch("/assets/manifest.json")).json()) as Manifest;
   const loader = new GLTFLoader();
-  const [characters, props] = await Promise.all([
-    loadCharacterFactory(manifest, loader),
-    loadProps(manifest.models, loader),
-  ]);
+  const props = await loadProps(manifest.models, loader);
+  const characters = await loadCharacterFactory(manifest, loader, props);
   return { characters, props };
 }
