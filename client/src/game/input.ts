@@ -26,7 +26,14 @@ const KEYS: Record<string, Vec2> = {
 };
 
 /** Requests the game answers outside the input step. */
-export type GameCommand = "PickUp" | "Inventory" | "HealthPotion" | "ResourcePotion";
+export type GameCommand =
+  | "PickUp"
+  | "Inventory"
+  | "HealthPotion"
+  | "ResourcePotion"
+  | "Chat"
+  | "Leaderboard"
+  | "Minimap";
 /** Pad presses while a menu is open. */
 export type MenuCommand = Dir | "Use" | "Drop" | "Close";
 
@@ -35,6 +42,10 @@ const KEY_COMMANDS: Record<string, GameCommand> = {
   KeyI: "Inventory",
   Digit1: "HealthPotion",
   Digit2: "ResourcePotion",
+  Enter: "Chat",
+  NumpadEnter: "Chat",
+  Tab: "Leaderboard",
+  KeyM: "Minimap",
 };
 const PAD_ACTIONS: [number, Action][] = [
   [PAD.Skill1, "Skill1"],
@@ -73,6 +84,8 @@ export class Input {
   device: Device;
   /** While a menu is open, the pad drives it instead of the character. */
   menuOpen = false;
+  /** While the player types in the chat, the keyboard is theirs, not the game's. */
+  private typingNow = false;
   /** Called once per press of F, I, 1 or 2, or the pad buttons for them. */
   onCommand: (command: GameCommand) => void = () => {};
   /** Called for each pad press while a menu is open. */
@@ -86,7 +99,7 @@ export class Input {
     const pad = readPad();
     this.device = pad ? padFamily(pad.id) : "keyboard";
     const signal = this.listeners.signal;
-    window.addEventListener("keydown", (e) => this.down.add(e.code), { signal });
+    window.addEventListener("keydown", (e) => this.typingNow || this.down.add(e.code), { signal });
     window.addEventListener("keyup", (e) => this.down.delete(e.code), { signal });
     window.addEventListener(
       "blur",
@@ -100,11 +113,15 @@ export class Input {
     window.addEventListener(
       "keydown",
       (e) => {
-        if (e.repeat) return;
+        if (e.repeat || this.typingNow) return;
         this.use("keyboard");
         const plain = !e.ctrlKey && !e.metaKey && !e.altKey;
         const command = KEY_COMMANDS[e.code];
-        if (plain && command) this.onCommand(command);
+        if (plain && command) {
+          // Tab would otherwise walk the browser's focus away from the game.
+          e.preventDefault();
+          this.onCommand(command);
+        }
         // While locked the browser keeps Esc to itself and drops the lock instead.
         if (e.code === "Escape") this.release();
         else if (e.code === "KeyQ") this.actions.press("Skill2");
@@ -169,6 +186,12 @@ export class Input {
     );
     window.addEventListener("mouseup", (e) => e.button === 0 && this.attack("mouse", false), { signal });
     canvas.addEventListener("contextmenu", (e) => e.preventDefault(), { signal });
+  }
+
+  /** Hand the keyboard to a text field, or take it back; held keys are let go. */
+  set typing(on: boolean) {
+    this.typingNow = on;
+    if (on) this.down.clear();
   }
 
   /** Whether the game has the mouse. */

@@ -14,6 +14,7 @@ import type { EntityView, Held } from "../render/entityView";
 import { type GameScene, createScene } from "../render/scene";
 import { skyAt } from "../render/sky";
 import { label } from "../ui/bindings";
+import { createChat } from "../ui/chat";
 import { clockText } from "../ui/clock";
 import { type Hud, createHud } from "../ui/hud";
 import { createInventoryPanel } from "../ui/inventory";
@@ -60,6 +61,15 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
   const conn = new Connection();
   const panel = createInventoryPanel(hudRoot, (msg) => conn.send(msg));
   const shop = createShopPanel(hudRoot, (msg) => conn.send(msg));
+  const chat = createChat(
+    hudRoot,
+    (text) => conn.send({ type: "Chat", text }),
+    () => {
+      input.typing = false;
+      // Back to the fight, unless a menu was open underneath.
+      if (!panel.open && !shop.open && input.device === "keyboard") input.capture();
+    },
+  );
   let stopped = false;
   // The server closes the socket right after a rejection; keep the first reason.
   // Tear everything down so a later login starts from a clean canvas.
@@ -70,6 +80,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
     hud?.dispose();
     panel.dispose();
     shop.dispose();
+    chat.dispose();
     drops?.dispose();
     world?.dispose();
     onEnded(reason);
@@ -154,6 +165,10 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
     } else if (command === "Inventory") {
       if (panel.open) closeMenus();
       else openMenu(panel);
+    } else if (command === "Chat") {
+      input.typing = true;
+      input.release();
+      chat.open();
     } else if (command === "HealthPotion") conn.send({ type: "UsePotion", kind: "Health" });
     else if (command === "ResourcePotion") conn.send({ type: "UsePotion", kind: "Resource" });
   };
@@ -233,6 +248,9 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
       case "Sky":
         sky = { seconds: msg.seconds, raining: msg.raining, heardAt: performance.now() };
         dayClock?.sync(sky.seconds, sky.heardAt);
+        break;
+      case "Chat":
+        chat.add(msg.from, msg.text);
         break;
       case "Rejected":
         end(msg.reason);
@@ -372,7 +390,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
     if (!dead) me.view.object.rotation.y = Math.atan2(aim.x, aim.z);
     me.view.setMoving(!dead && predictor.speedFactor > 0 && (move.x !== 0 || move.z !== 0));
     world.follow(p.x, p.z);
-    const menuOpen = panel.open || shop.open;
+    const menuOpen = panel.open || shop.open || chat.typing;
     // A pad plays without the mouse.
     hud?.setCaptured(input.captured || (input.device !== "keyboard" && !menuOpen), menuOpen);
 

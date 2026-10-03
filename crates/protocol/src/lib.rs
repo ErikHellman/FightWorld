@@ -430,6 +430,10 @@ pub enum ClientMsg {
     },
     /// Saves and leaves the world; only heeded in the tavern.
     LeaveGame,
+    /// Says something to everyone.
+    Chat {
+        text: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -615,6 +619,11 @@ pub enum ServerMsg {
     Sky {
         seconds: f32,
         raining: bool,
+    },
+    /// Someone said something to everyone.
+    Chat {
+        from: String,
+        text: String,
     },
 }
 

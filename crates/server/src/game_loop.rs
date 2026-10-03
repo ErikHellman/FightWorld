@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
+use fightworld_game::chat::{ChatBudget, clean_message};
 use fightworld_game::combat::defs::MAX_RESOURCE;
 use fightworld_game::items::defs::catalog;
 use fightworld_game::map::WorldMap;
@@ -36,6 +37,11 @@ pub enum Command {
     /// The player asks to leave. Heeded only in the tavern, where it costs nothing.
     Quit {
         conn: u64,
+    },
+    /// The player says something to everyone.
+    Chat {
+        conn: u64,
+        text: String,
     },
     /// Ends the account's session, telling its connection why. With `forfeit` the character leaves
     /// as if its player quit (dying with the usual losses unless it is in the tavern); without, it
@@ -92,6 +98,7 @@ struct Client {
     starved_ticks: u32,
     /// Orders given since the last tick.
     orders: u8,
+    chat: ChatBudget,
 }
 
 #[derive(Debug, PartialEq)]
@@ -201,6 +208,17 @@ impl Game {
                     self.kick(account_id, FAREWELL, true);
                 }
             }
+            Command::Chat { conn, text } => {
+                if let Some(id) = self.playing(conn)
+                    && let Some(client) = self.clients.get_mut(&id)
+                    && let Some(text) = clean_message(&text)
+                    // Whoever talks too fast is not told; what they said is simply not passed on.
+                    && client.chat.spend()
+                    && let Some(info) = self.world.info(id)
+                {
+                    self.broadcast(&ServerMsg::Chat { from: info.name, text });
+                }
+            }
             Command::Kick { account_id, reason, forfeit } => self.kick(account_id, reason, forfeit),
             Command::SaveAll { reply } => {
                 for id in self.clients.keys().copied().collect::<Vec<_>>() {
@@ -249,7 +267,15 @@ impl Game {
             _ => progress,
         };
         let id = self.world.join(&character.name, character.appearance, progress);
-        let client = Client { out: Some(out), conn, account_id, name_key: key, starved_ticks: 0, orders: 0 };
+        let client = Client {
+            out: Some(out),
+            conn,
+            account_id,
+            name_key: key,
+            starved_ticks: 0,
+            orders: 0,
+            chat: ChatBudget::default(),
+        };
         self.clients.insert(id, client);
         self.welcome(id, character);
         let info = self.world.info(id).expect("player was just added");
@@ -355,6 +381,7 @@ impl Game {
         self.world.tick();
         for client in self.clients.values_mut() {
             client.orders = 0;
+            client.chat.refill(TICK_DT);
         }
         let roster = self.world.drain_roster();
         for info in roster.spawned {
@@ -534,6 +561,64 @@ mod tests {
         assert!(told[0].1);
         game.step();
         assert!(skies(&received(&mut kept)).is_empty());
+    }
+
+    fn chats(told: &[ServerMsg]) -> Vec<(String, String)> {
+        told.iter()
+            .filter_map(|msg| match msg {
+                ServerMsg::Chat { from, text } => Some((from.clone(), text.clone())),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn say(game: &mut Game, id: EntityId, text: &str) {
+        let conn = game.clients[&id].conn;
+        game.handle(Command::Chat { conn, text: text.into() });
+    }
+
+    #[test]
+    fn what_is_said_reaches_everyone_cleaned() {
+        let mut game = game();
+        let (a, mut kept_a) = join(&mut game, 1, Progress::new(ClassId::Knight));
+        let (_, mut kept_b) = join(&mut game, 2, Progress::new(ClassId::Knight));
+        say(&mut game, a, "  hello\u{202E}  <b>all</b>\n");
+        let expected = vec![("Ada".to_string(), "hello <b>all</b>".to_string())];
+        assert_eq!(chats(&received(&mut kept_a)), expected, "the speaker reads it too");
+        assert_eq!(chats(&received(&mut kept_b)), expected);
+        say(&mut game, a, " \u{200B} ");
+        assert!(chats(&received(&mut kept_b)).is_empty(), "nothing was said");
+    }
+
+    #[test]
+    fn a_flood_of_chat_is_cut_off_until_the_budget_returns() {
+        let mut game = game();
+        let (a, _kept_a) = join(&mut game, 1, Progress::new(ClassId::Knight));
+        let (b, mut kept_b) = join(&mut game, 2, Progress::new(ClassId::Knight));
+        for i in 0..10 {
+            say(&mut game, a, &format!("spam {i}"));
+        }
+        assert_eq!(chats(&received(&mut kept_b)).len(), 4);
+        say(&mut game, b, "quiet, you");
+        assert_eq!(chats(&received(&mut kept_b)).len(), 1, "one player's flood does not silence another");
+        for _ in 0..2 * TICK_RATE {
+            game.step();
+        }
+        say(&mut game, a, "sorry");
+        say(&mut game, a, "really");
+        let heard = chats(&received(&mut kept_b));
+        assert_eq!(heard, vec![("Ada".to_string(), "sorry".to_string())], "one more every two seconds");
+    }
+
+    #[test]
+    fn a_connection_that_no_longer_plays_says_nothing() {
+        let mut game = game();
+        let (a, _kept_a) = join(&mut game, 1, Progress::new(ClassId::Knight));
+        let (_, mut kept_b) = join(&mut game, 2, Progress::new(ClassId::Knight));
+        let conn = game.clients[&a].conn;
+        game.disconnect(a);
+        game.handle(Command::Chat { conn, text: "boo".into() });
+        assert!(chats(&received(&mut kept_b)).is_empty());
     }
 
     #[test]

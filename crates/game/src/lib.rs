@@ -1,6 +1,7 @@
 //! Pure game simulation. No I/O.
 
 pub mod bridges;
+pub mod chat;
 pub mod clock;
 pub mod collision;
 pub mod combat;
