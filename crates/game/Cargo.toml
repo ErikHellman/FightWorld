@@ -1,0 +1,7 @@
+[package]
+name = "fightworld-game"
+edition.workspace = true
+version.workspace = true
+
+[dependencies]
+fightworld-protocol.workspace = true
