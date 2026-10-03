@@ -12,6 +12,7 @@ use crate::combat::defs::{
 use crate::combat::status::{StatusKind, Statuses};
 use crate::map::WorldMap;
 use crate::movement::{TICK_DT, sanitize_dir};
+use crate::tavern::in_room;
 
 /// Forced movement in progress.
 pub(super) struct Dash {
@@ -95,9 +96,9 @@ impl Fighter {
         self.dead_for.is_none()
     }
 
-    /// Can be damaged or afflicted.
+    /// Can be damaged or afflicted; nobody can be in the tavern.
     pub fn targetable(&self) -> bool {
-        self.alive() && !self.statuses.has(StatusKind::Invulnerable)
+        self.alive() && !self.statuses.has(StatusKind::Invulnerable) && !in_room(self.x, self.z)
     }
 
     pub fn speed_factor(&self) -> f32 {
@@ -221,6 +222,10 @@ pub(super) fn begin(
 
 /// A player's button press: the class skill in that slot where they aim, or a dodge where they head.
 pub(super) fn start_action(f: &mut Fighter, id: EntityId, input: &MoveInput, events: &mut Vec<Event>) -> Start {
+    // Nobody fights in the tavern.
+    if in_room(f.x, f.z) {
+        return Start::Refused;
+    }
     let slot = match input.action {
         Action::None => return Start::Refused,
         Action::Attack => 0,

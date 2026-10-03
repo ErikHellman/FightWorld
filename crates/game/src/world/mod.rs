@@ -3,6 +3,7 @@
 mod combat;
 mod drops;
 mod fighter;
+mod inn;
 mod leaving;
 mod monsters;
 mod progression;
@@ -306,6 +307,7 @@ impl World {
             f.moving = x != f.x || z != f.z;
             f.x = x;
             f.z = z;
+            inn::use_door(f);
             pilot.last_input_seq = input.seq;
             match start_action(f, id, &input, events) {
                 Start::Started => f.buffered = None,
@@ -330,6 +332,7 @@ impl World {
             }
         }
         advance_actions(f, id, map, jobs);
+        inn::use_door(f);
     }
 
     pub fn info(&self, id: EntityId) -> Option<EntityInfo> {
