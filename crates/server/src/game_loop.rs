@@ -296,8 +296,9 @@ impl Game {
             client.conn = 0;
         }
         if forfeit {
-            // It dies where it stands and departs now, so that no one can take it over, or join
-            // with older progress, before its losses are saved.
+            // It leaves as if its player quit (dying only outside the tavern) and departs now, so
+            // that no one can take it over, or join with older progress, before its departure
+            // is saved.
             self.world.leave(id);
             self.publish_events();
             self.process_departures();
