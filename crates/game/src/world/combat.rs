@@ -5,7 +5,7 @@ use std::f32::consts::TAU;
 use fightworld_protocol::{DeployableKind, EntityId, Event};
 
 use super::fighter::{Dash, Fighter, Job};
-use super::{RESPAWN_SECONDS, SPAWN_PROTECTION_SECONDS, SPAWN_RADIUS, World};
+use super::{CORPSE_SECONDS, RESPAWN_SECONDS, SPAWN_PROTECTION_SECONDS, SPAWN_RADIUS, World};
 use crate::combat::defs::{
     BLOCK_FACTOR, Effect, MAX_RESOURCE, Shot, TRAP_DAMAGE, TRAP_RADIUS, TRAP_ROOT, TRAP_SECONDS, TURRET_INTERVAL,
     TURRET_RANGE, TURRET_SECONDS, TURRET_SHOT,
@@ -165,13 +165,21 @@ impl World {
         f.hp = (f.hp - amount).max(0.0);
         self.events.push(Event::Damage { target, amount: amount as u16, x: f.x, z: f.z });
         if f.hp <= 0.0 {
-            f.die(RESPAWN_SECONDS);
+            let player = self.pilots.contains_key(&target);
+            f.die(if player { RESPAWN_SECONDS } else { CORPSE_SECONDS });
             if let Some(pilot) = self.pilots.get_mut(&target) {
                 pilot.inputs.clear();
             }
             // A killer who has left the world gets no credit.
             let killer = source.filter(|s| *s != target && self.fighters.contains_key(s));
             self.events.push(Event::Died { id: target, killer });
+        } else if let Some(source) = source
+            && self.pilots.contains_key(&source)
+            && let Some(brain) = self.brains.get_mut(&target)
+            && brain.target.is_none()
+        {
+            // A monster hit by a player while it fights nobody turns on them, however far away they are.
+            brain.target = Some(source);
         }
     }
 

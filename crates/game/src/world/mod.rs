@@ -2,6 +2,7 @@
 
 mod combat;
 mod fighter;
+mod monsters;
 
 use std::collections::{BTreeMap, VecDeque};
 
@@ -16,6 +17,9 @@ use crate::movement::{PLAYER_SPEED, TICK_DT};
 use crate::rng::Rng;
 use combat::{Deployable, Projectile};
 use fighter::{Fighter, Job, Start, advance_actions, start_action};
+use monsters::Brain;
+
+pub use monsters::WANDER_RADIUS;
 
 pub const MAX_QUEUED_INPUTS: usize = 10;
 pub const MAX_INPUTS_PER_TICK: usize = 3;
@@ -23,6 +27,10 @@ pub const MAX_INPUTS_PER_TICK: usize = 3;
 pub const IDLE_TICKS_BEFORE_STOP: u32 = 3;
 pub const RESPAWN_SECONDS: f32 = 5.0;
 pub const SPAWN_PROTECTION_SECONDS: f32 = 3.0;
+/// Snapshots carry only what is this close to the viewer.
+pub const VIEW_RADIUS: f32 = 80.0;
+/// Seconds a dead monster lies before it is taken away.
+pub const CORPSE_SECONDS: f32 = 4.0;
 const MAX_NAME_CHARS: usize = 16;
 const SPAWN_RADIUS: f32 = 4.0;
 /// How long a skill or dodge pressed during another action is remembered.
@@ -73,6 +81,13 @@ pub fn sanitize_name(raw: &str) -> String {
     if name.is_empty() { "Adventurer".to_string() } else { name }
 }
 
+/// Monsters that came and went, for clients to be told about.
+#[derive(Debug, Default, PartialEq)]
+pub struct Roster {
+    pub spawned: Vec<EntityInfo>,
+    pub despawned: Vec<EntityId>,
+}
+
 /// What only a player has: the inputs that steer them.
 struct Pilot {
     inputs: VecDeque<MoveInput>,
@@ -92,6 +107,11 @@ pub struct World {
     fighters: BTreeMap<EntityId, Fighter>,
     /// The players among the fighters.
     pilots: BTreeMap<EntityId, Pilot>,
+    /// The monsters among the fighters.
+    brains: BTreeMap<EntityId, Brain>,
+    /// Monsters added and removed since the last `drain_roster`.
+    spawned: Vec<EntityId>,
+    despawned: Vec<EntityId>,
     projectiles: Vec<Projectile>,
     deployables: Vec<Deployable>,
     events: Vec<Event>,
@@ -107,6 +127,9 @@ impl World {
             tick: 0,
             fighters: BTreeMap::new(),
             pilots: BTreeMap::new(),
+            brains: BTreeMap::new(),
+            spawned: Vec::new(),
+            despawned: Vec::new(),
             projectiles: Vec::new(),
             deployables: Vec::new(),
             events: Vec::new(),
@@ -169,10 +192,14 @@ impl World {
 
     pub fn tick(&mut self) {
         self.tick = self.tick.wrapping_add(1);
-        let ids: Vec<EntityId> = self.pilots.keys().copied().collect();
+        let ids: Vec<EntityId> = self.fighters.keys().copied().collect();
         let mut jobs = Vec::new();
         for id in ids {
-            self.step_player(id, &mut jobs);
+            if self.pilots.contains_key(&id) {
+                self.step_player(id, &mut jobs);
+            } else {
+                self.step_monster(id, &mut jobs);
+            }
         }
         // Everyone's due effects are collected before any is applied, so two fighters
         // striking on the same tick both land.
@@ -182,6 +209,7 @@ impl World {
         self.step_projectiles();
         self.step_deployables();
         self.respawn_due();
+        self.remove_corpses();
     }
 
     fn step_player(&mut self, id: EntityId, jobs: &mut Vec<Job>) {
@@ -254,11 +282,15 @@ impl World {
         self.fighters.iter().map(|(&id, f)| f.state(id)).collect()
     }
 
-    /// What `viewer` may see: everyone except others in stealth.
+    /// What `viewer` may see: itself, and everyone within `VIEW_RADIUS` who is not hidden.
     pub fn states_for(&self, viewer: EntityId) -> Vec<EntityState> {
+        let Some(me) = self.fighters.get(&viewer) else { return Vec::new() };
         self.fighters
             .iter()
-            .filter(|(id, f)| **id == viewer || !f.statuses.has(StatusKind::Stealth))
+            .filter(|(id, f)| {
+                **id == viewer
+                    || (!f.statuses.has(StatusKind::Stealth) && (f.x - me.x).hypot(f.z - me.z) <= VIEW_RADIUS)
+            })
             .map(|(&id, f)| f.state(id))
             .collect()
     }
@@ -300,6 +332,11 @@ impl World {
         if let Some(f) = self.fighters.get_mut(&id) {
             f.level = level;
         }
+    }
+
+    /// Damage from nowhere, as if the world itself struck.
+    pub fn strike(&mut self, id: EntityId, amount: f32) {
+        self.damage(None, id, amount);
     }
 
     /// Ends spawn protection now.
