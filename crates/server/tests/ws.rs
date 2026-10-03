@@ -350,3 +350,19 @@ async fn a_shot_hurts_another_player_and_everyone_hears_about_it() {
     let (_, seen) = snapshot_where(&mut knight, |_, e| find(e, knight_id).hp < 140).await;
     assert_eq!(find(&seen, knight_id).hp % 15, 140 % 15);
 }
+
+#[tokio::test]
+async fn monsters_appear_in_a_generated_world() {
+    let server = common::start(Config { world_seed: Some(7), ..Config::for_tests() }).await;
+    let (mut ws, _, _) = join(&server, "Ada", ClassId::Knight).await;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        assert!(tokio::time::Instant::now() < deadline, "no monster appeared within 5 seconds");
+        if let Some(ServerMsg::Spawned { info }) = recv(&mut ws).await
+            && let Body::Monster { .. } = info.body
+        {
+            assert!(info.level >= 1 && info.max_hp > 0 && !info.name.is_empty());
+            break;
+        }
+    }
+}

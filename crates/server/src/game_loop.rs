@@ -66,13 +66,15 @@ fn snapshot_action(free_slots: usize, starved_ticks: u32) -> SnapshotAction {
     }
 }
 
-/// Starts the task that owns the world. Dropping every sender stops it.
-pub fn spawn_game(map: WorldMap) -> mpsc::Sender<Command> {
+/// Starts the task that owns the world. Dropping every sender stops it. `monsters` lets the world
+/// fill itself with monsters.
+pub fn spawn_game(map: WorldMap, monsters: bool) -> mpsc::Sender<Command> {
     let (tx, mut rx) = mpsc::channel(1024);
     // The map never changes, so every joiner gets the same bytes.
     let world_msg = encode(&ServerMsg::World { world: map.to_world_data() });
     tokio::spawn(async move {
         let mut world = World::new(map);
+        world.set_spawning(monsters);
         let mut clients = Clients::new();
         let mut interval = tokio::time::interval(Duration::from_secs_f32(TICK_DT));
         interval.set_missed_tick_behavior(MissedTickBehavior::Skip);
@@ -84,9 +86,17 @@ pub fn spawn_game(map: WorldMap) -> mpsc::Sender<Command> {
                 },
                 _ = interval.tick() => {
                     world.tick();
+                    let roster = world.drain_roster();
+                    for info in roster.spawned {
+                        broadcast(&mut world, &mut clients, &ServerMsg::Spawned { info });
+                    }
                     let events = world.drain_events();
                     if !events.is_empty() {
                         broadcast(&mut world, &mut clients, &ServerMsg::Events { events });
+                    }
+                    // After the events, so a monster's death is heard before it goes.
+                    for id in roster.despawned {
+                        broadcast(&mut world, &mut clients, &ServerMsg::Despawned { id });
                     }
                     send_snapshots(&mut world, &mut clients);
                 }

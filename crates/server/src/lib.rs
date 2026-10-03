@@ -46,7 +46,7 @@ pub async fn app(config: Config) -> Result<Router, String> {
     };
     let http = reqwest::Client::builder().build().map_err(|error| format!("http client: {error}"))?;
     let state = AppState {
-        game: game_loop::spawn_game(map),
+        game: game_loop::spawn_game(map, config.world_seed.is_some()),
         store,
         dev_login: config.dev_login,
         providers: Arc::new(config.providers),
