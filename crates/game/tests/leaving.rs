@@ -135,3 +135,63 @@ fn a_character_killed_while_away_pays_once() {
     let departed = w.drain_departed();
     assert_eq!(departed[0].1.inventory.gold, 250);
 }
+
+#[test]
+fn disconnecting_ends_spawn_protection() {
+    let mut w = world();
+    let attacker = join(&mut w, ClassId::Mage);
+    let id = w.add_player("Ada", look(ClassId::Knight));
+    w.disconnect(id);
+    w.hit(attacker, id, 10.0);
+    assert!(w.states().iter().any(|s| s.id == id && s.hp < 140), "protection does not outlast the connection");
+}
+
+#[test]
+fn a_disconnected_rogue_is_no_longer_hidden() {
+    let mut w = world();
+    let rogue = join(&mut w, ClassId::Rogue);
+    let watcher = join(&mut w, ClassId::Knight);
+    w.set_level(rogue, 6);
+    w.queue_input(
+        rogue,
+        MoveInput { seq: 1, move_x: 0.0, move_z: 0.0, aim_x: 1.0, aim_z: 0.0, action: Action::Skill2 },
+    );
+    run(&mut w, 1.0);
+    assert!(!w.states_for(watcher).iter().any(|s| s.id == rogue), "hidden while connected");
+    w.disconnect(rogue);
+    assert!(w.states_for(watcher).iter().any(|s| s.id == rogue), "visible once its player is gone");
+}
+
+#[test]
+fn a_lingering_character_still_runs_down_its_cooldowns() {
+    let mut w = world();
+    let id = join(&mut w, ClassId::Knight);
+    w.queue_input(id, MoveInput { seq: 1, move_x: 0.0, move_z: 0.0, aim_x: 1.0, aim_z: 0.0, action: Action::Dodge });
+    w.tick();
+    assert!(w.self_state(id).unwrap().cooldowns.iter().any(|c| *c > 0.0));
+    w.disconnect(id);
+    run(&mut w, 5.0);
+    assert!(w.lingering(id));
+    assert!(w.self_state(id).unwrap().cooldowns.iter().all(|c| *c == 0.0));
+}
+
+#[test]
+fn a_character_that_left_cannot_be_disconnected_or_resumed() {
+    let mut w = world();
+    let id = join(&mut w, ClassId::Knight);
+    w.leave(id);
+    w.disconnect(id);
+    assert!(!w.lingering(id));
+    assert!(!w.reconnect(id));
+}
+
+#[test]
+fn disconnecting_a_monster_does_nothing() {
+    let mut w = world();
+    let monster = w.add_monster(fightworld_protocol::MonsterKind::SkeletonMinion, 10.0, 0.0, 1);
+    let before = w.states();
+    w.disconnect(monster);
+    assert!(!w.lingering(monster));
+    assert!(!w.reconnect(monster));
+    assert_eq!(w.states(), before);
+}

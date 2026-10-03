@@ -85,22 +85,32 @@ impl World {
     }
 
     /// The player's connection is gone; the character stays, standing and vulnerable, for a while.
+    /// Protection, hiding and blocking end with the connection, and unfinished actions are lost.
     pub fn disconnect(&mut self, id: EntityId) {
+        if self.departed.contains(&id) {
+            return;
+        }
         let linger = self.linger_seconds;
         if let Some(pilot) = self.pilots.get_mut(&id)
             && pilot.linger.is_none()
         {
             pilot.linger = Some(linger);
             pilot.inputs.clear();
-        }
-        if let Some(f) = self.fighters.get_mut(&id) {
-            f.buffered = None;
-            f.moving = false;
+            if let Some(f) = self.fighters.get_mut(&id) {
+                for kind in [StatusKind::Invulnerable, StatusKind::Stealth, StatusKind::Block] {
+                    f.statuses.remove(kind);
+                }
+                f.interrupt();
+                f.moving = false;
+            }
         }
     }
 
     /// The player is back in time: the character is theirs again. Returns false when it was not waiting.
     pub fn reconnect(&mut self, id: EntityId) -> bool {
+        if self.departed.contains(&id) {
+            return false;
+        }
         let Some(pilot) = self.pilots.get_mut(&id) else { return false };
         if pilot.linger.take().is_none() {
             return false;

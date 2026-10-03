@@ -283,6 +283,8 @@ impl World {
             return;
         }
         if pilot.linger.is_some() {
+            // Standing still, but slows, roots and the like still run out.
+            f.recover(TICK_DT);
             f.moving = false;
             return;
         }
