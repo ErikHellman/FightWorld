@@ -7,6 +7,7 @@ export interface GameScene {
   camera: THREE.PerspectiveCamera;
   render(): void;
   follow(x: number, z: number): void;
+  dispose(): void;
 }
 
 export function createScene(canvas: HTMLCanvasElement, halfSize: number): GameScene {
@@ -47,6 +48,10 @@ export function createScene(canvas: HTMLCanvasElement, halfSize: number): GameSc
     follow: (x, z) => {
       camera.position.set(x + CAMERA_OFFSET.x, CAMERA_OFFSET.y, z + CAMERA_OFFSET.z);
       camera.lookAt(x, 1, z);
+    },
+    dispose: () => {
+      window.removeEventListener("resize", resize);
+      renderer.dispose();
     },
   };
 }

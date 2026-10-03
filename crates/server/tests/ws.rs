@@ -35,6 +35,13 @@ async fn recv(ws: &mut Ws) -> Option<ServerMsg> {
     }
 }
 
+/// Fails instead of hanging if the server keeps the connection open.
+async fn expect_closed(ws: &mut Ws) {
+    tokio::time::timeout(Duration::from_secs(3), async { while recv(ws).await.is_some() {} })
+        .await
+        .expect("server did not close the connection");
+}
+
 async fn join(url: &str, name: &str) -> (Ws, u32) {
     let (mut ws, _) = connect_async(url).await.unwrap();
     send(&mut ws, &ClientMsg::Hello { name: name.into(), class: ClassId::Knight }).await;
@@ -115,7 +122,7 @@ async fn garbage_frame_disconnects_only_that_client() {
     let (mut bad, bad_id) = join(&url, "Bad").await;
 
     bad.send(Message::Binary(vec![0xff, 0x00, 0x13].into())).await.unwrap();
-    while recv(&mut bad).await.is_some() {}
+    expect_closed(&mut bad).await;
     loop {
         if let Some(ServerMsg::Despawned { id }) = recv(&mut good).await {
             assert_eq!(id, bad_id);
@@ -127,11 +134,15 @@ async fn garbage_frame_disconnects_only_that_client() {
 }
 
 #[tokio::test]
-async fn oversized_frame_disconnects_client() {
+async fn oversized_frame_is_refused() {
     let url = start_server(true).await;
-    let (mut ws, _) = join(&url, "Big").await;
-    let _ = ws.send(Message::Binary(vec![0u8; 4096].into())).await;
-    while recv(&mut ws).await.is_some() {}
+    let (mut ws, _) = connect_async(&url).await.unwrap();
+    // A valid Hello that only the frame size limit can refuse.
+    let _ = ws
+        .send(Message::Binary(encode(&ClientMsg::Hello { name: "x".repeat(4000), class: ClassId::Knight }).into()))
+        .await;
+    let reply = recv(&mut ws).await;
+    assert!(!matches!(reply, Some(ServerMsg::Welcome { .. })), "got {reply:?}");
 }
 
 #[tokio::test]

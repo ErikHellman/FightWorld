@@ -24,9 +24,16 @@ export function startGame(
   factory: ViewFactory,
   onRejected: (reason: string) => void,
 ): void {
-  // The server closes the socket right after a rejection; keep the first reason.
-  const end = firstOnly(onRejected);
   const input = new Input(canvas);
+  let stopped = false;
+  // The server closes the socket right after a rejection; keep the first reason.
+  // Tear everything down so a later login starts from a clean canvas.
+  const end = firstOnly((reason: string) => {
+    stopped = true;
+    input.dispose();
+    world?.dispose();
+    onRejected(reason);
+  });
   const conn = new Connection({ type: "Hello", name, class: cls });
 
   let world: GameScene | null = null;
@@ -85,6 +92,7 @@ export function startGame(
   let aim = { x: 0, z: 1 };
 
   const frame = (now: number) => {
+    if (stopped) return;
     requestAnimationFrame(frame);
     const frameDt = (now - last) / 1000;
     last = now;

@@ -14,14 +14,25 @@ export class Input {
   private raycaster = new THREE.Raycaster();
   private ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 
+  private listeners = new AbortController();
+
   constructor(canvas: HTMLCanvasElement) {
-    window.addEventListener("keydown", (e) => this.down.add(e.code));
-    window.addEventListener("keyup", (e) => this.down.delete(e.code));
-    window.addEventListener("blur", () => this.down.clear());
-    canvas.addEventListener("mousemove", (e) => {
-      const r = canvas.getBoundingClientRect();
-      this.mouse.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
-    });
+    const signal = this.listeners.signal;
+    window.addEventListener("keydown", (e) => this.down.add(e.code), { signal });
+    window.addEventListener("keyup", (e) => this.down.delete(e.code), { signal });
+    window.addEventListener("blur", () => this.down.clear(), { signal });
+    canvas.addEventListener(
+      "mousemove",
+      (e) => {
+        const r = canvas.getBoundingClientRect();
+        this.mouse.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+      },
+      { signal },
+    );
+  }
+
+  dispose(): void {
+    this.listeners.abort();
   }
 
   /** Movement direction in world space; the camera looks along -Z so W is -Z. */

@@ -6,6 +6,8 @@ use crate::movement::{PLAYER_SPEED, TICK_DT, step_position};
 
 pub const MAX_QUEUED_INPUTS: usize = 10;
 pub const MAX_INPUTS_PER_TICK: usize = 3;
+/// Empty ticks tolerated before a player is shown as standing still.
+pub const IDLE_TICKS_BEFORE_STOP: u32 = 3;
 const MAX_NAME_CHARS: usize = 16;
 const SPAWN_RADIUS: f32 = 4.0;
 
@@ -33,6 +35,9 @@ struct Player {
     moving: bool,
     last_input_seq: u32,
     inputs: VecDeque<MoveInput>,
+    /// Inputs this player may still apply; earns one per tick so the average rate is one step per tick.
+    input_credit: usize,
+    idle_ticks: u32,
 }
 
 pub struct World {
@@ -71,6 +76,8 @@ impl World {
                 moving: false,
                 last_input_seq: 0,
                 inputs: VecDeque::new(),
+                input_credit: MAX_INPUTS_PER_TICK,
+                idle_ticks: 0,
             },
         );
         id
@@ -92,8 +99,12 @@ impl World {
         self.tick = self.tick.wrapping_add(1);
         let half_size = self.half_size;
         for player in self.players.values_mut() {
-            for _ in 0..MAX_INPUTS_PER_TICK {
+            player.input_credit = (player.input_credit + 1).min(MAX_INPUTS_PER_TICK);
+            let mut applied = false;
+            while player.input_credit > 0 {
                 let Some(input) = player.inputs.pop_front() else { break };
+                player.input_credit -= 1;
+                applied = true;
                 let (x, z) =
                     step_position(player.x, player.z, input.move_x, input.move_z, PLAYER_SPEED, TICK_DT, half_size);
                 player.moving = x != player.x || z != player.z;
@@ -104,6 +115,14 @@ impl World {
                     player.facing = input.aim_x.atan2(input.aim_z);
                 }
                 player.last_input_seq = input.seq;
+            }
+            if applied {
+                player.idle_ticks = 0;
+            } else {
+                player.idle_ticks += 1;
+                if player.idle_ticks >= IDLE_TICKS_BEFORE_STOP {
+                    player.moving = false;
+                }
             }
         }
     }
@@ -206,6 +225,54 @@ mod tests {
         }
         let total = state(&world, id).x - start.x;
         assert!((total - MAX_QUEUED_INPUTS as f32 * PLAYER_SPEED * TICK_DT).abs() < 1e-3);
+    }
+
+    #[test]
+    fn sustained_flooding_averages_one_input_per_tick() {
+        let mut world = World::new(1000.0);
+        let id = world.add_player("A", ClassId::Knight);
+        let start = state(&world, id);
+        let mut seq = 0;
+        for _ in 0..100 {
+            for _ in 0..5 {
+                seq += 1;
+                world.queue_input(id, input(seq, 1.0));
+            }
+            world.tick();
+        }
+        let moved = state(&world, id).x - start.x;
+        let max = (100 + MAX_INPUTS_PER_TICK) as f32 * PLAYER_SPEED * TICK_DT;
+        assert!(moved <= max + 1e-3, "moved {moved}, max {max}");
+    }
+
+    #[test]
+    fn late_inputs_catch_up_after_an_empty_tick() {
+        let mut world = World::new(100.0);
+        let id = world.add_player("A", ClassId::Knight);
+        for seq in 1..=3 {
+            world.queue_input(id, input(seq, 1.0));
+        }
+        world.tick();
+        world.tick(); // nothing arrived this tick
+        let before = state(&world, id).x;
+        world.queue_input(id, input(4, 1.0));
+        world.queue_input(id, input(5, 1.0));
+        world.tick();
+        assert!((state(&world, id).x - before - 2.0 * PLAYER_SPEED * TICK_DT).abs() < 1e-4);
+    }
+
+    #[test]
+    fn player_stops_running_when_inputs_stop_arriving() {
+        let mut world = World::new(100.0);
+        let id = world.add_player("A", ClassId::Knight);
+        world.queue_input(id, input(1, 1.0));
+        world.tick();
+        world.tick();
+        assert!(state(&world, id).moving, "one empty tick is network jitter");
+        for _ in 0..IDLE_TICKS_BEFORE_STOP {
+            world.tick();
+        }
+        assert!(!state(&world, id).moving);
     }
 
     #[test]
