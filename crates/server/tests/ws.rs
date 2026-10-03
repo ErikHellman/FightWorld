@@ -2,22 +2,32 @@ mod common;
 
 use std::time::Duration;
 
+use common::{TestServer, character, dev_login, save_character};
 use fightworld_protocol::{ClassId, ClientMsg, EntityState, ServerMsg, decode, encode};
+use fightworld_server::config::Config;
 use futures_util::{SinkExt, StreamExt};
 use tokio::net::TcpStream;
 use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async};
 
 type Ws = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
-async fn start_server(dev_login: bool) -> String {
-    start_server_with(dev_login, None).await
+async fn start() -> TestServer {
+    common::start(Config::for_tests()).await
 }
 
-async fn start_server_with(dev_login: bool, world_seed: Option<u64>) -> String {
-    let config =
-        fightworld_server::config::Config { dev_login, world_seed, ..fightworld_server::config::Config::for_tests() };
-    common::start(config).await.ws
+/// Opens the game socket with a session cookie. Err holds the HTTP status of a refused upgrade.
+async fn open(server: &TestServer, cookie: Option<&str>) -> Result<Ws, u16> {
+    let mut request = server.ws.as_str().into_client_request().unwrap();
+    if let Some(cookie) = cookie {
+        request.headers_mut().insert("cookie", cookie.parse().unwrap());
+    }
+    match connect_async(request).await {
+        Ok((ws, _)) => Ok(ws),
+        Err(tokio_tungstenite::tungstenite::Error::Http(response)) => Err(response.status().as_u16()),
+        Err(other) => panic!("unexpected connect error: {other}"),
+    }
 }
 
 async fn send(ws: &mut Ws, msg: &ClientMsg) {
@@ -44,9 +54,16 @@ async fn expect_closed(ws: &mut Ws) {
         .expect("server did not close the connection");
 }
 
-async fn join(url: &str, name: &str) -> (Ws, u32) {
-    let (mut ws, _) = connect_async(url).await.unwrap();
-    send(&mut ws, &ClientMsg::Hello { name: name.into(), class: ClassId::Knight }).await;
+/// Signs in, creates a character named after the account, and joins. Returns (socket, entity id, cookie).
+async fn join(server: &TestServer, name: &str, class: ClassId) -> (Ws, u32, String) {
+    let cookie = dev_login(server, name).await;
+    assert_eq!(save_character(server, &cookie, &character(name, class)).await.status(), 204);
+    let (ws, id) = connect(server, &cookie).await;
+    (ws, id, cookie)
+}
+
+async fn connect(server: &TestServer, cookie: &str) -> (Ws, u32) {
+    let mut ws = open(server, Some(cookie)).await.expect("upgrade");
     match recv(&mut ws).await {
         Some(ServerMsg::Welcome { your_id, tick_rate, .. }) => {
             assert_eq!(tick_rate, 20);
@@ -72,10 +89,43 @@ fn find(entities: &[EntityState], id: u32) -> &EntityState {
 }
 
 #[tokio::test]
+async fn websocket_requires_a_session() {
+    let server = start().await;
+    assert_eq!(open(&server, None).await.err(), Some(401));
+    assert_eq!(open(&server, Some("fw_session=forged")).await.err(), Some(401));
+}
+
+#[tokio::test]
+async fn websocket_requires_a_character() {
+    let server = start().await;
+    let cookie = dev_login(&server, "ada").await;
+    assert_eq!(open(&server, Some(&cookie)).await.err(), Some(409));
+}
+
+#[tokio::test]
+async fn players_join_as_their_stored_character() {
+    let server = start().await;
+    let cookie = dev_login(&server, "ada").await;
+    let mut look = character("Ada", ClassId::Mage);
+    look.appearance.color_scheme = 2;
+    look.appearance.show_headgear = false;
+    save_character(&server, &cookie, &look).await;
+    let (mut ws, id) = connect(&server, &cookie).await;
+    loop {
+        if let Some(ServerMsg::Spawned { info }) = recv(&mut ws).await {
+            assert_eq!(info.id, id);
+            assert_eq!(info.name, "Ada");
+            assert_eq!(info.appearance, look.appearance);
+            break;
+        }
+    }
+}
+
+#[tokio::test]
 async fn two_clients_see_each_other_move() {
-    let url = start_server(true).await;
-    let (mut a, a_id) = join(&url, "A").await;
-    let (mut b, b_id) = join(&url, "B").await;
+    let server = start().await;
+    let (mut a, a_id, _) = join(&server, "Ada", ClassId::Knight).await;
+    let (mut b, b_id, _) = join(&server, "Bob", ClassId::Mage).await;
     assert_ne!(a_id, b_id);
 
     let (_, before) = snapshot_where(&mut a, |_, e| e.len() == 2).await;
@@ -94,9 +144,9 @@ async fn two_clients_see_each_other_move() {
 
 #[tokio::test]
 async fn joiner_is_told_about_existing_players_and_leavers() {
-    let url = start_server(true).await;
-    let (mut a, a_id) = join(&url, "A").await;
-    let (mut b, b_id) = join(&url, "B").await;
+    let server = start().await;
+    let (mut a, a_id, _) = join(&server, "Ada", ClassId::Knight).await;
+    let (mut b, b_id, _) = join(&server, "Bob", ClassId::Mage).await;
 
     let mut spawned = vec![];
     while spawned.len() < 2 {
@@ -118,10 +168,29 @@ async fn joiner_is_told_about_existing_players_and_leavers() {
 }
 
 #[tokio::test]
+async fn a_second_connection_replaces_the_first() {
+    let server = start().await;
+    let (mut first, first_id, cookie) = join(&server, "Ada", ClassId::Knight).await;
+    let (mut second, second_id) = connect(&server, &cookie).await;
+    assert_ne!(first_id, second_id);
+
+    let mut told = false;
+    while let Some(msg) = recv(&mut first).await {
+        if let ServerMsg::Rejected { reason } = msg {
+            assert_eq!(reason, "You signed in from another window.");
+            told = true;
+        }
+    }
+    assert!(told, "the first connection was closed without an explanation");
+    let (_, entities) = snapshot_where(&mut second, |_, e| e.iter().all(|s| s.id != first_id)).await;
+    assert_eq!(entities.len(), 1);
+}
+
+#[tokio::test]
 async fn garbage_frame_disconnects_only_that_client() {
-    let url = start_server(true).await;
-    let (mut good, _) = join(&url, "Good").await;
-    let (mut bad, bad_id) = join(&url, "Bad").await;
+    let server = start().await;
+    let (mut good, _, _) = join(&server, "Good", ClassId::Knight).await;
+    let (mut bad, bad_id, _) = join(&server, "Bad", ClassId::Knight).await;
 
     bad.send(Message::Binary(vec![0xff, 0x00, 0x13].into())).await.unwrap();
     expect_closed(&mut bad).await;
@@ -132,41 +201,23 @@ async fn garbage_frame_disconnects_only_that_client() {
         }
     }
     // Server still accepts new players.
-    join(&url, "Later").await;
+    join(&server, "Later", ClassId::Knight).await;
 }
 
 #[tokio::test]
-async fn oversized_frame_is_refused() {
-    let url = start_server(true).await;
-    let (mut ws, _) = connect_async(&url).await.unwrap();
-    // A valid Hello that only the frame size limit can refuse.
-    let _ = ws
-        .send(Message::Binary(encode(&ClientMsg::Hello { name: "x".repeat(4000), class: ClassId::Knight }).into()))
-        .await;
-    let reply = recv(&mut ws).await;
-    assert!(!matches!(reply, Some(ServerMsg::Welcome { .. })), "got {reply:?}");
-}
-
-#[tokio::test]
-async fn hello_is_rejected_without_dev_login() {
-    let url = start_server(false).await;
-    let (mut ws, _) = connect_async(&url).await.unwrap();
-    send(&mut ws, &ClientMsg::Hello { name: "A".into(), class: ClassId::Knight }).await;
-    assert_eq!(recv(&mut ws).await, Some(ServerMsg::Rejected { reason: "sign-in required".into() }));
-}
-
-#[tokio::test]
-async fn first_message_must_be_hello() {
-    let url = start_server(true).await;
-    let (mut ws, _) = connect_async(&url).await.unwrap();
-    send(&mut ws, &ClientMsg::Input { seq: 1, move_x: 0.0, move_z: 0.0, aim_x: 0.0, aim_z: 1.0 }).await;
-    assert_eq!(recv(&mut ws).await, Some(ServerMsg::Rejected { reason: "expected Hello".into() }));
+async fn oversized_frame_closes_the_connection() {
+    let server = start().await;
+    let (mut ws, _, _) = join(&server, "Big", ClassId::Knight).await;
+    // Valid MessagePack that only the frame size limit can refuse: a long string.
+    let big = encode(&"x".repeat(4000));
+    let _ = ws.send(Message::Binary(big.into())).await;
+    expect_closed(&mut ws).await;
 }
 
 #[tokio::test]
 async fn world_is_sent_right_after_welcome() {
-    let url = start_server_with(true, Some(7)).await;
-    let (mut ws, _) = join(&url, "A").await;
+    let server = common::start(Config { world_seed: Some(7), ..Config::for_tests() }).await;
+    let (mut ws, _, _) = join(&server, "Ada", ClassId::Knight).await;
     match recv(&mut ws).await {
         Some(ServerMsg::World { world }) => {
             assert_eq!(world.radius, 250.0);

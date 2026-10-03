@@ -1,38 +1,47 @@
-use std::time::Duration;
-
 use axum::extract::State;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
-use axum::response::Response;
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
 use fightworld_game::world::MoveInput;
-use fightworld_protocol::{ClientMsg, ServerMsg, decode, encode};
-use futures_util::stream::{SplitSink, SplitStream};
+use fightworld_protocol::{Character, ClientMsg, decode};
+use futures_util::stream::SplitStream;
 use futures_util::{SinkExt, StreamExt};
 use tokio::sync::{mpsc, oneshot};
 
 use crate::AppState;
+use crate::auth::current_account;
 use crate::game_loop::{Command, OUT_QUEUE};
 
 const MAX_FRAME_BYTES: usize = 1024;
-const HELLO_TIMEOUT: Duration = Duration::from_secs(5);
-pub async fn ws_handler(ws: WebSocketUpgrade, State(state): State<AppState>) -> Response {
-    ws.max_message_size(MAX_FRAME_BYTES).on_upgrade(move |socket| handle_socket(socket, state))
+
+/// The game socket. The session cookie says who is connecting, and the stored
+/// character says what they play, so nothing is asked of the client.
+pub async fn ws_handler(ws: WebSocketUpgrade, State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let account = match current_account(&state, &headers).await {
+        Ok(Some(account)) => account,
+        Ok(None) => return (StatusCode::UNAUTHORIZED, "Sign in first.").into_response(),
+        Err(error) => {
+            tracing::error!("session lookup failed: {error:?}");
+            return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+        }
+    };
+    let character = match state.store.character(account.id).await {
+        Ok(Some(character)) => character,
+        Ok(None) => return (StatusCode::CONFLICT, "Create a character first.").into_response(),
+        Err(error) => {
+            tracing::error!("character lookup failed: {error:?}");
+            return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+        }
+    };
+    ws.max_message_size(MAX_FRAME_BYTES).on_upgrade(move |socket| handle_socket(socket, state, account.id, character))
 }
 
-async fn handle_socket(socket: WebSocket, state: AppState) {
+async fn handle_socket(socket: WebSocket, state: AppState, account_id: i64, character: Character) {
     let (mut sink, mut stream) = socket.split();
-
-    let hello = tokio::time::timeout(HELLO_TIMEOUT, next_client_msg(&mut stream)).await;
-    let (name, class) = match hello {
-        Ok(Some(ClientMsg::Hello { name, class })) => (name, class),
-        _ => return reject(&mut sink, "expected Hello").await,
-    };
-    if !state.dev_login {
-        return reject(&mut sink, "sign-in required").await;
-    }
 
     let (out_tx, mut out_rx) = mpsc::channel::<Vec<u8>>(OUT_QUEUE);
     let (reply_tx, reply_rx) = oneshot::channel();
-    if state.game.send(Command::Join { name, class, out: out_tx, reply: reply_tx }).await.is_err() {
+    if state.game.send(Command::Join { account_id, character, out: out_tx, reply: reply_tx }).await.is_err() {
         return;
     }
     let Ok(id) = reply_rx.await else { return };
@@ -55,7 +64,6 @@ async fn handle_socket(socket: WebSocket, state: AppState) {
                     break;
                 }
             }
-            ClientMsg::Hello { .. } => break,
         }
     }
 
@@ -72,10 +80,4 @@ async fn next_client_msg(stream: &mut SplitStream<WebSocket>) -> Option<ClientMs
             _ => return None,
         }
     }
-}
-
-async fn reject(sink: &mut SplitSink<WebSocket, Message>, reason: &str) {
-    let msg = ServerMsg::Rejected { reason: reason.to_string() };
-    let _ = sink.send(Message::Binary(encode(&msg).into())).await;
-    let _ = sink.close().await;
 }

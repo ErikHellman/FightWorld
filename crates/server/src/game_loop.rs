@@ -4,12 +4,12 @@ use std::time::Duration;
 use fightworld_game::map::WorldMap;
 use fightworld_game::movement::{PLAYER_SPEED, TICK_DT, TICK_RATE};
 use fightworld_game::world::{MoveInput, World};
-use fightworld_protocol::{Appearance, ClassId, EntityId, ServerMsg, encode};
+use fightworld_protocol::{Character, EntityId, ServerMsg, encode};
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::MissedTickBehavior;
 
 pub enum Command {
-    Join { name: String, class: ClassId, out: mpsc::Sender<Vec<u8>>, reply: oneshot::Sender<EntityId> },
+    Join { account_id: i64, character: Character, out: mpsc::Sender<Vec<u8>>, reply: oneshot::Sender<EntityId> },
     Input { id: EntityId, input: MoveInput },
     Leave { id: EntityId },
 }
@@ -23,6 +23,7 @@ const MAX_STARVED_TICKS: u32 = 200;
 
 struct Client {
     out: mpsc::Sender<Vec<u8>>,
+    account_id: i64,
     /// Consecutive ticks on which there was no room for a snapshot.
     starved_ticks: u32,
 }
@@ -76,9 +77,17 @@ pub fn spawn_game(map: WorldMap) -> mpsc::Sender<Command> {
 
 fn handle(world: &mut World, clients: &mut Clients, world_msg: &[u8], cmd: Command) {
     match cmd {
-        Command::Join { name, class, out, reply } => {
-            let appearance = Appearance { class, color_scheme: 0, show_headgear: true, show_back: true };
-            let id = world.add_player(&name, appearance);
+        Command::Join { account_id, character, out, reply } => {
+            // One connection per account: a newer one takes over.
+            let previous = clients.iter().find(|(_, client)| client.account_id == account_id).map(|(&id, _)| id);
+            if let Some(previous) = previous {
+                if let Some(client) = clients.get(&previous) {
+                    let notice = ServerMsg::Rejected { reason: "You signed in from another window.".into() };
+                    let _ = client.out.try_send(encode(&notice));
+                }
+                remove(world, clients, previous);
+            }
+            let id = world.add_player(&character.name, character.appearance);
             let welcome = ServerMsg::Welcome { your_id: id, tick_rate: TICK_RATE, player_speed: PLAYER_SPEED };
             let _ = out.try_send(encode(&welcome));
             let _ = out.try_send(world_msg.to_vec());
@@ -87,7 +96,7 @@ fn handle(world: &mut World, clients: &mut Clients, world_msg: &[u8], cmd: Comma
                     let _ = out.try_send(encode(&ServerMsg::Spawned { info }));
                 }
             }
-            clients.insert(id, Client { out, starved_ticks: 0 });
+            clients.insert(id, Client { out, account_id, starved_ticks: 0 });
             let info = world.info(id).expect("player was just added");
             broadcast(world, clients, &ServerMsg::Spawned { info });
             let _ = reply.send(id);

@@ -116,7 +116,6 @@ pub struct Me {
 #[ts(export)]
 #[serde(tag = "type")]
 pub enum ClientMsg {
-    Hello { name: String, class: ClassId },
     Input { seq: u32, move_x: f32, move_z: f32, aim_x: f32, aim_z: f32 },
 }
 
@@ -226,9 +225,9 @@ mod tests {
 
     #[test]
     fn encoding_uses_named_fields_and_type_tag() {
-        let bytes = encode(&ClientMsg::Hello { name: "Ada".into(), class: ClassId::Mage });
+        let bytes = encode(&ClientMsg::Input { seq: 1, move_x: 0.0, move_z: 0.0, aim_x: 0.0, aim_z: 1.0 });
         let text = String::from_utf8_lossy(&bytes);
-        assert!(text.contains("type") && text.contains("Hello") && text.contains("name"));
+        assert!(text.contains("type") && text.contains("Input") && text.contains("move_x"));
     }
 
     #[test]
