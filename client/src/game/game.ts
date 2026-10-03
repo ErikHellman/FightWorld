@@ -14,6 +14,7 @@ import { type GameScene, createScene } from "../render/scene";
 import { label } from "../ui/bindings";
 import { type Hud, createHud } from "../ui/hud";
 import { createInventoryPanel } from "../ui/inventory";
+import { createItemIcons } from "../ui/itemIcons";
 import { Overlay } from "../ui/overlay";
 import { createShopPanel } from "../ui/shop";
 import { FLAG, plateName, statusLabel } from "../ui/status";
@@ -52,8 +53,9 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
   const overlay = new Overlay(hudRoot);
   let hud: Hud | null = null;
   const conn = new Connection();
-  const panel = createInventoryPanel(hudRoot, (msg) => conn.send(msg));
-  const shop = createShopPanel(hudRoot, (msg) => conn.send(msg));
+  const icons = createItemIcons(assets.props);
+  const panel = createInventoryPanel(hudRoot, (msg) => conn.send(msg), icons);
+  const shop = createShopPanel(hudRoot, (msg) => conn.send(msg), icons);
   let stopped = false;
   // The server closes the socket right after a rejection; keep the first reason.
   // Tear everything down so a later login starts from a clean canvas.
@@ -64,6 +66,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
     hud?.dispose();
     panel.dispose();
     shop.dispose();
+    icons.dispose();
     drops?.dispose();
     world?.dispose();
     onEnded(reason);
