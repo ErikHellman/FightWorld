@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { DISTANCE, Orbit, orbitOffset } from "../game/orbit";
+import { DISTANCE, LOOK_HEIGHT, Orbit, aboveGround, orbitOffset } from "../game/orbit";
 import type { WorldData } from "../protocol/WorldData";
 import { Heightfield } from "../world/heightfield";
 import { updateFade } from "./fade";
@@ -9,8 +9,8 @@ import { buildTerrain } from "./terrain";
 import { buildWater } from "./water";
 
 const SKY = 0x9fd8f5;
-const MIN_ZOOM = 0.6;
-const MAX_ZOOM = 1.6;
+const MIN_ZOOM = 0.5;
+const MAX_ZOOM = 2;
 
 export interface GameScene {
   scene: THREE.Scene;
@@ -43,7 +43,7 @@ export function createScene(canvas: HTMLCanvasElement, world: WorldData, props: 
   const water = buildWater(hf, world);
   scene.add(buildTerrain(hf, world), water.mesh, buildProps(world, hf, props), buildFlowers(world, hf));
 
-  const camera = new THREE.PerspectiveCamera(40, 1, 0.5, 400);
+  const camera = new THREE.PerspectiveCamera(55, 1, 0.1, 400);
   const orbit = new Orbit();
   let zoom = 1;
   const onWheel = (e: WheelEvent) => {
@@ -74,9 +74,12 @@ export function createScene(canvas: HTMLCanvasElement, world: WorldData, props: 
     },
     follow: (x, z) => {
       const y = hf.heightAt(x, z);
+      const look = y + LOOK_HEIGHT;
       const o = orbitOffset(orbit.yaw, orbit.pitch, DISTANCE * zoom);
-      camera.position.set(x + o.x, y + o.y, z + o.z);
-      camera.lookAt(x, y + 1, z);
+      const cx = x + o.x;
+      const cz = z + o.z;
+      camera.position.set(cx, aboveGround(look + o.y, hf.heightAt(cx, cz)), cz);
+      camera.lookAt(x, look, z);
       camera.updateMatrixWorld();
       renderer.getDrawingBufferSize(bufferSize);
       updateFade(camera, bufferSize, chest.set(x, y + 1.2, z));

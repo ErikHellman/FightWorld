@@ -18,6 +18,7 @@ import { firstOnly } from "./firstOnly";
 import { consumeSteps } from "./fixedStep";
 import { Input } from "./input";
 import { SnapshotBuffer } from "./interpolation";
+import { forward, nextAim } from "./orbit";
 import { type MoveEnv, Predictor, moveEnvFromWorld } from "./prediction";
 
 const INTERP_DELAY_MS = 100;
@@ -42,6 +43,8 @@ interface Entity {
 export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (reason: string) => void): void {
   const hudRoot = document.getElementById("hud") as HTMLElement;
   const input = new Input(canvas);
+  // The Play click may still count as a gesture; if not, the hint asks for a click.
+  input.capture();
   const overlay = new Overlay(hudRoot);
   let hud: Hud | null = null;
   const conn = new Connection();
@@ -93,9 +96,15 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
     if (inventory && cls) panel.render(inventory, items, cls);
   };
 
+  // Clicking the world leaves the bags.
+  input.onCaptureClick = () => panel.close();
   input.onKey = (code) => {
     if (code === "KeyF") conn.send({ type: "PickUp" });
-    else if (code === "KeyI") panel.toggle();
+    else if (code === "KeyI") {
+      // The bags need the cursor; closing them hands the mouse back to the game.
+      if (panel.toggle()) input.release();
+      else input.capture();
+    }
     else if (code === "Digit1") conn.send({ type: "UsePotion", kind: "Health" });
     else if (code === "Digit2") conn.send({ type: "UsePotion", kind: "Resource" });
   };
@@ -240,7 +249,8 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
 
   let last = performance.now();
   let acc = 0;
-  let aim = { x: 0, z: 1 };
+  // Start looking where the camera does, away from it.
+  let aim = forward(0);
 
   const frame = (now: number) => {
     if (stopped) return;
@@ -258,9 +268,10 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
     acc = r.remainder;
     for (let i = 0; i < r.steps; i++) {
       const move = input.moveDir(world.yaw);
-      aim = input.aimDir(world.camera, predictor.pos, world.heightAt(predictor.pos.x, predictor.pos.z));
-      const seq = predictor.applyLocal(move.x, move.z);
       const action = input.takeAction();
+      // Moving or acting turns the character to where the crosshair points.
+      aim = nextAim(aim, world.yaw, move.x !== 0 || move.z !== 0 || action !== "None");
+      const seq = predictor.applyLocal(move.x, move.z);
       conn.send({ type: "Input", seq, move_x: move.x, move_z: move.z, aim_x: aim.x, aim_z: aim.z, action });
     }
     predictor.decay(frameDt);
@@ -271,6 +282,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
     if (!dead) me.view.object.rotation.y = Math.atan2(aim.x, aim.z);
     me.view.setMoving(!dead && predictor.speedFactor > 0 && (move.x !== 0 || move.z !== 0));
     world.follow(p.x, p.z);
+    hud?.setCaptured(input.captured, panel.open);
 
     for (const [id, entity] of entities) {
       if (id !== myId) {

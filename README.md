@@ -37,15 +37,15 @@ TEST_DATABASE_URL=postgres://postgres:test@localhost:5433/postgres cargo test -p
 
 | Input | Action |
 |---|---|
-| W A S D | Move |
-| Mouse | Aim |
-| Left click (hold) | Basic attack |
-| Right click, Q, E | The three class skills |
-| Space | Dodge roll (brief invulnerability) |
+| Click the game | Capture the mouse (Esc frees it) |
+| Mouse | Look around; the character faces where you look as soon as it moves or attacks |
+| W A S D | Move relative to the camera; A and D strafe |
+| Left click (hold) | Basic attack toward the crosshair |
+| Right click, Q, E | The three class skills, toward the crosshair |
+| Space | Dodge roll the way you move (brief invulnerability) |
 | Mouse wheel | Zoom |
-| Shift + mouse | Turn the camera |
 | F | Pick up what lies at your feet |
-| I | Inventory: click to wear or drink, right-click to drop |
+| I | Inventory, which frees the mouse: click to wear or drink, right-click to drop |
 | 1, 2 | Drink a health or resource potion |
 
 Skills cost the blue resource, which refills by itself, and unlock at levels 1, 3 and 6. Levels go to 30; XP from a kill is shared by everyone who hurt the victim, by damage dealt and by level difference. Monsters drop gold, potions, valuables and class gear; anything on the ground is free for all for two minutes. Dying costs half your gold, half your bag slots and one or two worn items (never your starter weapon); you respawn after 5 seconds with 3 seconds of protection that ends when you attack. If your connection drops, your character stands where it was for 10 seconds; come back in time and you carry on, otherwise it dies with the usual losses. Signing out in the world counts as quitting. Level, XP, gold, kills and items are saved on death, every minute, when you leave and when the server stops. Numbers live in `crates/game/src/combat/defs.rs` (skills), `crates/game/src/items/` (items and loot) and `crates/game/src/progress.rs` (levels).

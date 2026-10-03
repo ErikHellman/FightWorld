@@ -1,17 +1,38 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_PITCH, DISTANCE, MAX_PITCH, MIN_PITCH, Orbit, orbitOffset, toWorld } from "./orbit";
+import {
+  DEFAULT_PITCH,
+  DISTANCE,
+  GROUND_CLEARANCE,
+  MAX_PITCH,
+  MIN_PITCH,
+  Orbit,
+  TURN_SPEED,
+  aboveGround,
+  forward,
+  nextAim,
+  orbitOffset,
+  toWorld,
+} from "./orbit";
 
 describe("orbitOffset", () => {
-  it("starts where the old fixed camera was", () => {
+  it("starts behind the player and a little above", () => {
     const o = orbitOffset(0, DEFAULT_PITCH, DISTANCE);
-    expect(o.x).toBeCloseTo(0);
-    expect(o.y).toBeCloseTo(26);
-    expect(o.z).toBeCloseTo(28);
+    const ahead = forward(0);
+    expect(o.y).toBeGreaterThan(0);
+    expect(o.y).toBeLessThan(Math.hypot(o.x, o.z));
+    // The camera's horizontal offset points away from where the player looks.
+    expect(o.x * ahead.x + o.z * ahead.z).toBeLessThan(0);
+    expect(o.x * ahead.z - o.z * ahead.x).toBeCloseTo(0);
   });
 
   it("keeps its distance as it turns", () => {
     const o = orbitOffset(1.3, MIN_PITCH, 10);
     expect(Math.hypot(o.x, o.y, o.z)).toBeCloseTo(10);
+  });
+
+  it("can look up from below the target", () => {
+    expect(MIN_PITCH).toBeLessThan(0);
+    expect(orbitOffset(0, MIN_PITCH, 10).y).toBeLessThan(0);
   });
 });
 
@@ -33,10 +54,53 @@ describe("Orbit", () => {
 
   it("turns the view right when the mouse moves right", () => {
     const orbit = new Orbit();
-    orbit.turn(Math.PI / 2 / 0.005, 0);
-    const forward = toWorld({ x: 0, z: -1 }, orbit.yaw);
-    expect(forward.x).toBeCloseTo(1);
-    expect(forward.z).toBeCloseTo(0);
+    orbit.turn(Math.PI / 2 / TURN_SPEED, 0);
+    const ahead = forward(orbit.yaw);
+    expect(ahead.x).toBeCloseTo(1);
+    expect(ahead.z).toBeCloseTo(0);
+  });
+
+  it("lowers the camera to look up when the mouse moves up", () => {
+    const orbit = new Orbit();
+    orbit.turn(0, -10);
+    expect(orbit.pitch).toBeLessThan(DEFAULT_PITCH);
+  });
+});
+
+describe("forward", () => {
+  it("is where W moves", () => {
+    for (const yaw of [0, 1, -2.5]) {
+      const f = forward(yaw);
+      const w = toWorld({ x: 0, z: -1 }, yaw);
+      expect(f.x).toBeCloseTo(w.x);
+      expect(f.z).toBeCloseTo(w.z);
+      expect(Math.hypot(f.x, f.z)).toBeCloseTo(1);
+    }
+  });
+});
+
+describe("nextAim", () => {
+  const prev = { x: 0.6, z: 0.8 };
+
+  it("keeps the last aim while the player stands idle", () => {
+    expect(nextAim(prev, 1.2, false)).toBe(prev);
+  });
+
+  it("follows the camera while the player moves or acts", () => {
+    const aim = nextAim(prev, 1.2, true);
+    const f = forward(1.2);
+    expect(aim.x).toBeCloseTo(f.x);
+    expect(aim.z).toBeCloseTo(f.z);
+  });
+});
+
+describe("aboveGround", () => {
+  it("lifts a camera that would sink into the terrain", () => {
+    expect(aboveGround(1, 3)).toBe(3 + GROUND_CLEARANCE);
+  });
+
+  it("leaves a camera above the terrain alone", () => {
+    expect(aboveGround(10, 3)).toBe(10);
   });
 });
 

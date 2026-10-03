@@ -14,6 +14,8 @@ export interface Hud {
   setDead(dead: boolean): void;
   /** A line near the bottom of the screen, such as "F  Pick up Gem"; empty hides it. */
   setPrompt(text: string): void;
+  /** Crosshair while the game has the mouse; a hint to click back in while it does not and no menu is open. */
+  setCaptured(captured: boolean, menuOpen: boolean): void;
   dispose(): void;
 }
 
@@ -57,6 +59,10 @@ export function createHud(root: HTMLElement, kit: SkillInfo[], maxResource: numb
   });
   const died = element("div", "hud-died", root, "You died. Respawning…");
   died.hidden = true;
+  const crosshair = element("div", "hud-crosshair", root);
+  crosshair.hidden = true;
+  const capture = element("div", "hud-capture", root, "Click to play · Esc frees the mouse");
+  capture.hidden = true;
 
   return {
     update: (hp, maxHp, you) => {
@@ -93,9 +99,15 @@ export function createHud(root: HTMLElement, kit: SkillInfo[], maxResource: numb
       prompt.hidden = text === "";
       if (prompt.textContent !== text) prompt.textContent = text;
     },
+    setCaptured: (captured, menuOpen) => {
+      crosshair.hidden = !captured || !died.hidden;
+      capture.hidden = captured || menuOpen;
+    },
     dispose: () => {
       panel.remove();
       died.remove();
+      crosshair.remove();
+      capture.remove();
     },
   };
 }

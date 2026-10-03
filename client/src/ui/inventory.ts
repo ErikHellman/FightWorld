@@ -7,7 +7,10 @@ import { RARITY_COLORS, slotAction } from "./items";
 
 export interface InventoryPanel {
   render(view: InventoryView, items: ItemInfo[], cls: ClassId): void;
-  toggle(): void;
+  /** Opens or closes the panel; returns whether it is now open. */
+  toggle(): boolean;
+  close(): void;
+  readonly open: boolean;
   dispose(): void;
 }
 
@@ -81,11 +84,18 @@ export function createInventoryPanel(root: HTMLElement, send: (msg: ClientMsg) =
         };
       });
       const help = document.createElement("p");
-      help.textContent = "Click: wear or drink · Right-click: drop · I: close";
+      help.textContent = "Click: wear or drink · Right-click: drop · I or click the world: close";
       panel.append(help);
     },
     toggle: () => {
       panel.hidden = !panel.hidden;
+      return !panel.hidden;
+    },
+    close: () => {
+      panel.hidden = true;
+    },
+    get open() {
+      return !panel.hidden;
     },
     dispose: () => panel.remove(),
   };
