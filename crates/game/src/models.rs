@@ -68,6 +68,8 @@ pub const MODELS: &[ModelSpec] = &[
     model("barrel_large", 1.0, 0.9, false),
     model("table_round_medium", 1.0, 1.0, false),
     model("stool_round", 1.0, 0.0, false),
+    // Drawn from `WorldData::bridges`, not from a placement.
+    model("building_bridge_A", HEX, 0.0, false),
 ];
 
 /// Index of a model by name. Panics on an unknown name: that is a programming error.

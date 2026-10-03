@@ -1,5 +1,7 @@
+import type { Bridge } from "../protocol/Bridge";
 import type { TavernData } from "../protocol/TavernData";
 import type { WorldData } from "../protocol/WorldData";
+import { onBridge } from "../world/bridges";
 import { distToCreeks } from "../world/math";
 import { inRoom, keepInside, passage } from "../world/tavern";
 
@@ -23,6 +25,7 @@ export interface MoveEnv {
   wadeHalfWidth: number;
   wadeSpeedFactor: number;
   tavern: TavernData;
+  bridges: Bridge[];
 }
 
 export function moveEnvFromWorld(world: WorldData): MoveEnv {
@@ -40,6 +43,7 @@ export function moveEnvFromWorld(world: WorldData): MoveEnv {
     wadeHalfWidth: world.wade_half_width,
     wadeSpeedFactor: world.wade_speed_factor,
     tavern: world.tavern,
+    bridges: world.bridges,
   };
 }
 
@@ -73,7 +77,7 @@ export function resolve(colliders: Circle[], x: number, z: number, r: number): V
 
 export function stepPosition(env: MoveEnv, pos: Vec2, dirX: number, dirZ: number, speed: number, dt: number): Vec2 {
   const d = sanitizeDir(dirX, dirZ);
-  const wading = distToCreeks(env.creeks, pos.x, pos.z) < env.wadeHalfWidth;
+  const wading = distToCreeks(env.creeks, pos.x, pos.z) < env.wadeHalfWidth && !onBridge(env.bridges, pos.x, pos.z);
   const v = wading ? speed * env.wadeSpeedFactor : speed;
   const p = resolve(env.colliders, pos.x + d.x * v * dt, pos.z + d.z * v * dt, env.playerRadius);
   if (inRoom(env.tavern, pos.x, pos.z)) return keepInside(env.tavern, p.x, p.z, env.playerRadius);

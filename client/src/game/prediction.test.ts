@@ -6,7 +6,7 @@ import { TAVERN } from "../world/tavernFixture";
 import { type MoveEnv, Predictor, moveEnvFromWorld, resolve, sanitizeDir, stepPosition } from "./prediction";
 
 function field(radius: number, extra: Partial<MoveEnv> = {}): MoveEnv {
-  return { radius, playerRadius: 0.5, colliders: [], creeks: [], wadeHalfWidth: 3.5, wadeSpeedFactor: 0.55, tavern: TAVERN, ...extra };
+  return { radius, playerRadius: 0.5, colliders: [], creeks: [], wadeHalfWidth: 3.5, wadeSpeedFactor: 0.55, tavern: TAVERN, bridges: [], ...extra };
 }
 
 describe("stepPosition", () => {
@@ -60,6 +60,15 @@ describe("stepPosition", () => {
     expect(wet.x - 1).toBeCloseTo(7 * 0.05 * 0.55);
     const dry = stepPosition(env, { x: 10, z: 0 }, 1, 0, 7, 0.05);
     expect(dry.x - 10).toBeCloseTo(0.35);
+  });
+
+  it("nobody wades on a bridge", () => {
+    const bridge = { model: 0, x: 0, z: 0, rot: Math.PI / 2, scale: 6, half_length: 6, half_width: 3, base: 0, rise: 1.5 };
+    const env = field(100, { creeks: [[[0, -50], [0, 50]]], bridges: [bridge] });
+    const onDeck = stepPosition(env, { x: 1, z: 0 }, 1, 0, 7, 0.05);
+    expect(onDeck.x - 1).toBeCloseTo(0.35);
+    const beside = stepPosition(env, { x: 1, z: 4 }, 1, 0, 7, 0.05);
+    expect(beside.x - 1).toBeCloseTo(7 * 0.05 * 0.55);
   });
 });
 

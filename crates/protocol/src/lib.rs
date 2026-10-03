@@ -513,6 +513,25 @@ pub struct TavernData {
     pub innkeeper_facing: f32,
 }
 
+/// A bridge over a creek: a rectangle lying along `rot` in which nobody wades, and whose deck
+/// arches from `base` at both ends to `base + rise` in the middle.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Bridge {
+    /// Index into `WorldData::models`.
+    pub model: u16,
+    pub x: f32,
+    pub z: f32,
+    /// The way it runs; 0 is along +Z.
+    pub rot: f32,
+    pub scale: f32,
+    pub half_length: f32,
+    pub half_width: f32,
+    /// Height of the ground at its ends.
+    pub base: f32,
+    pub rise: f32,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct WorldData {
@@ -537,6 +556,7 @@ pub struct WorldData {
     pub models: Vec<ModelDef>,
     pub placements: Vec<Placement>,
     pub tavern: TavernData,
+    pub bridges: Vec<Bridge>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -688,6 +708,17 @@ mod tests {
                 innkeeper_z: 1006.3,
                 innkeeper_facing: 3.0,
             },
+            bridges: vec![Bridge {
+                model: 0,
+                x: 1.0,
+                z: 2.0,
+                rot: 0.5,
+                scale: 6.0,
+                half_length: 5.8,
+                half_width: 3.4,
+                base: 1.0,
+                rise: 1.5,
+            }],
         }
     }
 

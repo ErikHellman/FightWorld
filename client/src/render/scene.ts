@@ -1,8 +1,10 @@
 import * as THREE from "three";
 import { DISTANCE, LOOK_HEIGHT, Orbit, aboveGround, orbitOffset, roomFit } from "../game/orbit";
 import type { WorldData } from "../protocol/WorldData";
+import { deckHeight } from "../world/bridges";
 import { Heightfield } from "../world/heightfield";
 import { inRoom } from "../world/tavern";
+import { buildBridges } from "./bridges";
 import type { EntityView } from "./entityView";
 import { updateFade } from "./fade";
 import { buildFlowers } from "./flowers";
@@ -58,7 +60,9 @@ export function createScene(
   scene.add(sun);
 
   const hf = new Heightfield(world);
-  const heightAt = (x: number, z: number) => (inRoom(world.tavern, x, z) ? FLOOR_Y : hf.heightAt(x, z));
+  // What stands on a bridge stands on its deck.
+  const heightAt = (x: number, z: number) =>
+    inRoom(world.tavern, x, z) ? FLOOR_Y : (deckHeight(world.bridges, x, z) ?? hf.heightAt(x, z));
   const water = buildWater(hf, world);
   const tavern = buildTavern(world.tavern, props, innkeeper);
   scene.add(
@@ -66,6 +70,7 @@ export function createScene(
     water.mesh,
     buildProps(world, heightAt, props),
     buildFlowers(world, heightAt),
+    buildBridges(world, props),
     tavern.group,
   );
 

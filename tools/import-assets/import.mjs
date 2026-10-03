@@ -75,7 +75,7 @@ const MODEL_SOURCES = [
       "building_watchtower_blue",
     ],
   },
-  { pack: "hexagon", dir: `${HEXAGON}/Assets/gltf/buildings/neutral`, textures: SUMMER, names: ["building_grain"] },
+  { pack: "hexagon", dir: `${HEXAGON}/Assets/gltf/buildings/neutral`, textures: SUMMER, names: ["building_grain", "building_bridge_A"] },
   {
     pack: "hexagon",
     dir: `${HEXAGON}/Assets/gltf/decoration/props`,
