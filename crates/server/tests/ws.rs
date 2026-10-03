@@ -1,7 +1,8 @@
+mod common;
+
 use std::time::Duration;
 
 use fightworld_protocol::{ClassId, ClientMsg, EntityState, ServerMsg, decode, encode};
-use fightworld_server::{Config, app};
 use futures_util::{SinkExt, StreamExt};
 use tokio::net::TcpStream;
 use tokio_tungstenite::tungstenite::Message;
@@ -14,12 +15,9 @@ async fn start_server(dev_login: bool) -> String {
 }
 
 async fn start_server_with(dev_login: bool, world_seed: Option<u64>) -> String {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap();
-    let config = Config { static_dir: std::env::temp_dir(), dev_login, world_seed };
-    let router = app(&config);
-    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
-    format!("ws://{addr}/ws")
+    let config =
+        fightworld_server::config::Config { dev_login, world_seed, ..fightworld_server::config::Config::for_tests() };
+    common::start(config).await.ws
 }
 
 async fn send(ws: &mut Ws, msg: &ClientMsg) {

@@ -1,0 +1,54 @@
+use std::path::PathBuf;
+
+use crate::oauth::Provider;
+
+pub struct Config {
+    pub static_dir: PathBuf,
+    pub dev_login: bool,
+    /// Seed for the generated world; `None` gives flat, empty ground (used by tests).
+    pub world_seed: Option<u64>,
+    /// PostgreSQL connection string; `None` keeps everything in memory.
+    pub database_url: Option<String>,
+    /// The address players use, e.g. `https://play.example.com`. OAuth redirects go here.
+    pub public_url: String,
+    pub providers: Vec<Provider>,
+}
+
+fn env(name: &str) -> Option<String> {
+    std::env::var(name).ok().filter(|value| !value.trim().is_empty())
+}
+
+impl Config {
+    pub fn from_env() -> Self {
+        let mut providers = Vec::new();
+        if let (Some(id), Some(secret)) = (env("GOOGLE_CLIENT_ID"), env("GOOGLE_CLIENT_SECRET")) {
+            providers.push(Provider::google(id, secret));
+        }
+        if let (Some(id), Some(secret)) = (env("GITHUB_CLIENT_ID"), env("GITHUB_CLIENT_SECRET")) {
+            providers.push(Provider::github(id, secret));
+        }
+        Self {
+            static_dir: PathBuf::from(env("STATIC_DIR").unwrap_or_else(|| "client/dist".into())),
+            dev_login: env("DEV_LOGIN").is_some_and(|v| v == "true"),
+            world_seed: Some(env("WORLD_SEED").and_then(|s| s.parse().ok()).unwrap_or(1)),
+            database_url: env("DATABASE_URL"),
+            public_url: env("PUBLIC_URL")
+                .unwrap_or_else(|| "http://localhost:8080".into())
+                .trim_end_matches('/')
+                .to_string(),
+            providers,
+        }
+    }
+
+    /// Dev login on, empty flat world, in-memory store, no providers.
+    pub fn for_tests() -> Self {
+        Self {
+            static_dir: std::env::temp_dir(),
+            dev_login: true,
+            world_seed: None,
+            database_url: None,
+            public_url: "http://localhost:8080".into(),
+            providers: Vec::new(),
+        }
+    }
+}

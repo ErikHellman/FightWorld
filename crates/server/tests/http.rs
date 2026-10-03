@@ -1,28 +1,29 @@
-use axum::body::{Body, to_bytes};
-use axum::http::{Request, StatusCode};
-use fightworld_server::{Config, app};
-use tower::ServiceExt;
+mod common;
 
-fn config(dir: &std::path::Path) -> Config {
-    Config { static_dir: dir.to_path_buf(), dev_login: true, world_seed: None }
-}
+use fightworld_server::config::Config;
 
 #[tokio::test]
 async fn healthz_returns_ok() {
-    let dir = std::env::temp_dir().join("fightworld-http-test-a");
-    std::fs::create_dir_all(&dir).unwrap();
-    let res = app(&config(&dir)).oneshot(Request::get("/healthz").body(Body::empty()).unwrap()).await.unwrap();
-    assert_eq!(res.status(), StatusCode::OK);
-    assert_eq!(&to_bytes(res.into_body(), 64).await.unwrap()[..], b"ok");
+    let server = common::start(Config::for_tests()).await;
+    let response = common::client().get(format!("{}/healthz", server.http)).send().await.unwrap();
+    assert_eq!(response.status(), 200);
+    assert_eq!(response.text().await.unwrap(), "ok");
 }
 
 #[tokio::test]
 async fn unknown_path_serves_index_html() {
-    let dir = std::env::temp_dir().join("fightworld-http-test-b");
+    let dir = std::env::temp_dir().join("fightworld-http-test-index");
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("index.html"), "<h1>FightWorld</h1>").unwrap();
-    let res =
-        app(&config(&dir)).oneshot(Request::get("/some/client/route").body(Body::empty()).unwrap()).await.unwrap();
-    assert_eq!(res.status(), StatusCode::OK);
-    assert_eq!(&to_bytes(res.into_body(), 1024).await.unwrap()[..], b"<h1>FightWorld</h1>");
+    let server = common::start(Config { static_dir: dir, ..Config::for_tests() }).await;
+    let response = common::client().get(format!("{}/some/client/route", server.http)).send().await.unwrap();
+    assert_eq!(response.status(), 200);
+    assert_eq!(response.text().await.unwrap(), "<h1>FightWorld</h1>");
+}
+
+#[tokio::test]
+async fn an_unreachable_database_is_a_startup_error_not_a_panic() {
+    let config = Config { database_url: Some("postgres://nobody@127.0.0.1:1/none".into()), ..Config::for_tests() };
+    let error = fightworld_server::app(config).await.err().expect("startup must fail");
+    assert!(error.contains("database"), "{error}");
 }
