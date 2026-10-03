@@ -47,10 +47,13 @@ async fn main() {
         .expect("server error");
 
     let (reply, saved) = tokio::sync::oneshot::channel();
-    if game.send(Command::SaveAll { reply }).await.is_ok()
-        && tokio::time::timeout(std::time::Duration::from_secs(5), saved).await.is_err()
-    {
-        tracing::error!("saving everyone at shutdown took too long");
+    if game.send(Command::SaveAll { reply }).await.is_ok() {
+        match tokio::time::timeout(std::time::Duration::from_secs(5), saved).await {
+            Ok(Ok(())) => tracing::info!("saved and stopped"),
+            Ok(Err(_)) => tracing::error!("stopped, but saves may not have been written"),
+            Err(_) => tracing::error!("saving everyone at shutdown took too long"),
+        }
+    } else {
+        tracing::error!("stopped, but saves may not have been written");
     }
-    tracing::info!("saved and stopped");
 }

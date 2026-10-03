@@ -77,8 +77,6 @@ struct Client {
     name_key: String,
     /// Consecutive ticks on which there was no room for a snapshot.
     starved_ticks: u32,
-    /// Signed out: the character is dying and departs with the next tick; nobody may take it over.
-    leaving: bool,
 }
 
 #[derive(Debug, PartialEq)]
@@ -108,6 +106,10 @@ struct Game {
     /// The map never changes, so every joiner gets the same bytes.
     world_msg: Vec<u8>,
     items: Vec<ItemInfo>,
+    /// Characters that just departed, by account: their name, final progress and the tick they
+    /// left. A join that loaded its progress before the departure's save was written would
+    /// otherwise return with the losses undone.
+    recent: HashMap<i64, (String, Progress, u32)>,
 }
 
 /// Starts the task that owns the world. Dropping every sender stops it.
@@ -118,7 +120,15 @@ pub fn spawn_game(map: WorldMap, options: GameOptions, saves: mpsc::Sender<SaveJ
         let mut world = World::new(map);
         world.set_spawning(options.monsters);
         world.set_linger(options.linger_seconds);
-        let mut game = Game { world, clients: HashMap::new(), next_conn: 1, saves, world_msg, items: catalog() };
+        let mut game = Game {
+            world,
+            clients: HashMap::new(),
+            next_conn: 1,
+            saves,
+            world_msg,
+            items: catalog(),
+            recent: HashMap::new(),
+        };
         let mut interval = tokio::time::interval(Duration::from_secs_f32(TICK_DT));
         interval.set_missed_tick_behavior(MissedTickBehavior::Skip);
         loop {
@@ -172,7 +182,7 @@ impl Game {
     }
 
     fn character_of(&self, account_id: i64) -> Option<EntityId> {
-        self.clients.iter().find(|(_, c)| c.account_id == account_id && !c.leaving).map(|(&id, _)| id)
+        self.clients.iter().find(|(_, c)| c.account_id == account_id).map(|(&id, _)| id)
     }
 
     fn join(
@@ -198,15 +208,13 @@ impl Game {
             self.welcome(id, character);
             return Joined { id, conn };
         }
-        let id = self.world.join(&character.name, character.appearance, progress);
-        let client = Client {
-            out: Some(out),
-            conn,
-            account_id,
-            name_key: name_key(&character.name),
-            starved_ticks: 0,
-            leaving: false,
+        let key = name_key(&character.name);
+        let progress = match self.recent.remove(&account_id) {
+            Some((departed_key, departed, _)) if departed_key == key => departed,
+            _ => progress,
         };
+        let id = self.world.join(&character.name, character.appearance, progress);
+        let client = Client { out: Some(out), conn, account_id, name_key: key, starved_ticks: 0 };
         self.clients.insert(id, client);
         self.welcome(id, character);
         let info = self.world.info(id).expect("player was just added");
@@ -250,17 +258,23 @@ impl Game {
     }
 
     fn kick(&mut self, account_id: i64, reason: &str, forfeit: bool) {
+        if !forfeit {
+            // The character is being replaced: what it had is not to be carried over.
+            self.recent.remove(&account_id);
+        }
         let Some(id) = self.character_of(account_id) else { return };
         if let Some(client) = self.clients.get_mut(&id) {
             if let Some(out) = client.out.take() {
                 let _ = out.try_send(encode(&ServerMsg::Rejected { reason: reason.to_string() }));
             }
             client.conn = 0;
-            client.leaving = forfeit;
         }
         if forfeit {
-            // It dies where it stands and departs with the next tick, which saves it.
+            // It dies where it stands and departs now, so that no one can take it over, or join
+            // with older progress, before its losses are saved.
             self.world.leave(id);
+            self.publish_events();
+            self.process_departures();
         } else {
             self.clients.remove(&id);
             if self.world.remove_player(id) {
@@ -269,14 +283,10 @@ impl Game {
         }
     }
 
-    fn step(&mut self) {
-        self.world.tick();
-        let roster = self.world.drain_roster();
-        for info in roster.spawned {
-            self.broadcast(&ServerMsg::Spawned { info });
-        }
+    /// Tells everyone what happened since the last time; returns the players among the dead.
+    fn publish_events(&mut self) -> Vec<EntityId> {
         let events = self.world.drain_events();
-        let deaths: Vec<EntityId> = events
+        let deaths = events
             .iter()
             .filter_map(|e| match e {
                 Event::Died { id, .. } if self.clients.contains_key(id) => Some(*id),
@@ -286,6 +296,28 @@ impl Game {
         if !events.is_empty() {
             self.broadcast(&ServerMsg::Events { events });
         }
+        deaths
+    }
+
+    /// Saves and removes the characters whose session ended, and tells everyone they are gone.
+    fn process_departures(&mut self) {
+        let tick = self.world.tick_count();
+        for (id, progress) in self.world.drain_departed() {
+            if let Some(client) = self.clients.remove(&id) {
+                self.queue_save(&client, &progress);
+                self.recent.insert(client.account_id, (client.name_key, progress, tick));
+            }
+            self.broadcast(&ServerMsg::Despawned { id });
+        }
+    }
+
+    fn step(&mut self) {
+        self.world.tick();
+        let roster = self.world.drain_roster();
+        for info in roster.spawned {
+            self.broadcast(&ServerMsg::Spawned { info });
+        }
+        let deaths = self.publish_events();
         // After the events, so a monster's death is heard before it goes.
         for id in roster.despawned {
             self.broadcast(&ServerMsg::Despawned { id });
@@ -296,12 +328,9 @@ impl Game {
         for (id, inventory) in self.world.drain_inventories() {
             self.send_to(id, &ServerMsg::Inventory { inventory });
         }
-        for (id, progress) in self.world.drain_departed() {
-            if let Some(client) = self.clients.remove(&id) {
-                self.queue_save(&client, &progress);
-            }
-            self.broadcast(&ServerMsg::Despawned { id });
-        }
+        self.process_departures();
+        let now = self.world.tick_count();
+        self.recent.retain(|_, (_, _, left)| now.wrapping_sub(*left) < SAVE_EVERY_TICKS);
         for id in deaths {
             self.save(id);
         }
@@ -388,7 +417,104 @@ impl Game {
 
 #[cfg(test)]
 mod tests {
+    use fightworld_game::map::WORLD_RADIUS;
+    use fightworld_protocol::{Appearance, ClassId, Gender};
+
     use super::*;
+
+    fn game() -> Game {
+        let map = WorldMap::empty(WORLD_RADIUS);
+        let world_msg = encode(&ServerMsg::World { world: map.to_world_data() });
+        let (saves, _) = mpsc::channel(64);
+        let mut world = World::new(map);
+        world.set_linger(0.5);
+        Game {
+            world,
+            clients: HashMap::new(),
+            next_conn: 1,
+            saves,
+            world_msg,
+            items: catalog(),
+            recent: HashMap::new(),
+        }
+    }
+
+    fn knight() -> Character {
+        let look = Appearance { class: ClassId::Knight, color_scheme: 0, show_headgear: true, show_back: true };
+        Character { name: "Ada".into(), gender: Gender::They, appearance: look }
+    }
+
+    /// Joins as the knight; the receiver must be kept, or the closed queue counts as a disconnect.
+    fn join(game: &mut Game, account_id: i64, progress: Progress) -> (EntityId, mpsc::Receiver<Vec<u8>>) {
+        let (out, kept) = mpsc::channel(OUT_QUEUE);
+        (game.join(account_id, &knight(), progress, out).id, kept)
+    }
+
+    fn shield_worn(game: &Game, id: EntityId) -> bool {
+        game.world.inventory(id).expect("in the world").offhand.is_some()
+    }
+
+    #[test]
+    fn a_join_after_signing_out_gets_the_progress_with_its_losses() {
+        let mut game = game();
+        let (id, _a) = join(&mut game, 1, Progress::new(ClassId::Knight));
+        assert!(shield_worn(&game, id));
+        game.kick(1, "You signed out.", true);
+        // No tick has run and no save has been read back: the join carries the stale, pre-loss
+        // progress it loaded from the store.
+        let (again, _b) = join(&mut game, 1, Progress::new(ClassId::Knight));
+        assert_ne!(again, id, "the old character is gone, not taken over");
+        assert!(!shield_worn(&game, again), "the forfeit's losses were not dodged");
+    }
+
+    #[test]
+    fn a_join_after_the_grace_ran_out_gets_the_progress_with_its_losses() {
+        let mut game = game();
+        let (id, _a) = join(&mut game, 1, Progress::new(ClassId::Knight));
+        game.disconnect(id);
+        for _ in 0..(TICK_RATE * 2) {
+            game.step();
+        }
+        assert!(game.clients.is_empty(), "the grace ran out and the character departed");
+        let (again, _b) = join(&mut game, 1, Progress::new(ClassId::Knight));
+        assert!(!shield_worn(&game, again));
+    }
+
+    #[test]
+    fn a_remembered_departure_is_used_once_and_only_for_the_same_account() {
+        let mut game = game();
+        let (_, _a) = join(&mut game, 1, Progress::new(ClassId::Knight));
+        game.kick(1, "You signed out.", true);
+        let (other, _b) = join(&mut game, 2, Progress::new(ClassId::Knight));
+        assert!(shield_worn(&game, other), "another account is unaffected");
+        assert!(game.recent.contains_key(&1));
+        let (again, _c) = join(&mut game, 1, Progress::new(ClassId::Knight));
+        assert!(!shield_worn(&game, again));
+        assert!(!game.recent.contains_key(&1), "used up");
+    }
+
+    #[test]
+    fn replacing_the_character_forgets_the_old_departure() {
+        let mut game = game();
+        let (_, _a) = join(&mut game, 1, Progress::new(ClassId::Knight));
+        game.kick(1, "You signed out.", true);
+        assert!(game.recent.contains_key(&1));
+        game.kick(1, "Your character changed. Enter the world again.", false);
+        assert!(!game.recent.contains_key(&1));
+        let (fresh, _b) = join(&mut game, 1, Progress::new(ClassId::Knight));
+        assert!(shield_worn(&game, fresh));
+    }
+
+    #[test]
+    fn remembered_departures_are_forgotten_after_a_minute() {
+        let mut game = game();
+        let (_, _a) = join(&mut game, 1, Progress::new(ClassId::Knight));
+        game.kick(1, "You signed out.", true);
+        for _ in 0..=SAVE_EVERY_TICKS {
+            game.step();
+        }
+        assert!(game.recent.is_empty());
+    }
 
     #[test]
     fn snapshots_are_sent_while_the_queue_has_room() {

@@ -232,6 +232,8 @@ async fn reconnecting_within_the_grace_resumes_the_same_character() {
     let server = start().await;
     let (ws, id, cookie) = join(&server, "Ada", ClassId::Mage).await;
     drop(ws);
+    // Long enough for the server to notice and start the grace, so this is a return, not a takeover.
+    tokio::time::sleep(Duration::from_millis(200)).await;
     let (mut again, again_id) = connect(&server, &cookie).await;
     assert_eq!(again_id, id);
     tokio::time::sleep(Duration::from_millis(1500)).await;
@@ -248,10 +250,10 @@ async fn signing_out_in_the_world_costs_the_death_drops() {
         common::client().post(format!("{}/auth/logout", server.http)).header("cookie", &cookie).send().await.unwrap();
     assert_eq!(response.status(), 204);
     expect_closed(&mut ws).await;
-    tokio::time::sleep(Duration::from_millis(500)).await;
 
-    // The same dev account signs in again and finds its character poorer: the shield was the only
-    // worn item it could lose (a starter weapon is never lost).
+    // The same dev account signs in again at once, without waiting for the save to land, and still
+    // finds its character poorer: the shield was the only worn item it could lose (a starter weapon
+    // is never lost).
     let cookie = dev_login(&server, "Ada").await;
     let (mut ws, _) = connect(&server, &cookie).await;
     let bag = inventory(&mut ws).await;

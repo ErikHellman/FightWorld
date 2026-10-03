@@ -102,6 +102,28 @@ fn reconnecting_in_time_resumes_the_character() {
 }
 
 #[test]
+fn taking_over_from_a_live_connection_resets_the_input_state() {
+    let mut w = world();
+    let id = join(&mut w, ClassId::Rogue);
+    for seq in 1..=5 {
+        w.queue_input(id, MoveInput { seq, move_x: 1.0, move_z: 0.0, aim_x: 1.0, aim_z: 0.0, action: Action::None });
+    }
+    run(&mut w, 1.0);
+    assert_eq!(w.last_input_seq(id), Some(5));
+    // The old window's inputs are still queued when the new connection takes over.
+    w.queue_input(id, MoveInput { seq: 6, move_x: 1.0, move_z: 0.0, aim_x: 1.0, aim_z: 0.0, action: Action::None });
+    assert!(!w.reconnect(id), "it was not lingering");
+    assert_eq!(w.last_input_seq(id), Some(0), "the new connection counts its inputs from the start");
+    let x = w.states_for(id).iter().find(|e| e.id == id).map(|e| e.x).unwrap();
+    run(&mut w, 0.1);
+    assert_eq!(
+        w.states_for(id).iter().find(|e| e.id == id).map(|e| e.x),
+        Some(x),
+        "the old window's queued input was dropped"
+    );
+}
+
+#[test]
 fn leaving_with_health_to_spare_pays_attackers_nothing() {
     let mut w = world();
     let attacker = join(&mut w, ClassId::Mage);

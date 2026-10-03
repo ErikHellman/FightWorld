@@ -106,19 +106,17 @@ impl World {
         }
     }
 
-    /// The player is back in time: the character is theirs again. Returns false when it was not waiting.
+    /// A connection takes the character over, either coming back within the grace or replacing a
+    /// window that is still open. Either way the new connection numbers its inputs from 1, so the
+    /// old one's queued inputs and numbering are dropped. Returns whether it was lingering.
     pub fn reconnect(&mut self, id: EntityId) -> bool {
         if self.departed.contains(&id) {
             return false;
         }
         let Some(pilot) = self.pilots.get_mut(&id) else { return false };
-        if pilot.linger.take().is_none() {
-            return false;
-        }
-        // The new connection numbers its inputs from 1.
         pilot.last_input_seq = 0;
         pilot.inputs.clear();
-        true
+        pilot.linger.take().is_some()
     }
 
     pub fn lingering(&self, id: EntityId) -> bool {
