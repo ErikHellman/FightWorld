@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>FightWorld</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <canvas id="game"></canvas>
+    <form id="login">
+      <h1>FightWorld</h1>
+      <label>Name <input id="name" maxlength="16" autocomplete="off" required /></label>
+      <label>Class
+        <select id="class">
+          <option>Knight</option><option>Barbarian</option><option>Rogue</option><option>Ranger</option>
+          <option>Engineer</option><option>Mage</option><option>Druid</option>
+        </select>
+      </label>
+      <button type="submit">Enter the world</button>
+      <p id="error" role="alert"></p>
+    </form>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,13 @@
+html, body { margin: 0; height: 100%; overflow: hidden; font-family: system-ui, sans-serif; background: #8fd3f4; }
+#game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+#login {
+  position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
+  display: flex; flex-direction: column; gap: 12px; padding: 24px 28px;
+  background: #fff8e7; border: 3px solid #7a5230; border-radius: 16px; min-width: 260px;
+}
+#login h1 { margin: 0 0 4px; color: #7a5230; text-align: center; }
+#login label { display: flex; flex-direction: column; gap: 4px; font-weight: 600; color: #4a3520; }
+#login input, #login select, #login button { font: inherit; padding: 8px 10px; border-radius: 8px; border: 2px solid #c9a36b; }
+#login button { background: #6bbf59; border-color: #3f8f3a; color: #fff; font-weight: 700; cursor: pointer; }
+#login[hidden] { display: none; }
+#error { margin: 0; color: #b3261e; min-height: 1.2em; }

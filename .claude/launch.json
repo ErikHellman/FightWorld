@@ -1,0 +1,16 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "fightworld",
+      "runtimeExecutable": "env",
+      "runtimeArgs": [
+        "DEV_LOGIN=true",
+        "STATIC_DIR=/Users/hellman/Sources/FightWorld/client/dist",
+        "cargo", "run", "-p", "fightworld-server",
+        "--manifest-path", "/Users/hellman/Sources/FightWorld/Cargo.toml"
+      ],
+      "port": 8080
+    }
+  ]
+}
