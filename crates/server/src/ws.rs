@@ -61,7 +61,7 @@ async fn handle_socket(socket: WebSocket, state: AppState, account_id: i64, char
 
     while let Some(msg) = next_client_msg(&mut stream).await {
         match msg {
-            ClientMsg::Input { seq, move_x, move_z, aim_x, aim_z } => {
+            ClientMsg::Input { seq, move_x, move_z, aim_x, aim_z, .. } => {
                 let input = MoveInput { seq, move_x, move_z, aim_x, aim_z };
                 if state.game.send(Command::Input { id, input }).await.is_err() {
                     break;

@@ -157,17 +157,20 @@ impl World {
     }
 
     pub fn info(&self, id: EntityId) -> Option<EntityInfo> {
-        self.players.get(&id).map(|p| EntityInfo { id, name: p.name.clone(), appearance: p.appearance })
+        self.players.get(&id).map(|p| EntityInfo { id, name: p.name.clone(), appearance: p.appearance, max_hp: 0 })
     }
 
     pub fn infos(&self) -> Vec<EntityInfo> {
-        self.players.iter().map(|(&id, p)| EntityInfo { id, name: p.name.clone(), appearance: p.appearance }).collect()
+        self.players
+            .iter()
+            .map(|(&id, p)| EntityInfo { id, name: p.name.clone(), appearance: p.appearance, max_hp: 0 })
+            .collect()
     }
 
     pub fn states(&self) -> Vec<EntityState> {
         self.players
             .iter()
-            .map(|(&id, p)| EntityState { id, x: p.x, z: p.z, facing: p.facing, moving: p.moving })
+            .map(|(&id, p)| EntityState { id, x: p.x, z: p.z, facing: p.facing, moving: p.moving, hp: 0, flags: 0 })
             .collect()
     }
 
@@ -355,7 +358,10 @@ mod tests {
     fn info_reports_sanitised_name_and_class() {
         let mut world = World::new(WorldMap::empty(100.0));
         let id = world.add_player("  Bo ", look(ClassId::Druid));
-        assert_eq!(world.info(id), Some(EntityInfo { id, name: "Bo".into(), appearance: look(ClassId::Druid) }));
+        assert_eq!(
+            world.info(id),
+            Some(EntityInfo { id, name: "Bo".into(), appearance: look(ClassId::Druid), max_hp: 0 })
+        );
         assert_eq!(world.infos().len(), 1);
     }
 }

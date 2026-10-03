@@ -3,7 +3,7 @@ mod common;
 use std::time::Duration;
 
 use common::{TestServer, character, dev_login, save_character};
-use fightworld_protocol::{ClassId, ClientMsg, EntityState, ServerMsg, decode, encode};
+use fightworld_protocol::{Action, ClassId, ClientMsg, EntityState, ServerMsg, decode, encode};
 use fightworld_server::config::Config;
 use futures_util::{SinkExt, StreamExt};
 use tokio::net::TcpStream;
@@ -140,7 +140,8 @@ async fn two_clients_see_each_other_move() {
     let start_x = find(&before, a_id).x;
 
     for seq in 1..=10 {
-        send(&mut a, &ClientMsg::Input { seq, move_x: 1.0, move_z: 0.0, aim_x: 1.0, aim_z: 0.0 }).await;
+        send(&mut a, &ClientMsg::Input { seq, move_x: 1.0, move_z: 0.0, aim_x: 1.0, aim_z: 0.0, action: Action::None })
+            .await;
     }
     let (_, after) = snapshot_where(&mut a, |seq, _| seq == 10).await;
     let moved = find(&after, a_id).x - start_x;

@@ -112,11 +112,150 @@ pub struct Me {
     pub character: Option<Character>,
 }
 
+/// What a player asks to do in one input step.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub enum Action {
+    #[default]
+    None,
+    Attack,
+    Skill1,
+    Skill2,
+    Skill3,
+    Dodge,
+}
+
+/// The animation a client plays when an entity starts an action.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub enum Anim {
+    Slash,
+    Chop,
+    Spin,
+    Stab,
+    Block,
+    Bow,
+    Gun,
+    Cast,
+    CastLong,
+    Throw,
+    Dodge,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub enum ProjectileKind {
+    Arrow,
+    Pellet,
+    Bolt,
+    Fireball,
+    Thorn,
+    Knife,
+    Bomb,
+    Roots,
+    TurretShot,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub enum DeployableKind {
+    Turret,
+    Trap,
+}
+
+/// One entry of a class's kit, for the skill bar: attack, three skills, dodge.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct SkillInfo {
+    pub name: String,
+    pub cost: f32,
+    pub cooldown: f32,
+}
+
+/// What only the player themself is told each snapshot.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct SelfState {
+    pub resource: f32,
+    /// Seconds until each slot is ready: attack, skill 1-3, dodge.
+    pub cooldowns: [f32; 5],
+    /// Multiplier on movement speed right now: 0 while stunned, rooted, dashing or dead.
+    pub speed_factor: f32,
+}
+
+pub const FLAG_DEAD: u8 = 1;
+pub const FLAG_STUNNED: u8 = 2;
+/// Cannot be damaged: spawn protection or mid-dodge.
+pub const FLAG_PROTECTED: u8 = 4;
+pub const FLAG_BLOCKING: u8 = 8;
+pub const FLAG_ENRAGED: u8 = 16;
+/// Rooted or slowed.
+pub const FLAG_HINDERED: u8 = 32;
+/// Only ever sent to the stealthed player; others do not receive the entity at all.
+pub const FLAG_STEALTH: u8 = 64;
+
+/// Something that happened once. Events are delivered reliably and in order.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
+#[serde(tag = "type")]
+pub enum Event {
+    Action {
+        id: EntityId,
+        anim: Anim,
+    },
+    Damage {
+        target: EntityId,
+        amount: u16,
+        x: f32,
+        z: f32,
+    },
+    Died {
+        id: EntityId,
+        killer: Option<EntityId>,
+    },
+    Respawned {
+        id: EntityId,
+    },
+    /// A projectile left (x, z) in a straight line; clients move it themselves.
+    Shot {
+        id: u32,
+        kind: ProjectileKind,
+        x: f32,
+        z: f32,
+        dir_x: f32,
+        dir_z: f32,
+        speed: f32,
+        range: f32,
+    },
+    /// The projectile stopped at (x, z); `burst` is its explosion radius, 0 for none.
+    ShotEnded {
+        id: u32,
+        x: f32,
+        z: f32,
+        burst: f32,
+    },
+    /// An area effect went off.
+    Burst {
+        x: f32,
+        z: f32,
+        radius: f32,
+    },
+    Deployed {
+        id: u32,
+        kind: DeployableKind,
+        x: f32,
+        z: f32,
+    },
+    Undeployed {
+        id: u32,
+    },
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export)]
 #[serde(tag = "type")]
 pub enum ClientMsg {
-    Input { seq: u32, move_x: f32, move_z: f32, aim_x: f32, aim_z: f32 },
+    Input { seq: u32, move_x: f32, move_z: f32, aim_x: f32, aim_z: f32, action: Action },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -125,6 +264,7 @@ pub struct EntityInfo {
     pub id: EntityId,
     pub name: String,
     pub appearance: Appearance,
+    pub max_hp: u16,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -135,6 +275,9 @@ pub struct EntityState {
     pub z: f32,
     pub facing: f32,
     pub moving: bool,
+    pub hp: u16,
+    /// Bitwise OR of the `FLAG_*` constants.
+    pub flags: u8,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -187,11 +330,12 @@ pub struct WorldData {
 #[ts(export)]
 #[serde(tag = "type")]
 pub enum ServerMsg {
-    Welcome { your_id: EntityId, tick_rate: u32, player_speed: f32 },
+    Welcome { your_id: EntityId, tick_rate: u32, player_speed: f32, max_resource: f32, kit: Vec<SkillInfo> },
     World { world: WorldData },
     Spawned { info: EntityInfo },
     Despawned { id: EntityId },
-    Snapshot { tick: u32, last_input_seq: u32, entities: Vec<EntityState> },
+    Snapshot { tick: u32, last_input_seq: u32, you: SelfState, entities: Vec<EntityState> },
+    Events { events: Vec<Event> },
     Rejected { reason: String },
 }
 
@@ -209,7 +353,7 @@ mod tests {
 
     #[test]
     fn client_msg_round_trips() {
-        let msg = ClientMsg::Input { seq: 7, move_x: 1.0, move_z: -0.5, aim_x: 0.0, aim_z: 1.0 };
+        let msg = ClientMsg::Input { seq: 7, move_x: 1.0, move_z: -0.5, aim_x: 0.0, aim_z: 1.0, action: Action::None };
         assert_eq!(decode::<ClientMsg>(&encode(&msg)).unwrap(), msg);
     }
 
@@ -218,14 +362,22 @@ mod tests {
         let msg = ServerMsg::Snapshot {
             tick: 3,
             last_input_seq: 9,
-            entities: vec![EntityState { id: 1, x: 1.5, z: -2.0, facing: 0.3, moving: true }],
+            you: SelfState { resource: 0.0, cooldowns: [0.0; 5], speed_factor: 1.0 },
+            entities: vec![EntityState { id: 1, x: 1.5, z: -2.0, facing: 0.3, moving: true, hp: 1, flags: 0 }],
         };
         assert_eq!(decode::<ServerMsg>(&encode(&msg)).unwrap(), msg);
     }
 
     #[test]
     fn encoding_uses_named_fields_and_type_tag() {
-        let bytes = encode(&ClientMsg::Input { seq: 1, move_x: 0.0, move_z: 0.0, aim_x: 0.0, aim_z: 1.0 });
+        let bytes = encode(&ClientMsg::Input {
+            seq: 1,
+            move_x: 0.0,
+            move_z: 0.0,
+            aim_x: 0.0,
+            aim_z: 1.0,
+            action: Action::None,
+        });
         let text = String::from_utf8_lossy(&bytes);
         assert!(text.contains("type") && text.contains("Input") && text.contains("move_x"));
     }
@@ -241,11 +393,15 @@ mod tests {
             move_z: i32,
             aim_x: i32,
             aim_z: i32,
+            action: &'static str,
         }
-        let js = JsInput { r#type: "Input", seq: 1, move_x: 1, move_z: 0, aim_x: 0, aim_z: 1 };
+        let js = JsInput { r#type: "Input", seq: 1, move_x: 1, move_z: 0, aim_x: 0, aim_z: 1, action: "None" };
         let bytes = rmp_serde::to_vec_named(&js).unwrap();
         let msg: ClientMsg = decode(&bytes).unwrap();
-        assert_eq!(msg, ClientMsg::Input { seq: 1, move_x: 1.0, move_z: 0.0, aim_x: 0.0, aim_z: 1.0 });
+        assert_eq!(
+            msg,
+            ClientMsg::Input { seq: 1, move_x: 1.0, move_z: 0.0, aim_x: 0.0, aim_z: 1.0, action: Action::None }
+        );
     }
 
     #[test]
@@ -310,5 +466,58 @@ mod tests {
         assert_eq!(json["gender"], "She");
         assert_eq!(json["appearance"]["class"], "Mage");
         assert_eq!(serde_json::from_value::<Character>(json).unwrap(), character);
+    }
+
+    #[test]
+    fn events_round_trip() {
+        let msg = ServerMsg::Events {
+            events: vec![
+                Event::Action { id: 1, anim: Anim::Slash },
+                Event::Damage { target: 2, amount: 14, x: 1.0, z: 2.0 },
+                Event::Died { id: 2, killer: Some(1) },
+                Event::Died { id: 3, killer: None },
+                Event::Shot {
+                    id: 9,
+                    kind: ProjectileKind::Fireball,
+                    x: 0.0,
+                    z: 0.0,
+                    dir_x: 0.0,
+                    dir_z: 1.0,
+                    speed: 18.0,
+                    range: 26.0,
+                },
+                Event::ShotEnded { id: 9, x: 0.0, z: 5.0, burst: 3.0 },
+                Event::Deployed { id: 4, kind: DeployableKind::Turret, x: 1.0, z: 1.0 },
+            ],
+        };
+        assert_eq!(decode::<ServerMsg>(&encode(&msg)).unwrap(), msg);
+    }
+
+    #[test]
+    fn input_carries_an_action_named_like_the_enum() {
+        let msg = ClientMsg::Input { seq: 3, move_x: 0.0, move_z: 0.0, aim_x: 0.0, aim_z: 1.0, action: Action::Skill2 };
+        let bytes = encode(&msg);
+        assert!(String::from_utf8_lossy(&bytes).contains("Skill2"));
+        assert_eq!(decode::<ClientMsg>(&bytes).unwrap(), msg);
+        assert_eq!(Action::default(), Action::None);
+    }
+
+    #[test]
+    fn snapshot_carries_the_players_own_state() {
+        let msg = ServerMsg::Snapshot {
+            tick: 1,
+            last_input_seq: 2,
+            you: SelfState { resource: 55.5, cooldowns: [0.0, 1.5, 0.0, 9.0, 0.25], speed_factor: 0.5 },
+            entities: vec![EntityState {
+                id: 1,
+                x: 0.0,
+                z: 0.0,
+                facing: 0.0,
+                moving: false,
+                hp: 90,
+                flags: FLAG_DEAD | FLAG_PROTECTED,
+            }],
+        };
+        assert_eq!(decode::<ServerMsg>(&encode(&msg)).unwrap(), msg);
     }
 }

@@ -102,7 +102,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
       const move = input.moveDir();
       aim = input.aimDir(world.camera, predictor.pos, world.heightAt(predictor.pos.x, predictor.pos.z));
       const seq = predictor.applyLocal(move.x, move.z);
-      conn.send({ type: "Input", seq, move_x: move.x, move_z: move.z, aim_x: aim.x, aim_z: aim.z });
+      conn.send({ type: "Input", seq, move_x: move.x, move_z: move.z, aim_x: aim.x, aim_z: aim.z, action: "None" });
     }
     const p = predictor.renderPos(acc / dt);
     const move = input.moveDir();

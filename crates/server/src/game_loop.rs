@@ -4,7 +4,7 @@ use std::time::Duration;
 use fightworld_game::map::WorldMap;
 use fightworld_game::movement::{PLAYER_SPEED, TICK_DT, TICK_RATE};
 use fightworld_game::world::{MoveInput, World};
-use fightworld_protocol::{Character, EntityId, ServerMsg, encode};
+use fightworld_protocol::{Character, EntityId, SelfState, ServerMsg, encode};
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::MissedTickBehavior;
 
@@ -96,7 +96,13 @@ fn handle(world: &mut World, clients: &mut Clients, world_msg: &[u8], cmd: Comma
             // One connection per account: a newer one takes over.
             kick(world, clients, account_id, "You signed in from another window.");
             let id = world.add_player(&character.name, character.appearance);
-            let welcome = ServerMsg::Welcome { your_id: id, tick_rate: TICK_RATE, player_speed: PLAYER_SPEED };
+            let welcome = ServerMsg::Welcome {
+                your_id: id,
+                tick_rate: TICK_RATE,
+                player_speed: PLAYER_SPEED,
+                max_resource: 0.0,
+                kit: Vec::new(),
+            };
             let _ = out.try_send(encode(&welcome));
             let _ = out.try_send(world_msg.to_vec());
             for info in world.infos() {
@@ -136,6 +142,7 @@ fn send_snapshots(world: &mut World, clients: &mut Clients) {
                 let msg = ServerMsg::Snapshot {
                     tick,
                     last_input_seq: world.last_input_seq(id).unwrap_or(0),
+                    you: SelfState { resource: 0.0, cooldowns: [0.0; 5], speed_factor: 1.0 },
                     entities: entities.clone(),
                 };
                 if client.out.try_send(encode(&msg)).is_err() {
