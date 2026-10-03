@@ -1,5 +1,6 @@
 import type { Assets } from "../assets/load";
 import { Connection } from "../net/connection";
+import type { DayLengths } from "../protocol/DayLengths";
 import type { EntityInfo } from "../protocol/EntityInfo";
 import type { Event } from "../protocol/Event";
 import type { InventoryView } from "../protocol/InventoryView";
@@ -11,7 +12,9 @@ import { Drops } from "../render/drops";
 import { Effects } from "../render/effects";
 import type { EntityView, Held } from "../render/entityView";
 import { type GameScene, createScene } from "../render/scene";
+import { skyAt } from "../render/sky";
 import { label } from "../ui/bindings";
+import { clockText } from "../ui/clock";
 import { type Hud, createHud } from "../ui/hud";
 import { createInventoryPanel } from "../ui/inventory";
 import { Overlay } from "../ui/overlay";
@@ -19,6 +22,7 @@ import { createShopPanel } from "../ui/shop";
 import { FLAG, plateName, statusLabel } from "../ui/status";
 import { arrivalYaw, inRoom } from "../world/tavern";
 import { firstOnly } from "./firstOnly";
+import { DayClock } from "./dayClock";
 import { consumeSteps } from "./fixedStep";
 import { Input } from "./input";
 import { SnapshotBuffer } from "./interpolation";
@@ -31,6 +35,8 @@ const FLAG_DEAD = FLAG.dead;
 /** Where nameplates and damage numbers sit above the ground. */
 const PLATE_HEIGHT = 3.3;
 const DAMAGE_HEIGHT = 2.4;
+/** Seconds the rain takes to set in or to clear. */
+const RAIN_FADE_SECONDS = 8;
 
 interface Entity {
   info: EntityInfo;
@@ -70,6 +76,12 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
   });
   let world: GameScene | null = null;
   let tavern: TavernData | null = null;
+  let day: DayLengths | null = null;
+  let dayClock: DayClock | null = null;
+  /** What the server last said of the sky; it may speak before the world has arrived. */
+  let sky = { seconds: 0, raining: false, heardAt: performance.now() };
+  /** How hard it rains on screen, easing toward what the server says. */
+  let rain = 0;
   let effects: Effects | null = null;
   let drops: Drops | null = null;
   let env: MoveEnv | null = null;
@@ -209,10 +221,18 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
         env = moveEnvFromWorld(msg.world);
         world = createScene(canvas, msg.world, assets.props, assets.npc("Innkeeper"));
         tavern = msg.world.tavern;
+        day = msg.world.day;
+        dayClock = new DayClock(day.dawn + day.day + day.dusk + day.night);
+        dayClock.sync(sky.seconds, sky.heardAt);
+        rain = sky.raining ? 1 : 0;
         effects = new Effects(world.scene, world.heightAt, assets.props);
         drops = new Drops(world.scene, world.heightAt, assets.props, () => items);
         hud = createHud(hudRoot, kit, maxResource);
         hud.setDevice(input.device);
+        break;
+      case "Sky":
+        sky = { seconds: msg.seconds, raining: msg.raining, heardAt: performance.now() };
+        dayClock?.sync(sky.seconds, sky.heardAt);
         break;
       case "Rejected":
         end(msg.reason);
@@ -383,6 +403,14 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
     const key = label("PickUp", input.device);
     hud?.setPrompt(nearInnkeeper(p.x, p.z) ? `${key}  Trade with the innkeeper` : near ? `${key}  Pick up ${near.label}` : "");
     hud?.setNotice(indoors ? "The Tavern \u2014 no fighting here. The innkeeper trades, and lets you leave the game safely." : "");
+    if (day && dayClock) {
+      const target = sky.raining ? 1 : 0;
+      rain += Math.max(-1, Math.min(1, (target - rain) * RAIN_FADE_SECONDS)) * (frameDt / RAIN_FADE_SECONDS);
+      rain = Math.max(0, Math.min(1, rain));
+      const seconds = dayClock.at(now);
+      world.setSky(skyAt(seconds, day, rain), rain);
+      hud?.setClock(clockText(seconds, day, sky.raining));
+    }
     world.render(now / 1000);
   };
   requestAnimationFrame(frame);

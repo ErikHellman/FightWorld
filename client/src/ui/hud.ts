@@ -20,6 +20,8 @@ export interface Hud {
   setPrompt(text: string): void;
   /** A line at the top of the screen, such as where the player is; empty hides it. */
   setNotice(text: string): void;
+  /** The time of day and the weather, as `clockText` writes them. */
+  setClock(text: string): void;
   /** Crosshair while the game has the mouse; a hint to click back in while it does not and no menu is open. */
   setCaptured(captured: boolean, menuOpen: boolean): void;
   /** Name the keys or pad buttons of the device the player last used. */
@@ -42,6 +44,7 @@ export function createHud(root: HTMLElement, kit: SkillInfo[], maxResource: numb
   prompt.hidden = true;
   const notice = element("div", "hud-notice", root);
   notice.hidden = true;
+  const clock = element("div", "hud-clock", root);
   const top = element("div", "hud-top", panel);
   const level = element("div", "hud-level", top, "1");
   const bars = element("div", "hud-bars", top);
@@ -118,6 +121,9 @@ export function createHud(root: HTMLElement, kit: SkillInfo[], maxResource: numb
       notice.hidden = text === "";
       if (notice.textContent !== text) notice.textContent = text;
     },
+    setClock: (text) => {
+      if (clock.textContent !== text) clock.textContent = text;
+    },
     setCaptured: (captured, menuOpen) => {
       crosshair.hidden = !captured || !died.hidden;
       capture.hidden = captured || menuOpen || capture.textContent === "";
@@ -126,6 +132,7 @@ export function createHud(root: HTMLElement, kit: SkillInfo[], maxResource: numb
     dispose: () => {
       panel.remove();
       notice.remove();
+      clock.remove();
       died.remove();
       crosshair.remove();
       capture.remove();
