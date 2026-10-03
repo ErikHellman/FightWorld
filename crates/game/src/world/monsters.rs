@@ -61,10 +61,13 @@ fn walk(f: &mut Fighter, map: &WorldMap, goal: Option<(f32, f32)>, push: (f32, f
     moved
 }
 
-/// Whether the straight walk from (x, z) to `spot` stays out of the village, as far off as the wilds begin.
+/// Whether the straight walk from (x, z) to `spot` keeps out of the village, as far off as the wilds begin or,
+/// for one already nearer the centre, no nearer than it stands now: from inside it only walks outward.
 fn skirts_village(x: f32, z: f32, spot: (f32, f32)) -> bool {
     let village = &ZONES[VILLAGE];
-    dist_to_segment(village.x, village.z, x, z, spot.0, spot.1) >= WILDS_INNER
+    let keep_off = WILDS_INNER.min((x - village.x).hypot(z - village.z));
+    // A hair of slack, so the start of the walk itself does not fail.
+    dist_to_segment(village.x, village.z, x, z, spot.0, spot.1) >= keep_off - 1e-3
 }
 
 /// Where an idle monster heads: on with its stroll until it arrives, then a rest, then a new spot near

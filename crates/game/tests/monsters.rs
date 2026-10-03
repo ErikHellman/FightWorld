@@ -325,3 +325,16 @@ fn a_roaming_boss_keeps_out_of_the_village() {
     }
     assert!(roamed > 40.0, "it roams, but got only {roamed} away");
 }
+
+#[test]
+fn a_roaming_boss_inside_the_village_walks_back_out() {
+    let mut w = world();
+    let knight = w.add_monster(MonsterKind::BlackKnight, 20.0, 0.0, 1);
+    for _ in 0..(300.0 / TICK_DT) as u32 {
+        w.tick();
+        let s = state(&w, knight).unwrap();
+        assert!(s.x.hypot(s.z) >= 19.0, "it walked deeper into the village, {} from the centre", s.x.hypot(s.z));
+    }
+    let s = state(&w, knight).unwrap();
+    assert!(s.x.hypot(s.z) >= WILDS_INNER - 1.0, "it is still in the village, {} from the centre", s.x.hypot(s.z));
+}
