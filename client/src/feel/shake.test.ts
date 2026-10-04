@@ -29,4 +29,43 @@ describe("Shake", () => {
     s.add(0);
     expect(s.trauma).toBe(0);
   });
+
+  describe("addBatch", () => {
+    it("counts two equal batches within the window as one", () => {
+      const s = new Shake();
+      s.addBatch(0.6, 10, 0.15);
+      s.addBatch(0.6, 10.1, 0.15);
+      expect(s.trauma).toBeCloseTo(0.6);
+    });
+
+    it("adds only the excess of a stronger later batch", () => {
+      const s = new Shake();
+      s.addBatch(0.35, 10, 0.15);
+      s.addBatch(0.6, 10.1, 0.15);
+      expect(s.trauma).toBeCloseTo(0.6);
+    });
+
+    it("adds nothing for a weaker later batch", () => {
+      const s = new Shake();
+      s.addBatch(0.6, 10, 0.15);
+      s.addBatch(0.35, 10.1, 0.15);
+      expect(s.trauma).toBeCloseTo(0.6);
+    });
+
+    it("stacks batches that are further apart than the window", () => {
+      const s = new Shake();
+      s.addBatch(0.6, 10, 0.15);
+      s.addBatch(0.6, 10.2, 0.15);
+      expect(s.trauma).toBe(1);
+    });
+
+    it("does not open a window for a zero batch", () => {
+      const s = new Shake();
+      s.addBatch(0, 10, 0.15);
+      s.addBatch(0.6, 10.1, 0.15);
+      expect(s.trauma).toBeCloseTo(0.6);
+      s.addBatch(-1, 10.2, 0.15);
+      expect(s.trauma).toBeCloseTo(0.6);
+    });
+  });
 });

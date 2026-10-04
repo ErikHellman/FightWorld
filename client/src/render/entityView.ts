@@ -7,8 +7,10 @@ import type { MonsterKind } from "../protocol/MonsterKind";
 export interface EntityView {
   object: THREE.Object3D;
   setMoving(moving: boolean): void;
-  /** Plays a one-off action animation over the idle or run. */
-  playAction(anim: Anim): void;
+  /** Plays a one-off action over the idle or run, paced so its blow shows `hitAt` seconds in and it ends at `lock`. */
+  playAction(anim: Anim, hitAt: number, lock: number): void;
+  /** Blends a predicted action the server refused back to the idle or run. */
+  cancelAction(): void;
   /** Falls down, or gets back up. */
   setDead(dead: boolean): void;
   /** Lights up for a moment in `color`, as when struck. */

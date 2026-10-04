@@ -2,7 +2,7 @@ use fightworld_protocol::{Bridge, ModelDef, Placement, WorldData};
 
 use crate::bridges::{self, on_bridge};
 use crate::clock::DAY_LENGTHS;
-use crate::collision::ColliderGrid;
+use crate::collision::{Circle, ColliderGrid};
 use crate::creeks::{self, Creek, dist_to_creeks};
 use crate::layout;
 use crate::models::MODELS;
@@ -112,5 +112,11 @@ impl WorldMap {
             bridges: self.bridges.clone(),
             day: DAY_LENGTHS,
         }
+    }
+
+    /// Puts a solid rock of radius `r` at (x, z), after everything already standing. For tests and tools.
+    pub fn add_rock(&mut self, x: f32, z: f32, r: f32) {
+        self.placements.push(Placement { model: 0, x, z, rot: 0.0, scale: 1.0, collider: r });
+        self.colliders.insert(Circle { x, z, r });
     }
 }

@@ -1,4 +1,4 @@
-use fightworld_protocol::{Anim, Area, ClassId, DeployableKind, ProjectileKind};
+use fightworld_protocol::{Anim, Area, ClassId, DeployableKind, Motion, ProjectileKind, Volley};
 
 use super::status::StatusKind;
 
@@ -31,6 +31,25 @@ pub fn area(effect: &Effect) -> Option<Area> {
         Effect::Nova { radius, .. } => Some(Area::Circle { radius }),
         Effect::Dash { distance, .. } => Some(Area::Line { length: distance, width: DASH_AREA_WIDTH }),
         Effect::Shots { .. } | Effect::Teleport { .. } | Effect::SelfStatus { .. } | Effect::Deploy { .. } => None,
+    }
+}
+
+/// How the move carries its maker, for clients to predict; `None` for moves that stay put.
+pub fn motion(effect: &Effect) -> Option<Motion> {
+    match *effect {
+        Effect::Dash { distance, duration, .. } => Some(Motion::Dash { distance, duration }),
+        Effect::Teleport { distance } => Some(Motion::Teleport { distance }),
+        _ => None,
+    }
+}
+
+/// What the move fires, for clients to draw before the server's shots arrive.
+pub fn volley(effect: &Effect) -> Option<Volley> {
+    match *effect {
+        Effect::Shots { count, spread, shot } => {
+            Some(Volley { kind: shot.kind, count, spread, speed: shot.speed, range: shot.range })
+        }
+        _ => None,
     }
 }
 

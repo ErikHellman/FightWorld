@@ -323,7 +323,29 @@ pub enum Area {
     },
 }
 
-/// One entry of a class's kit, for the skill bar: attack, three skills, dodge.
+/// How a move carries the one who makes it, starting when its wind-up ends.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
+#[serde(tag = "type")]
+pub enum Motion {
+    /// Pushed `distance` along the move's direction over `duration` seconds.
+    Dash { distance: f32, duration: f32 },
+    /// Put down `distance` ahead at once; walls stop it as they stop a walk.
+    Teleport { distance: f32 },
+}
+
+/// The projectiles a move fires when its wind-up ends, fanned evenly from -spread to +spread radians.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Volley {
+    pub kind: ProjectileKind,
+    pub count: u8,
+    pub spread: f32,
+    pub speed: f32,
+    pub range: f32,
+}
+
+/// One entry of a class's kit, for the skill bar and for predicting the move: attack, three skills, dodge.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct SkillInfo {
@@ -332,6 +354,17 @@ pub struct SkillInfo {
     pub cooldown: f32,
     /// The level at which it can be used.
     pub unlock_level: u32,
+    /// Seconds from the press until the move takes effect.
+    pub windup: f32,
+    /// Seconds from the press until another move can start.
+    pub lock: f32,
+    /// Walking speed multiplier while locked.
+    pub lock_move: f32,
+    pub anim: Anim,
+    /// Hits hard; the client's cue table must agree.
+    pub heavy: bool,
+    pub motion: Option<Motion>,
+    pub volley: Option<Volley>,
 }
 
 /// What only the player themself is told each snapshot.
@@ -341,7 +374,8 @@ pub struct SelfState {
     pub resource: f32,
     /// Seconds until each slot is ready: attack, skill 1-3, dodge.
     pub cooldowns: [f32; 5],
-    /// Multiplier on movement speed right now: 0 while stunned, rooted, dashing or dead.
+    /// Multiplier on walking speed from statuses: 0 while stunned, rooted or dead. The lock and
+    /// dash of the player's own move are left out; the client predicts those.
     pub speed_factor: f32,
     pub level: u32,
     /// XP earned toward the next level.
@@ -350,6 +384,8 @@ pub struct SelfState {
     pub xp_next: u32,
     /// Seconds before another potion may be drunk.
     pub potion_cooldown: f32,
+    /// The input `seq` that started the player's current or latest move; 0 before the first.
+    pub action_seq: u32,
 }
 
 pub const FLAG_DEAD: u16 = 1;
@@ -382,12 +418,14 @@ pub const HIT_KNOCKBACK: u8 = 8;
 #[ts(export)]
 #[serde(tag = "type")]
 pub enum Event {
-    /// A fighter started a move; its effect comes `windup` seconds later along (dir_x, dir_z).
+    /// A fighter started a move; its effect comes `windup` seconds later along (dir_x, dir_z),
+    /// and it can act again `lock` seconds after the start.
     Action {
         id: EntityId,
         anim: Anim,
         skill: SkillRef,
         windup: f32,
+        lock: f32,
         area: Option<Area>,
         dir_x: f32,
         dir_z: f32,
@@ -417,9 +455,11 @@ pub enum Event {
     Respawned {
         id: EntityId,
     },
-    /// A projectile left (x, z) in a straight line; clients move it themselves.
+    /// A projectile left (x, z) in a straight line; clients move it themselves. `owner` fired it,
+    /// or deployed the turret that did.
     Shot {
         id: u32,
+        owner: EntityId,
         kind: ProjectileKind,
         x: f32,
         z: f32,
@@ -435,8 +475,9 @@ pub enum Event {
         z: f32,
         burst: f32,
     },
-    /// An area effect went off.
+    /// An area effect went off around (x, z); `owner` made it.
     Burst {
+        owner: EntityId,
         x: f32,
         z: f32,
         radius: f32,
@@ -769,6 +810,7 @@ mod tests {
                 xp: 0,
                 xp_next: 100,
                 potion_cooldown: 0.0,
+                action_seq: 0,
             },
             entities: vec![EntityState { id: 1, x: 1.5, z: -2.0, facing: 0.3, moving: true, hp: 1, flags: 0 }],
         };
@@ -909,6 +951,40 @@ mod tests {
     }
 
     #[test]
+    fn kit_entries_carry_motion_and_volleys_tagged_by_type() {
+        let blink = SkillInfo {
+            name: "Blink".into(),
+            cost: 20.0,
+            cooldown: 8.0,
+            unlock_level: 6,
+            windup: 0.0,
+            lock: 0.15,
+            lock_move: 1.0,
+            anim: Anim::Cast,
+            heavy: false,
+            motion: Some(Motion::Teleport { distance: 9.0 }),
+            volley: None,
+        };
+        let fan = SkillInfo {
+            name: "Knife Fan".into(),
+            motion: None,
+            volley: Some(Volley { kind: ProjectileKind::Knife, count: 5, spread: 0.44, speed: 24.0, range: 12.0 }),
+            ..blink.clone()
+        };
+        let msg = ServerMsg::Welcome {
+            your_id: 1,
+            tick_rate: 20,
+            player_speed: 7.0,
+            max_resource: 100.0,
+            kit: vec![blink, fan],
+            items: vec![],
+        };
+        assert_eq!(decode::<ServerMsg>(&encode(&msg)).unwrap(), msg);
+        let dash = serde_json::to_value(Motion::Dash { distance: 5.0, duration: 0.25 }).unwrap();
+        assert_eq!(dash["type"], "Dash");
+    }
+
+    #[test]
     fn events_round_trip() {
         let msg = ServerMsg::Events {
             events: vec![
@@ -917,6 +993,7 @@ mod tests {
                     anim: Anim::Slash,
                     skill: SkillRef::Class { class: ClassId::Knight, slot: 0 },
                     windup: 0.25,
+                    lock: 0.45,
                     area: Some(Area::Arc { range: 3.0, half_angle: 0.96 }),
                     dir_x: 0.0,
                     dir_z: 1.0,
@@ -926,6 +1003,7 @@ mod tests {
                     anim: Anim::Spin,
                     skill: SkillRef::Monster { kind: MonsterKind::SkeletonGolem, special: true },
                     windup: 0.8,
+                    lock: 1.2,
                     area: Some(Area::Circle { radius: 5.0 }),
                     dir_x: 1.0,
                     dir_z: 0.0,
@@ -945,6 +1023,7 @@ mod tests {
                 Event::Died { id: 3, killer: None },
                 Event::Shot {
                     id: 9,
+                    owner: 1,
                     kind: ProjectileKind::Fireball,
                     x: 0.0,
                     z: 0.0,
@@ -954,6 +1033,7 @@ mod tests {
                     range: 26.0,
                 },
                 Event::ShotEnded { id: 9, x: 0.0, z: 5.0, burst: 3.0 },
+                Event::Burst { owner: 1, x: 0.0, z: 0.0, radius: 3.6 },
                 Event::Deployed { id: 4, kind: DeployableKind::Turret, x: 1.0, z: 1.0 },
             ],
         };
@@ -982,6 +1062,7 @@ mod tests {
                 xp: 0,
                 xp_next: 100,
                 potion_cooldown: 0.0,
+                action_seq: 4,
             },
             entities: vec![EntityState {
                 id: 1,
@@ -1049,7 +1130,19 @@ mod tests {
                 tick_rate: 20,
                 player_speed: 7.0,
                 max_resource: 100.0,
-                kit: vec![SkillInfo { name: "Slash".into(), cost: 0.0, cooldown: 0.7, unlock_level: 1 }],
+                kit: vec![SkillInfo {
+                    name: "Slash".into(),
+                    cost: 0.0,
+                    cooldown: 0.7,
+                    unlock_level: 1,
+                    windup: 0.25,
+                    lock: 0.45,
+                    lock_move: 0.4,
+                    anim: Anim::Slash,
+                    heavy: false,
+                    motion: None,
+                    volley: None,
+                }],
                 items: vec![sword],
             },
         ] {

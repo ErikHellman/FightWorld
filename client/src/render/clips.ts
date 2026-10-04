@@ -61,3 +61,54 @@ export async function loadClips(
   if (missing.length > 0) throw new Error(`Animation clips not found in imported assets: ${missing.join(", ")}`);
   return clips;
 }
+
+/**
+ * Where the blow lands in each action clip, as a fraction of its length. Looks only, judged by
+ * eye: the server decides when a move takes effect, and the clip is paced to agree.
+ */
+export const CONTACT: Record<string, number> = {
+  Melee_1H_Attack_Slice_Diagonal: 0.4,
+  Melee_1H_Attack_Chop: 0.45,
+  Melee_2H_Attack_Spin: 0.45,
+  Melee_1H_Attack_Stab: 0.4,
+  Melee_Block: 0.3,
+  Ranged_Bow_Release: 0.25,
+  Ranged_2H_Shoot: 0.2,
+  Ranged_Magic_Shoot: 0.35,
+  Ranged_Magic_Spellcasting: 0.5,
+  Throw: 0.45,
+  Dodge_Forward: 0.15,
+  Melee_1H_Slash: 0.45,
+  Melee_2H_Attack: 0.5,
+  Melee_2H_Slam: 0.55,
+  Melee_1H_Stab: 0.4,
+  Melee_Unarmed_Punch: 0.4,
+};
+export const DEFAULT_CONTACT = 0.4;
+/** Clips never play slower or faster than this. */
+export const MIN_RATE = 0.5;
+export const MAX_RATE = 4;
+/** A phase shorter than this is too short to pace on its own. */
+const MIN_PHASE = 0.05;
+
+/** How fast an action clip plays before and after its contact frame (clip seconds in). */
+export interface Pace {
+  before: number;
+  after: number;
+  contactAt: number;
+}
+
+/**
+ * Paces a clip of `duration` seconds whose blow is `contact` of the way in, so the blow shows
+ * `hitAt` seconds after the start and the clip ends at `lock`. Without room for two phases the
+ * whole clip plays evenly over the lock.
+ */
+export function actionPace(duration: number, contact: number, hitAt: number, lock: number): Pace {
+  const contactAt = duration * contact;
+  const fit = (clipSeconds: number, seconds: number) => Math.min(MAX_RATE, Math.max(MIN_RATE, clipSeconds / seconds));
+  if (hitAt < MIN_PHASE || lock - hitAt < MIN_PHASE) {
+    const rate = fit(duration, Math.max(lock, MIN_PHASE));
+    return { before: rate, after: rate, contactAt };
+  }
+  return { before: fit(contactAt, hitAt), after: fit(duration - contactAt, lock - hitAt), contactAt };
+}

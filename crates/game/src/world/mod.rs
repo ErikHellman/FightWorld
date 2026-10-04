@@ -16,7 +16,7 @@ use fightworld_protocol::{
 };
 
 use crate::clock::{Clock, START_SECONDS};
-use crate::combat::defs::{DODGE, SKILL_UNLOCK_LEVELS, kit};
+use crate::combat::defs::{DODGE, SKILL_UNLOCK_LEVELS, kit, motion, volley};
 use crate::combat::status::StatusKind;
 use crate::items::inventory::Inventory;
 use crate::map::WorldMap;
@@ -110,6 +110,8 @@ struct Pilot {
     input_credit: usize,
     idle_ticks: u32,
     last_input_seq: u32,
+    /// The input that started this player's current or latest move.
+    action_seq: u32,
     xp: u32,
     /// Players this one has slain.
     kills: u32,
@@ -326,7 +328,10 @@ impl World {
             inn::use_door(f);
             pilot.last_input_seq = input.seq;
             match start_action(f, id, &input, events) {
-                Start::Started => f.buffered = None,
+                Start::Started => {
+                    f.buffered = None;
+                    pilot.action_seq = input.seq;
+                }
                 // A held attack repeats by itself; only skills and the dodge are worth remembering.
                 Start::Busy if input.action != Action::Attack => f.buffered = Some((input, ACTION_BUFFER_SECONDS)),
                 _ => {}
@@ -335,8 +340,12 @@ impl World {
         // A press made while busy starts as soon as the character is free, if that is soon.
         if let Some((input, left)) = f.buffered.take() {
             let left = left - TICK_DT;
-            if left > 0.0 && start_action(f, id, &input, events) == Start::Busy {
-                f.buffered = Some((input, left));
+            if left > 0.0 {
+                match start_action(f, id, &input, events) {
+                    Start::Started => pilot.action_seq = input.seq,
+                    Start::Busy => f.buffered = Some((input, left)),
+                    Start::Refused => {}
+                }
             }
         }
         if applied {
@@ -388,11 +397,13 @@ impl World {
         Some(SelfState {
             resource: f.resource,
             cooldowns: f.cooldowns,
-            speed_factor: f.speed_factor(),
+            // The player's own lock and dash are the client's to predict.
+            speed_factor: if f.alive() { f.statuses.speed_factor() } else { 0.0 },
             level: f.level,
             xp: pilot.xp,
             xp_next: xp_to_next(f.level),
             potion_cooldown: pilot.potion_cooldown,
+            action_seq: pilot.action_seq,
         })
     }
 
@@ -413,6 +424,13 @@ impl World {
                 cost: s.cost,
                 cooldown: s.cooldown,
                 unlock_level,
+                windup: s.windup,
+                lock: s.lock,
+                lock_move: s.lock_move,
+                anim: s.anim,
+                heavy: s.heavy,
+                motion: motion(&s.effect),
+                volley: volley(&s.effect),
             })
             .collect()
     }

@@ -16,6 +16,7 @@ fn ready(level: u32) -> SelfState {
         xp: 0,
         xp_next: 100,
         potion_cooldown: 0.0,
+        action_seq: 0,
     }
 }
 

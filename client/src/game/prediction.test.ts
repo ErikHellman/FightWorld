@@ -75,8 +75,8 @@ describe("stepPosition", () => {
 describe("Predictor", () => {
   it("applies inputs locally with increasing sequence numbers", () => {
     const p = new Predictor(field(100), 7, 0.05, { x: 0, z: 0 });
-    expect(p.applyLocal(1, 0)).toBe(1);
-    expect(p.applyLocal(1, 0)).toBe(2);
+    expect(p.applyLocal(1, 0).seq).toBe(1);
+    expect(p.applyLocal(1, 0).seq).toBe(2);
     expect(p.pos.x).toBeCloseTo(0.7);
   });
 

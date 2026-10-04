@@ -60,6 +60,7 @@ impl World {
                 input_credit: MAX_INPUTS_PER_TICK,
                 idle_ticks: 0,
                 last_input_seq: 0,
+                action_seq: 0,
                 xp: progress.xp,
                 kills: progress.kills,
                 inventory: progress.inventory,
@@ -116,6 +117,7 @@ impl World {
         }
         let Some(pilot) = self.pilots.get_mut(&id) else { return false };
         pilot.last_input_seq = 0;
+        pilot.action_seq = 0;
         pilot.inputs.clear();
         pilot.linger.take().is_some()
     }

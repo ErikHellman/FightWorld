@@ -1,6 +1,8 @@
 import * as THREE from "three";
 import type { Event } from "../protocol/Event";
 import type { ProjectileKind } from "../protocol/ProjectileKind";
+import type { Volley } from "../protocol/Volley";
+import { ADOPT_SECONDS, FADE_SECONDS, MUZZLE, ORPHAN_SECONDS, matchShot, volleyDirs } from "./ownShots";
 import type { PropLibrary } from "./props";
 
 /** Height above the ground at which shots fly. */
@@ -34,7 +36,24 @@ interface Flying {
   dirZ: number;
   speed: number;
   left: number;
+  /** Drawn this far off its path, easing away over `blend` seconds after a predicted shot is claimed. */
+  offX: number;
+  offZ: number;
+  blend: number;
 }
+
+/** A projectile launched for the player's predicted move, waiting for the server's. */
+interface OwnShot extends Flying {
+  seq: number;
+  kind: ProjectileKind;
+  travelled: number;
+  age: number;
+  /** Seconds of fading left, once it fades. */
+  fading: number | null;
+  dropped: boolean;
+}
+
+type ShotEvent = Extract<Event, { type: "Shot" }>;
 
 interface Ring {
   mesh: THREE.Mesh;
@@ -48,6 +67,7 @@ export class Effects {
   private heightAt: (x: number, z: number) => number;
   private props: PropLibrary;
   private shots = new Map<number, Flying>();
+  private own: OwnShot[] = [];
   private rings: Ring[] = [];
   private deployed = new Map<number, THREE.Object3D>();
   private box = new THREE.BoxGeometry(1, 1, 1);
@@ -59,18 +79,98 @@ export class Effects {
     this.props = props;
   }
 
-  handle(event: Event): void {
+  private shotMesh(kind: ProjectileKind, dirX: number, dirZ: number, fadeable: boolean): THREE.Mesh {
+    const look = LOOKS[kind];
+    const material = look.glow
+      ? new THREE.MeshBasicMaterial({ color: look.color, transparent: fadeable })
+      : new THREE.MeshLambertMaterial({ color: look.color, transparent: fadeable });
+    const mesh = new THREE.Mesh(this.box, material);
+    mesh.scale.set(...look.size);
+    mesh.rotation.y = Math.atan2(dirX, dirZ);
+    this.scene.add(mesh);
+    return mesh;
+  }
+
+  /** Launches what a predicted move of the player fires, from (x, z) facing `facing`, before the server says so. */
+  launchOwn(seq: number, volley: Volley, x: number, z: number, facing: number): void {
+    const mx = x + Math.sin(facing) * MUZZLE;
+    const mz = z + Math.cos(facing) * MUZZLE;
+    for (const dir of volleyDirs(facing, volley.count, volley.spread)) {
+      const shot: OwnShot = {
+        mesh: this.shotMesh(volley.kind, dir.x, dir.z, true),
+        x: mx,
+        z: mz,
+        dirX: dir.x,
+        dirZ: dir.z,
+        speed: volley.speed,
+        left: volley.range,
+        offX: 0,
+        offZ: 0,
+        blend: 0,
+        seq,
+        kind: volley.kind,
+        travelled: 0,
+        age: 0,
+        fading: null,
+        dropped: false,
+      };
+      this.own.push(shot);
+      this.position(shot);
+    }
+  }
+
+  /** The server refused the move: its shots fade instead of waiting to be claimed. */
+  dropOwn(seq: number): void {
+    for (const shot of this.own) {
+      if (shot.seq !== seq) continue;
+      shot.dropped = true;
+      shot.fading ??= FADE_SECONDS;
+    }
+  }
+
+  /** The server's shot takes over a predicted one: its id and path, keeping how far it has flown. */
+  private adopt(i: number, event: ShotEvent): void {
+    const [shot] = this.own.splice(i, 1);
+    if (!shot) return;
+    const travelled = Math.min(shot.travelled, event.range);
+    const x = event.x + event.dir_x * travelled;
+    const z = event.z + event.dir_z * travelled;
+    (shot.mesh.material as THREE.Material).opacity = 1;
+    shot.mesh.rotation.y = Math.atan2(event.dir_x, event.dir_z);
+    this.shots.set(event.id, {
+      mesh: shot.mesh,
+      x,
+      z,
+      dirX: event.dir_x,
+      dirZ: event.dir_z,
+      speed: event.speed,
+      left: event.range - travelled,
+      offX: shot.x - x,
+      offZ: shot.z - z,
+      blend: ADOPT_SECONDS,
+    });
+  }
+
+  handle(event: Event, me: number): void {
     switch (event.type) {
       case "Shot": {
-        const look = LOOKS[event.kind];
-        const material = look.glow
-          ? new THREE.MeshBasicMaterial({ color: look.color })
-          : new THREE.MeshLambertMaterial({ color: look.color });
-        const mesh = new THREE.Mesh(this.box, material);
-        mesh.scale.set(...look.size);
-        mesh.rotation.y = Math.atan2(event.dir_x, event.dir_z);
-        this.scene.add(mesh);
-        const shot = { mesh, x: event.x, z: event.z, dirX: event.dir_x, dirZ: event.dir_z, speed: event.speed, left: event.range };
+        const claimed = event.owner === me ? matchShot(this.own, event.kind, event.dir_x, event.dir_z) : -1;
+        if (claimed >= 0) {
+          this.adopt(claimed, event);
+          break;
+        }
+        const shot: Flying = {
+          mesh: this.shotMesh(event.kind, event.dir_x, event.dir_z, false),
+          x: event.x,
+          z: event.z,
+          dirX: event.dir_x,
+          dirZ: event.dir_z,
+          speed: event.speed,
+          left: event.range,
+          offX: 0,
+          offZ: 0,
+          blend: 0,
+        };
         this.shots.set(event.id, shot);
         this.position(shot);
         break;
@@ -127,22 +227,44 @@ export class Effects {
   }
 
   private position(shot: Flying): void {
-    shot.mesh.position.set(shot.x, this.heightAt(shot.x, shot.z) + SHOT_HEIGHT, shot.z);
+    const k = shot.blend / ADOPT_SECONDS;
+    const x = shot.x + shot.offX * k;
+    const z = shot.z + shot.offZ * k;
+    shot.mesh.position.set(x, this.heightAt(x, z) + SHOT_HEIGHT, z);
+  }
+
+  /** Moves a shot along its path; returns how far. */
+  private fly(shot: Flying, dt: number): number {
+    const step = Math.min(shot.speed * dt, shot.left);
+    shot.x += shot.dirX * step;
+    shot.z += shot.dirZ * step;
+    shot.left -= step;
+    shot.blend = Math.max(0, shot.blend - dt);
+    this.position(shot);
+    return step;
   }
 
   update(dt: number): void {
     for (const [id, shot] of this.shots) {
-      const step = Math.min(shot.speed * dt, shot.left);
-      shot.x += shot.dirX * step;
-      shot.z += shot.dirZ * step;
-      shot.left -= step;
-      this.position(shot);
+      this.fly(shot, dt);
       // The server ends every shot; this only covers an end we never heard about.
       if (shot.left <= 0) {
         this.scene.remove(shot.mesh);
         this.shots.delete(id);
       }
     }
+    this.own = this.own.filter((shot) => {
+      shot.travelled += this.fly(shot, dt);
+      shot.age += dt;
+      if (shot.fading === null && shot.age >= ORPHAN_SECONDS) shot.fading = FADE_SECONDS;
+      if (shot.fading !== null) {
+        shot.fading -= dt;
+        (shot.mesh.material as THREE.Material).opacity = Math.max(0, shot.fading / FADE_SECONDS);
+      }
+      const gone = shot.left <= 0 || (shot.fading !== null && shot.fading <= 0);
+      if (gone) this.scene.remove(shot.mesh);
+      return !gone;
+    });
     this.rings = this.rings.filter((ring) => {
       ring.age += dt;
       const t = Math.min(1, ring.age / BURST_SECONDS);
