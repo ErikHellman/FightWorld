@@ -8,7 +8,7 @@ import type { ItemInfo } from "../protocol/ItemInfo";
 import type { ServerMsg } from "../protocol/ServerMsg";
 import type { SkillInfo } from "../protocol/SkillInfo";
 import type { TavernData } from "../protocol/TavernData";
-import { hitFeedback, healNumber, type DamageEvent } from "../feel/hits";
+import { hitFeedback, healNumber, strongestShake, type DamageEvent } from "../feel/hits";
 import { browserStore, loadSettings, saveSettings, type Settings } from "../feel/settings";
 import { Shake } from "../feel/shake";
 import { Drops } from "../render/drops";
@@ -235,9 +235,9 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
   shop.setDevice(input.device);
   log.setDevice(input.device);
 
-  /** Flash, flinch, hit-stop, shake and number for one hit; anyone this client cannot see is skipped. */
-  const showHit = (event: DamageEvent) => {
-    if (!world) return;
+  /** Flash, flinch, hit-stop and number for one hit, returning its camera shake; anyone this client cannot see is skipped. */
+  const showHit = (event: DamageEvent): number => {
+    if (!world) return 0;
     const me = entities.get(myId);
     const distance = me ? Math.hypot(event.x - me.x, event.z - me.z) : Number.POSITIVE_INFINITY;
     const feel = hitFeedback(event, myId, settings, distance);
@@ -245,11 +245,14 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
     target?.view.flash(feel.flash);
     target?.view.react(feel.react);
     if (feel.freeze) for (const id of feel.freeze.ids) entities.get(id)?.view.freeze(feel.freeze.seconds);
-    shake.add(feel.shake);
     if (feel.number) {
       overlay.number(feel.number, world.toScreen(event.x, world.heightAt(event.x, event.z) + DAMAGE_HEIGHT, event.z));
     }
+    return feel.shake;
   };
+
+  /** Camera shake asked for by the hits of the event batch being handled. */
+  let batchShakes: number[] = [];
 
   const handleEvent = (event: Event) => {
     switch (event.type) {
@@ -257,7 +260,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
         entities.get(event.id)?.view.playAction(event.anim);
         break;
       case "Damage":
-        showHit(event);
+        batchShakes.push(showHit(event));
         break;
       case "Healed":
         if (world) {
@@ -377,7 +380,9 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
         log.add(msg.entries, snapshots > 0);
         break;
       case "Events":
+        batchShakes = [];
         for (const event of msg.events) handleEvent(event);
+        shake.add(strongestShake(batchShakes));
         break;
       case "Snapshot": {
         if (!env) break;

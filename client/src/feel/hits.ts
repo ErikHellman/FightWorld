@@ -66,3 +66,8 @@ export function hitFeedback(e: DamageEvent, me: number, settings: Settings, dist
 export function healNumber(e: HealedEvent, me: number, settings: Settings): HitNumber | null {
   return e.target === me || settings.allNumbers ? { text: `+${e.amount}`, style: "heal" } : null;
 }
+
+/** The shake for a batch of hits that land together: the largest, not the sum. */
+export function strongestShake(shakes: number[]): number {
+  return Math.max(0, ...shakes);
+}

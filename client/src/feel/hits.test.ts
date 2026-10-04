@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { HEAVY, LIGHT, SLAM } from "./cues";
-import { type DamageEvent, FLASH_GREY, FLASH_WHITE, HIT, SLAM_RADIUS, healNumber, hitFeedback } from "./hits";
+import { type DamageEvent, FLASH_GREY, FLASH_WHITE, HIT, SLAM_RADIUS, healNumber, hitFeedback, strongestShake } from "./hits";
 import { defaultSettings } from "./settings";
 
 const ME = 1;
@@ -88,5 +88,15 @@ describe("healNumber", () => {
     expect(healNumber(heal, ME, mine)).toEqual({ text: "+9", style: "heal" });
     expect(healNumber({ ...heal, target: 3 }, ME, mine)).toBeNull();
     expect(healNumber({ ...heal, target: 3 }, ME, everything)).toEqual({ text: "+9", style: "heal" });
+  });
+});
+
+describe("strongestShake", () => {
+  it("takes the largest, so a hit on three monsters shakes no harder than one", () => {
+    expect(strongestShake([0.35, 0.35, 0.35])).toBe(0.35);
+    expect(strongestShake([0, 0.2, 0.35, 0.1])).toBe(0.35);
+  });
+  it("is nothing for no hits", () => {
+    expect(strongestShake([])).toBe(0);
   });
 });
