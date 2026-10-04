@@ -138,7 +138,7 @@ pub static DODGE: SkillDef = skill(
 );
 
 static KNIGHT: ClassKit = ClassKit {
-    max_hp: 140.0,
+    max_hp: 195.0,
     attack: skill("Slash", 0.0, 0.7, 0.25, 0.45, 0.4, Anim::Slash, arc(3.0, 0.96, 14.0)),
     skills: [
         skill(
@@ -175,7 +175,7 @@ static KNIGHT: ClassKit = ClassKit {
 };
 
 static BARBARIAN: ClassKit = ClassKit {
-    max_hp: 150.0,
+    max_hp: 187.0,
     attack: skill("Chop", 0.0, 0.9, 0.35, 0.55, 0.4, Anim::Chop, arc(3.2, 1.05, 18.0)),
     skills: [
         skill(
@@ -208,7 +208,7 @@ static BARBARIAN: ClassKit = ClassKit {
 };
 
 static ROGUE: ClassKit = ClassKit {
-    max_hp: 100.0,
+    max_hp: 173.0,
     attack: skill("Stab", 0.0, 0.45, 0.15, 0.3, 0.6, Anim::Stab, arc(2.6, 0.79, 11.0)),
     skills: [
         skill(
@@ -245,7 +245,7 @@ static ROGUE: ClassKit = ClassKit {
 };
 
 static RANGER: ClassKit = ClassKit {
-    max_hp: 100.0,
+    max_hp: 88.0,
     attack: skill("Shoot", 0.0, 0.8, 0.3, 0.5, 0.5, Anim::Bow, one(shot(ProjectileKind::Arrow, 30.0, 28.0, 0.3, 13.0))),
     skills: [
         skill(
@@ -261,7 +261,7 @@ static RANGER: ClassKit = ClassKit {
         skill(
             "Multi-shot",
             30.0,
-            8.0,
+            10.0,
             0.3,
             0.5,
             0.4,
@@ -277,7 +277,7 @@ static ENGINEER: ClassKit = ClassKit {
     attack: skill(
         "Blast",
         0.0,
-        1.0,
+        0.88,
         0.25,
         0.5,
         0.5,
@@ -319,7 +319,7 @@ static MAGE: ClassKit = ClassKit {
         0.5,
         0.5,
         Anim::Cast,
-        one(shot(ProjectileKind::Bolt, 22.0, 24.0, 0.5, 15.0)),
+        one(shot(ProjectileKind::Bolt, 22.0, 24.0, 0.5, 13.0)),
     ),
     skills: [
         skill(

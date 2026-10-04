@@ -174,12 +174,13 @@ fn potions_heal_and_share_a_cooldown() {
     let me = join(&mut w, ClassId::Knight, 0.0, 0.0);
     w.give(me, id("health_potion"), 2);
     w.give(me, id("resource_potion"), 1);
+    let max = w.info(me).unwrap().max_hp;
     w.strike(me, 80.0);
     w.order(me, Order::UsePotion(PotionKind::Health));
-    assert_eq!(state(&w, me).hp, 110);
+    assert_eq!(state(&w, me).hp, max - 30);
     assert_eq!(w.self_state(me).unwrap().potion_cooldown, POTION_COOLDOWN);
     w.order(me, Order::UsePotion(PotionKind::Health));
-    assert_eq!(state(&w, me).hp, 110, "not again so soon");
+    assert_eq!(state(&w, me).hp, max - 30, "not again so soon");
     w.order(me, Order::UsePotion(PotionKind::Resource));
     assert_eq!(bag(&w, me).slots[1], Some(ItemStack { item: id("resource_potion"), count: 1 }), "nor another kind");
     // One tick more than the cooldown, so rounding cannot leave a sliver of it.
@@ -187,7 +188,7 @@ fn potions_heal_and_share_a_cooldown() {
         w.tick();
     }
     w.order(me, Order::UsePotion(PotionKind::Health));
-    assert_eq!(state(&w, me).hp, 140, "never above the maximum");
+    assert_eq!(state(&w, me).hp, max, "never above the maximum");
     assert_eq!(bag(&w, me).slots[0], None);
 }
 
@@ -237,7 +238,8 @@ fn toggling_gear_does_not_heal() {
     let me = join(&mut w, ClassId::Knight, 0.0, 0.0);
     let shield = id("tower_shield");
     w.give(me, shield, 1);
-    w.strike(me, 90.0);
+    let max = w.info(me).unwrap().max_hp;
+    w.strike(me, f32::from(max) - 50.0);
     assert_eq!(state(&w, me).hp, 50);
     for _ in 0..3 {
         w.order(me, Order::Equip(slot_of(&w, me, shield)));

@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use common::{TestServer, character, dev_login, save_character};
+use fightworld_game::combat::defs::kit;
 use fightworld_game::world::PICKUP_RANGE;
 use fightworld_protocol::{
     Action, ClassId, ClientMsg, EntityState, Event, InventoryView, LeaderboardEntry, LogEntry, SelfState, ServerMsg,
@@ -250,7 +251,8 @@ async fn a_bot_slays_another_loots_what_it_dropped_and_the_world_hears_of_it() {
 
     // Bob comes back after five seconds with full health.
     bob.until("its respawn", |b| b.heard.iter().any(|e| matches!(e, Event::Respawned { id } if *id == bob_id))).await;
-    bob.until("full health", |b| b.seen.get(&bob_id).is_some_and(|me| me.hp == 140)).await;
+    let full = kit(ClassId::Knight).max_hp as u16;
+    bob.until("full health", |b| b.seen.get(&bob_id).is_some_and(|me| me.hp == full)).await;
 }
 
 /// Bots in the crowd test: inside the 10-30 players the spec plans for.

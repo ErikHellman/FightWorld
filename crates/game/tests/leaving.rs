@@ -1,3 +1,4 @@
+use fightworld_game::combat::defs::kit;
 use fightworld_game::items::defs::find;
 use fightworld_game::items::inventory::Inventory;
 use fightworld_game::map::WorldMap;
@@ -44,8 +45,8 @@ fn joining_restores_saved_progress() {
     let info = w.info(id).unwrap();
     assert_eq!(info.level, 7);
     assert_eq!(info.weapon, find("dawnblade"));
-    // 140 × (1 + 0.06 × 6) = 190.4
-    assert_eq!(info.max_hp, 190);
+    // 195 × (1 + 0.06 × 6) = 265.2
+    assert_eq!(info.max_hp, 265);
     assert_eq!(w.self_state(id).unwrap().xp, 120);
     assert_eq!(w.kills(id), Some(4));
     assert_eq!(w.progress(id), Some(rich_progress()));
@@ -63,7 +64,7 @@ fn a_disconnected_character_stands_vulnerable_then_dies_and_departs() {
     w.disconnect(id);
     assert!(w.lingering(id));
     w.strike(id, 10.0);
-    assert!(w.states().iter().any(|s| s.id == id && s.hp == 181), "it can still be hurt");
+    assert!(w.states().iter().any(|s| s.id == id && s.hp == 256), "it can still be hurt");
     run(&mut w, LINGER_SECONDS - 1.0);
     assert!(w.drain_departed().is_empty());
     w.drain_events();
@@ -129,14 +130,15 @@ fn leaving_with_health_to_spare_pays_attackers_nothing() {
     let attacker = join(&mut w, ClassId::Mage);
     let healthy = join(&mut w, ClassId::Knight);
     let wounded = join(&mut w, ClassId::Knight);
-    w.hit(attacker, healthy, 100.0);
+    let full = kit(ClassId::Knight).max_hp;
+    w.hit(attacker, healthy, full - 40.0);
     w.leave(healthy);
     w.tick();
-    assert_eq!(w.self_state(attacker).unwrap().xp, 0, "40 of 140 is more than a fifth");
-    w.hit(attacker, wounded, 115.0);
+    assert_eq!(w.self_state(attacker).unwrap().xp, 0, "40 left of {full} is more than a fifth");
+    w.hit(attacker, wounded, full - 25.0);
     w.leave(wounded);
     w.tick();
-    assert_eq!(w.self_state(attacker).unwrap().xp, 30, "25 of 140 is less than a fifth");
+    assert_eq!(w.self_state(attacker).unwrap().xp, 30, "25 left of {full} is less than a fifth");
     assert_eq!(w.drain_departed().len(), 2);
 }
 
@@ -165,7 +167,10 @@ fn disconnecting_ends_spawn_protection() {
     let id = w.add_player("Ada", look(ClassId::Knight));
     w.disconnect(id);
     w.hit(attacker, id, 10.0);
-    assert!(w.states().iter().any(|s| s.id == id && s.hp < 140), "protection does not outlast the connection");
+    assert!(
+        w.states().iter().any(|s| s.id == id && f32::from(s.hp) < kit(ClassId::Knight).max_hp),
+        "protection does not outlast the connection"
+    );
 }
 
 #[test]

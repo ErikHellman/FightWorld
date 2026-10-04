@@ -1,5 +1,6 @@
 use std::f32::consts::PI;
 
+use fightworld_game::combat::defs::kit;
 use fightworld_game::items::defs::{starter_offhand, starter_weapon};
 use fightworld_game::map::WorldMap;
 use fightworld_game::monsters::defs::MAX_LEVEL;
@@ -44,7 +45,7 @@ fn new_characters_start_at_level_one_with_their_starter_kit() {
     assert_eq!(info.level, 1);
     assert_eq!(info.weapon, Some(starter_weapon(ClassId::Knight)));
     assert_eq!(info.offhand, Some(starter_offhand(ClassId::Knight)));
-    assert_eq!(info.max_hp, 140);
+    assert_eq!(f32::from(info.max_hp), kit(ClassId::Knight).max_hp);
     let me = w.self_state(knight).unwrap();
     assert_eq!((me.level, me.xp, me.xp_next), (1, 0, 100));
     // Whirlwind unlocks at level 3.
@@ -83,9 +84,9 @@ fn xp_is_shared_by_damage_dealt_and_kills_go_to_the_killer() {
     let b = join(&mut w, ClassId::Mage, 5.0, 0.0, 0.0);
     let victim = join(&mut w, ClassId::Knight, 10.0, 0.0, 0.0);
     w.hit(a, victim, 60.0);
-    w.hit(b, victim, 30.0);
-    w.hit(a, victim, 50.0);
-    // A level 1 player is worth 30: A dealt 110 of 140, B 30 of 140.
+    w.hit(b, victim, 39.0);
+    w.hit(a, victim, 96.0);
+    // A level 1 player is worth 30: A dealt 156 of 195, B 39 of 195.
     assert_eq!(xp(&w, a), 24);
     assert_eq!(xp(&w, b), 6);
     assert_eq!(w.kills(a), Some(1));
@@ -98,7 +99,7 @@ fn damage_from_monsters_and_the_world_does_not_dilute_shares() {
     let a = join(&mut w, ClassId::Mage, 0.0, 0.0, 0.0);
     let victim = join(&mut w, ClassId::Knight, 10.0, 0.0, 0.0);
     w.hit(a, victim, 40.0);
-    w.strike(victim, 60.0);
+    w.strike(victim, 115.0);
     w.hit(a, victim, 40.0);
     assert_eq!(xp(&w, a), 30);
 }
@@ -145,8 +146,9 @@ fn levelling_up_makes_a_player_tougher_and_stronger() {
     w.grant_xp(knight, 100);
     assert_eq!(level(&w, knight), 2);
     let info = w.info(knight).unwrap();
-    assert_eq!(info.max_hp, 148);
-    assert_eq!(state(&w, knight).hp, 148, "a level-up heals");
+    // 195 × 1.06 = 206.7: the maximum is shown rounded, full health is shown cut to a whole number.
+    assert_eq!(info.max_hp, 207);
+    assert_eq!(state(&w, knight).hp, 206, "a level-up heals");
     w.drain_events();
     w.queue_input(
         knight,

@@ -35,3 +35,38 @@ The first report, before any tuning, re-derived after party fighters learnt to s
 
 | File | Number | Before → after | Why |
 |---|---|---|---|
+| `combat/defs.rs` | Rogue `max_hp` | 100 → 125 | Duels: Rogue at 0%. It lost every fight to the Knight and Barbarian on health; now 11%, 6%, 6%, and the Ranger falls from 89–100% to 78–94%. |
+| `combat/defs.rs` | Barbarian `max_hp` | 150 → 187 | Duels: lets a melee class outlast kiting. Barbarian 33% → 67%, Druid now 72%, 61%, 61%, Engineer 39%, 33%, 33%. |
+| `combat/defs.rs` | Knight `max_hp` | 140 → 175 | Duels: Knight at 17%. Now 33%, 17%, 33% (it beats the Barbarian again at levels 6 and 25). |
+| `combat/defs.rs` | Rogue `max_hp` | 125 → 155 | Duels: Rogue still 6–11%. Now 22%, 17%, 17%; the Knight slips to 28%, 11%, 28%, but the band's total miss shrinks. |
+| `combat/defs.rs` | Ranger Multi-shot `cooldown` | 8 → 10 | Duels: Ranger 78–94%; its point-blank volley decided most of its melee wins. Ranger 67%, 67%, 83%; Rogue 28%, 22%, 22%. |
+| `combat/defs.rs` | Rogue `max_hp` | 155 → 173 | Duels: Rogue 22–28%. Now 33%, 39%, 33%. Still out: Knight 11% at level 15, Mage 78% at 15, Ranger 78% at 25. |
+| `combat/defs.rs` | Knight `max_hp` | 175 → 195 | Duels: Knight 11% at level 15. Now 33%, 33%, 39%; Rogue dips to 28% at levels 6 and 25. |
+| `combat/defs.rs` | Mage Arcane Bolt damage | 15 → 13 | Duels: Mage 78% at level 15. Now 50%, 61%, 67%, and the Rogue is back to 39%, 39%, 33%. Still out: Ranger 78% and Engineer 28%, both at level 25. |
+| `combat/defs.rs` | Ranger `max_hp` | 100 → 88 | Duels: Ranger 78% at level 25. Now 61%, 61%, 67%. Elites: the Ranger now loses 20–25%, in. |
+| `combat/defs.rs` | Engineer Blast `cooldown` | 1.0 → 0.88 | Duels: Engineer 28% at level 25. Now 44%, 39%, 33%: every class in. |
+| `monsters/defs.rs` | Black Knight `max_hp` | 600 → 450 | Bosses: 4/7 parties beat the Black Knight. Now 5/7 at level 24; at 12 the Knights leave it at 12%. |
+| `monsters/defs.rs` | Black Knight Whirlwind damage | 22 → 16.5 | Bosses: the Knight party now wins at level 12 too, 5/7 at both levels. Melee alone still leave it at 57–65%. |
+| `items/defs.rs` | `gear_value` Rare | 40 → 50 | Gold: a rare class weapon cost 4 level-10 kills, want 10–40 (about 15–20 asked). 5.0 kills. |
+| `items/defs.rs` | `gear_value` Rare | 50 → 62 | Gold: 6.2 kills. |
+| `items/defs.rs` | `gear_value` Rare | 62 → 77 | Gold: 7.7 kills. |
+| `items/defs.rs` | `gear_value` Rare | 77 → 96 | Gold: 9.6 kills. |
+| `items/defs.rs` | `gear_value` Rare | 96 → 120 | Gold: 12.0 kills, in. |
+| `items/defs.rs` | `gear_value` Rare | 120 → 150 | Gold: 15.0 kills, inside the asked 15–20. |
+| `items/defs.rs` | `gear_value` Epic | 120 → 150 | Epic stays above Rare (it had fallen to equal). |
+| `items/defs.rs` | `gear_value` Epic | 150 → 187 | Epic above Rare by a quarter; the 20th and last allowed change. |
+
+Each change was one number by at most 25%, chosen as the best of a sweep that tried every number in the knob list at ±12% and ±25% against all the targets at once; every other candidate was put back. The Barbarian's 187 was measured as 187.5 and rounded; the report is the same but for one percentage point.
+
+## After tuning
+
+The report after the 20 changes above. Marked in or out against the targets.
+
+- **Duel win shares: in.** Every class is inside 30–70% at levels 6, 15 and 25. Knight 33% at all three (12 of 36, on the floor), Barbarian 56%, 50%, 50%, Rogue 39%, 39%, 33%, Ranger 56%, 61%, 67%, Engineer 44%, 39%, 33%, Mage 50%, 61%, 67%, Druid 67%, 56%, 61%. Melee now win some match-ups against ranged classes (Rogue over Ranger, Barbarian over Druid), and the Knight wins only its two melee match-ups.
+- **Duel length and draws: in.** Median duel 9.3 s, 9.5 s and 9.0 s; per-class medians 7.7–10.9 s. Draws are 2, 4 and 2 of 126 fights (2–3%).
+- **Commons: in.** Every class wins 6/6 at every level; median fights 1.1–4.2 s; median health lost at most 9%.
+- **Elites: out, on health lost.** Every class wins 3/3 at every level (the Rogue's loss at level 3 is gone). Mage (0–1%) and Druid (0%) lose almost nothing at every level: they kite the two melee elites and are never caught, so the median of the three is 0 whatever the elites' numbers. Engineer is under 20% at levels 3 (20%, just under) and 12 (18%); in at 24 (24%). Knight, Barbarian, Rogue and now Ranger are in.
+- **Bosses alone: in.** No melee class beats a boss alone; the nearest is the Knight leaving the Skeleton Golem at 24 with 15%. All four ranged classes still win alone.
+- **Bosses in a party of 3: in.** Skeleton Golem at 12: 6/7 (all but Rogue); at 24: 5/7 (Knight and the ranged four). Black Knight at 12 and 24: 5/7 (Knight and the ranged four).
+- **Levelling: in, unchanged.** Level 6 in 0.4 h (about 23 min), 15 in 1.8 h, 30 in 5.2 h.
+- **Gold: in.** A Health Potion still takes 3.3 level-3 kills. A rare class weapon (300 gold) takes 15.0 level-10 kills. Epic gear is worth 187, a quarter above rare's 150; the change cap stopped it there.

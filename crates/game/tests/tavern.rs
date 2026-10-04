@@ -168,9 +168,9 @@ fn the_innkeeper_sells_what_is_stocked_for_gold() {
     let mut w = world();
     let id = join_inside(&mut w, 0.0);
     let potion = find("health_potion").unwrap();
-    w.give_gold(id, 100);
+    w.give_gold(id, 320);
     w.order(id, Order::Buy(potion));
-    assert_eq!(gold(&w, id), 80);
+    assert_eq!(gold(&w, id), 300);
     assert_eq!(held(&w, id, potion), 1);
     let blade = find("knight_blade").unwrap();
     w.order(id, Order::Buy(blade));
