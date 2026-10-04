@@ -22,7 +22,7 @@ fn ready(level: u32) -> SelfState {
 /// What a `class` player at the origin does with a foe `foe_x` away along +X.
 fn choose(class: ClassId, you: &SelfState, health: f32, foe_x: f32) -> MoveInput {
     let (me, foe) = (at(1, 0.0, 0.0), at(2, foe_x, 0.0));
-    decide(&View { class, me: &me, you, health, foe: Some(&foe) })
+    decide(&View { class, me: &me, you, health, foe: Some(&foe), allies: &[] })
 }
 
 #[test]
@@ -62,10 +62,59 @@ fn blink_jumps_away_from_the_foe() {
     assert!(mage.aim_x < -0.9);
 }
 
+/// What a `class` player at the origin does with a foe at `foe_at` and allies standing at `allies`.
+fn choose_among(class: ClassId, you: &SelfState, foe_at: (f32, f32), allies: &[(f32, f32)]) -> MoveInput {
+    let (me, foe) = (at(1, 0.0, 0.0), at(2, foe_at.0, foe_at.1));
+    let allies: Vec<EntityState> = allies.iter().zip(3..).map(|(&(x, z), id)| at(id, x, z)).collect();
+    decide(&View { class, me: &me, you, health: 1.0, foe: Some(&foe), allies: &allies })
+}
+
+#[test]
+fn a_party_member_keeps_its_distance_from_an_ally() {
+    let input = choose_among(ClassId::Knight, &ready(1), (10.0, 0.0), &[(0.0, 1.0)]);
+    assert!(input.move_x > 0.0, "still heads for the foe");
+    assert!(input.move_z < 0.0, "and away from the ally: {}", input.move_z);
+    assert!(input.move_x.hypot(input.move_z) <= 1.0 + 1e-5, "never faster than a step");
+    // An ally further off than the spacing changes nothing.
+    let far = choose_among(ClassId::Knight, &ready(1), (10.0, 0.0), &[(0.0, 4.0)]);
+    assert_eq!((far.move_x, far.move_z), (1.0, 0.0));
+}
+
+#[test]
+fn no_nova_on_top_of_an_ally() {
+    // Whirlwind is a 3.6 nova: an ally one unit behind would be hit.
+    let input = choose_among(ClassId::Knight, &ready(6), (2.0, 0.0), &[(-1.0, 0.0)]);
+    assert_ne!(input.action, Action::Skill2);
+    // Out of its reach, the ally is spared nothing.
+    let clear = choose_among(ClassId::Knight, &ready(6), (2.0, 0.0), &[(-5.0, 0.0)]);
+    assert_eq!(clear.action, Action::Skill2);
+}
+
+#[test]
+fn no_swing_through_an_ally() {
+    let mut cooling = ready(6);
+    cooling.cooldowns = [0.0, 5.0, 5.0, 5.0, 0.0];
+    let input = choose_among(ClassId::Knight, &cooling, (2.0, 0.0), &[(1.0, 0.0)]);
+    assert_eq!(input.action, Action::None);
+    // An ally behind it is out of the swing.
+    let behind = choose_among(ClassId::Knight, &cooling, (2.0, 0.0), &[(-1.0, 0.0)]);
+    assert_eq!(behind.action, Action::Attack);
+}
+
+#[test]
+fn a_spread_party_of_fighters_beats_a_boss_its_members_cannot() {
+    let boss_level = 24 + fightworld_game::monsters::defs::monster(MonsterKind::SkeletonGolem).level_bonus;
+    let knight = Contender::typical(ClassId::Knight, 24);
+    let alone = hunt(knight, MonsterKind::SkeletonGolem, boss_level, 10.0);
+    assert_eq!(alone.won, Some(false));
+    let party = raid(&[knight; 3], MonsterKind::SkeletonGolem, boss_level);
+    assert_eq!(party.won, Some(true), "{party:?}");
+}
+
 #[test]
 fn nobody_in_sight_means_standing_still() {
     let me = at(1, 0.0, 0.0);
-    let input = decide(&View { class: ClassId::Rogue, me: &me, you: &ready(6), health: 1.0, foe: None });
+    let input = decide(&View { class: ClassId::Rogue, me: &me, you: &ready(6), health: 1.0, foe: None, allies: &[] });
     assert_eq!((input.move_x, input.move_z, input.action), (0.0, 0.0, Action::None));
 }
 

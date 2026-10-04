@@ -1,4 +1,4 @@
-use fightworld_protocol::{Appearance, ClassId, EntityId, EquipSlot, Event, MonsterKind, Rarity};
+use fightworld_protocol::{Appearance, ClassId, EntityId, EntityState, EquipSlot, Event, MonsterKind, Rarity};
 
 use super::bot::{View, decide};
 use crate::items::defs::gear;
@@ -118,7 +118,7 @@ fn play(w: &mut World, first: Side, second: Side) -> Fight {
         for side in 0..2 {
             for &(id, class) in &alive[side] {
                 if let Some(class) = class {
-                    let input = steer(w, id, class, &alive[1 - side]);
+                    let input = steer(w, id, class, &alive[side], &alive[1 - side]);
                     w.queue_input(id, input);
                 }
             }
@@ -151,19 +151,22 @@ fn play(w: &mut World, first: Side, second: Side) -> Fight {
     Fight { won: None, seconds: FIGHT_LIMIT, health_left: left(0), foe_health_left: left(1) }
 }
 
-/// A scripted player's input this tick: it fights the nearest foe it can see.
-fn steer(w: &World, id: EntityId, class: ClassId, foes: &Side) -> MoveInput {
+/// A scripted player's input this tick: it fights the nearest foe it can see, keeping clear of the
+/// `own` side's other members.
+fn steer(w: &World, id: EntityId, class: ClassId, own: &Side, foes: &Side) -> MoveInput {
     let visible = w.states_for(id);
     let (Some(me), Some(you)) = (visible.iter().find(|s| s.id == id), w.self_state(id)) else {
         return MoveInput { seq: 0, move_x: 0.0, move_z: 0.0, aim_x: 0.0, aim_z: 0.0, action: Default::default() };
     };
     let health = me.hp as f32 / w.info(id).map_or(1.0, |i| i.max_hp.max(1) as f32);
-    let distance = |s: &&fightworld_protocol::EntityState| (s.x - me.x).hypot(s.z - me.z);
+    let distance = |s: &&EntityState| (s.x - me.x).hypot(s.z - me.z);
     let foe = visible
         .iter()
         .filter(|s| foes.iter().any(|(f, _)| *f == s.id))
         .min_by(|a, b| distance(a).total_cmp(&distance(b)));
-    decide(&View { class, me, you: &you, health, foe })
+    let allies: Vec<EntityState> =
+        visible.iter().filter(|s| s.id != id && own.iter().any(|(a, _)| *a == s.id)).cloned().collect();
+    decide(&View { class, me, you: &you, health, foe, allies: &allies })
 }
 
 fn total_max(w: &World, side: &Side) -> f32 {

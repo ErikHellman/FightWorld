@@ -7,7 +7,7 @@ mod fights;
 mod pace;
 mod survey;
 
-pub use bot::{View, decide, preferred_range};
+pub use bot::{ALLY_SPACING, View, decide, preferred_range};
 pub use fights::{Contender, FIGHT_LIMIT, Fight, duel, hunt, raid};
 pub use pace::{TRAVEL_SECONDS, kills_to_afford, kills_to_reach, minutes_to_reach};
 pub use survey::{

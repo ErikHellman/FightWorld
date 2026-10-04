@@ -80,13 +80,13 @@ Alone, and in a party of 3 of one class. Each cell: the outcome, seconds, and th
 
 | Class | Skeleton Golem, 12, alone | party | Skeleton Golem, 24, alone | party | Black Knight, 12, alone | party | Black Knight, 24, alone | party |
 |---|---|---|---|---|---|---|---|---|
-| Knight | lost · 22 s · 45% | lost · 5 s · 67% | lost · 25 s · 37% | lost · 5 s · 68% | lost · 15 s · 77% | lost · 5 s · 83% | lost · 15 s · 77% | lost · 5 s · 83% |
-| Barbarian | lost · 17 s · 49% | lost · 2 s · 70% | lost · 19 s · 44% | lost · 2 s · 71% | lost · 10 s · 78% | lost · 2 s · 81% | lost · 10 s · 78% | lost · 2 s · 81% |
-| Rogue | lost · 11 s · 62% | lost · 2 s · 77% | lost · 13 s · 60% | lost · 2 s · 78% | lost · 8 s · 84% | lost · 2 s · 85% | lost · 8 s · 84% | lost · 2 s · 86% |
-| Ranger | won · 38 s · 0% | won · 16 s · 0% | won · 40 s · 0% | won · 17 s · 0% | won · 58 s · 0% | lost · 23 s · 2% | won · 59 s · 0% | lost · 23 s · 6% |
-| Engineer | won · 29 s · 0% | won · 11 s · 0% | won · 31 s · 0% | won · 12 s · 0% | won · 46 s · 0% | won · 21 s · 0% | won · 48 s · 0% | won · 22 s · 0% |
-| Mage | won · 40 s · 0% | won · 19 s · 0% | won · 42 s · 0% | won · 19 s · 0% | won · 61 s · 0% | won · 42 s · 0% | won · 63 s · 0% | won · 43 s · 0% |
-| Druid | won · 44 s · 0% | won · 20 s · 0% | won · 44 s · 0% | won · 20 s · 0% | won · 69 s · 0% | won · 36 s · 0% | won · 70 s · 0% | won · 38 s · 0% |
+| Knight | lost · 22 s · 45% | won · 38 s · 0% | lost · 25 s · 37% | won · 37 s · 0% | lost · 15 s · 77% | lost · 30 s · 51% | lost · 15 s · 77% | lost · 31 s · 51% |
+| Barbarian | lost · 17 s · 49% | lost · 26 s · 21% | lost · 19 s · 44% | lost · 26 s · 29% | lost · 10 s · 78% | lost · 16 s · 86% | lost · 10 s · 78% | lost · 20 s · 83% |
+| Rogue | lost · 11 s · 62% | lost · 12 s · 60% | lost · 13 s · 60% | lost · 12 s · 61% | lost · 8 s · 84% | lost · 8 s · 78% | lost · 8 s · 84% | lost · 10 s · 75% |
+| Ranger | won · 38 s · 0% | won · 16 s · 0% | won · 40 s · 0% | won · 17 s · 0% | won · 58 s · 0% | won · 24 s · 0% | won · 59 s · 0% | won · 25 s · 0% |
+| Engineer | won · 29 s · 0% | won · 11 s · 0% | won · 31 s · 0% | won · 12 s · 0% | won · 46 s · 0% | won · 21 s · 0% | won · 48 s · 0% | won · 21 s · 0% |
+| Mage | won · 40 s · 0% | won · 18 s · 0% | won · 42 s · 0% | won · 19 s · 0% | won · 61 s · 0% | won · 25 s · 0% | won · 63 s · 0% | won · 26 s · 0% |
+| Druid | won · 44 s · 0% | won · 20 s · 0% | won · 44 s · 0% | won · 21 s · 0% | won · 69 s · 0% | won · 30 s · 0% | won · 70 s · 0% | won · 31 s · 0% |
 
 ## Levelling
 
