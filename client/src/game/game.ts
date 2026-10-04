@@ -8,6 +8,7 @@ import type { ItemInfo } from "../protocol/ItemInfo";
 import type { ServerMsg } from "../protocol/ServerMsg";
 import type { SkillInfo } from "../protocol/SkillInfo";
 import type { TavernData } from "../protocol/TavernData";
+import { browserStore, loadSettings, saveSettings, type Settings } from "../feel/settings";
 import { Drops } from "../render/drops";
 import { Effects } from "../render/effects";
 import type { EntityView, Held } from "../render/entityView";
@@ -22,6 +23,7 @@ import { createItemIcons } from "../ui/itemIcons";
 import { createLeaderboard } from "../ui/leaderboard";
 import { type Minimap, createMinimap } from "../ui/minimap";
 import { Overlay } from "../ui/overlay";
+import { createSettingsPanel } from "../ui/settings";
 import { createShopPanel } from "../ui/shop";
 import { FLAG, plateName, statusLabel } from "../ui/status";
 import { createWorldLog } from "../ui/worldLog";
@@ -79,6 +81,16 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
   const board = createLeaderboard(hudRoot, () => entities.get(myId)?.info.name ?? null);
   let minimap: Minimap | null = null;
   const log = createWorldLog(hudRoot);
+  const store = browserStore();
+  let settings: Settings = loadSettings(store, window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  const settingsPanel = createSettingsPanel(hudRoot, settings, (next) => {
+    settings = next;
+    saveSettings(store, next);
+  });
+  const settingsButton = document.createElement("button");
+  settingsButton.className = "hud-settings";
+  settingsButton.textContent = "Settings (O)";
+  hudRoot.append(settingsButton);
   let stopped = false;
   // The server closes the socket right after a rejection; keep the first reason.
   // Tear everything down so a later login starts from a clean canvas.
@@ -89,6 +101,8 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
     hud?.dispose();
     panel.dispose();
     shop.dispose();
+    settingsPanel.dispose();
+    settingsButton.remove();
     chat.dispose();
     board.dispose();
     minimap?.dispose();
@@ -153,6 +167,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
   const closeMenus = () => {
     panel.close();
     shop.close();
+    settingsPanel.close();
     input.menuOpen = false;
     if (input.device === "keyboard") input.capture();
   };
@@ -160,6 +175,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
   const openMenu = (menu: { toggle(): boolean }) => {
     panel.close();
     shop.close();
+    settingsPanel.close();
     menu.toggle();
     input.menuOpen = true;
     input.release();
@@ -169,6 +185,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
     chat.close();
     panel.close();
     shop.close();
+    settingsPanel.close();
     input.menuOpen = false;
   };
   input.onCommand = (command) => {
@@ -188,7 +205,12 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
     } else if (command === "HealthPotion") conn.send({ type: "UsePotion", kind: "Health" });
     else if (command === "ResourcePotion") conn.send({ type: "UsePotion", kind: "Resource" });
     else if (command === "WorldLog") log.toggle();
+    else if (command === "Settings") {
+      if (settingsPanel.open) closeMenus();
+      else openMenu(settingsPanel);
+    }
   };
+  settingsButton.addEventListener("click", () => (settingsPanel.open ? closeMenus() : openMenu(settingsPanel)));
   input.onMenu = (command) => {
     if (command === "Close") closeMenus();
     else if (panel.open) {
@@ -417,7 +439,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
     if (!dead) me.view.object.rotation.y = Math.atan2(aim.x, aim.z);
     me.view.setMoving(!dead && predictor.speedFactor > 0 && (move.x !== 0 || move.z !== 0));
     world.follow(p.x, p.z);
-    const menuOpen = panel.open || shop.open || chat.typing;
+    const menuOpen = panel.open || shop.open || settingsPanel.open || chat.typing;
     // A pad plays without the mouse.
     hud?.setCaptured(input.captured || (input.device !== "keyboard" && !menuOpen), menuOpen);
 
