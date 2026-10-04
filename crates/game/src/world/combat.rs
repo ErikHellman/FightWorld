@@ -189,10 +189,9 @@ impl World {
     }
 
     /// Takes health from a target, honouring blocks, and handles the death that may follow.
-    pub(super) fn damage(&mut self, source: Option<EntityId>, blow: Option<Blow>, target: EntityId, amount: f32) {
+    pub(super) fn damage(&mut self, attacker_id: Option<EntityId>, blow: Option<Blow>, target: EntityId, amount: f32) {
         // Clients are told of an attacker only while it is still in the world.
-        let attacker = source.filter(|s| self.fighters.contains_key(s));
-        let blow = blow.filter(|_| attacker.is_some());
+        let attacker = attacker_id.filter(|s| self.fighters.contains_key(s));
         let Some(f) = self.fighters.get_mut(&target) else { return };
         if !f.targetable() {
             return;
@@ -212,22 +211,22 @@ impl World {
         self.events.push(Event::Damage {
             target,
             attacker,
-            source: blow.map(|b| b.skill),
+            source: blow.filter(|_| attacker.is_some()).map(|b| b.skill),
             flags,
             amount: amount as u16,
             x,
             z,
         });
-        self.remember(source, target, amount);
+        self.remember(attacker_id, target, amount);
         if died {
-            self.kill(target, source);
-        } else if let Some(source) = source
-            && self.pilots.contains_key(&source)
+            self.kill(target, attacker_id);
+        } else if let Some(attacker_id) = attacker_id
+            && self.pilots.contains_key(&attacker_id)
             && let Some(brain) = self.brains.get_mut(&target)
             && brain.target.is_none()
         {
             // A monster hit by a player while it fights nobody turns on them, however far away they are.
-            brain.target = Some(source);
+            brain.target = Some(attacker_id);
         }
     }
 

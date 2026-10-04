@@ -206,6 +206,8 @@ fn a_hit_from_someone_who_has_left_names_nobody() {
     let got = hits(&w.drain_events(), target);
     assert!(!got.is_empty(), "the bomb still lands");
     assert!(got.iter().all(|h| h.0.is_none() && h.1.is_none()), "{got:?}");
+    // The bomb is heavy, and the hit still says so.
+    assert!(got.iter().all(|h| h.2 == HIT_HEAVY), "{got:?}");
 }
 
 #[test]
