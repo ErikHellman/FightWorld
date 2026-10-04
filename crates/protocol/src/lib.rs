@@ -321,16 +321,20 @@ pub struct SelfState {
     pub potion_cooldown: f32,
 }
 
-pub const FLAG_DEAD: u8 = 1;
-pub const FLAG_STUNNED: u8 = 2;
+pub const FLAG_DEAD: u16 = 1;
+pub const FLAG_STUNNED: u16 = 2;
 /// Cannot be damaged: spawn protection or mid-dodge.
-pub const FLAG_PROTECTED: u8 = 4;
-pub const FLAG_BLOCKING: u8 = 8;
-pub const FLAG_ENRAGED: u8 = 16;
-/// Rooted or slowed.
-pub const FLAG_HINDERED: u8 = 32;
+pub const FLAG_PROTECTED: u16 = 4;
+pub const FLAG_BLOCKING: u16 = 8;
+pub const FLAG_ENRAGED: u16 = 16;
+pub const FLAG_ROOTED: u16 = 32;
 /// Only ever sent to the stealthed player; others do not receive the entity at all.
-pub const FLAG_STEALTH: u8 = 64;
+pub const FLAG_STEALTH: u16 = 64;
+pub const FLAG_SLOWED: u16 = 128;
+/// Reeling from a hit that broke its poise.
+pub const FLAG_STAGGERED: u16 = 256;
+/// Healing over time.
+pub const FLAG_REGEN: u16 = 512;
 
 /// Something that happened once. Events are delivered reliably and in order.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -499,7 +503,7 @@ pub struct EntityState {
     pub moving: bool,
     pub hp: u16,
     /// Bitwise OR of the `FLAG_*` constants.
-    pub flags: u8,
+    pub flags: u16,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]

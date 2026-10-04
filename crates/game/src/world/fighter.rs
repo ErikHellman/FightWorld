@@ -1,8 +1,8 @@
 //! One fighter: the state players and monsters share, and how their actions start and run.
 
 use fightworld_protocol::{
-    Action, Body, EntityId, EntityInfo, EntityState, Event, FLAG_BLOCKING, FLAG_DEAD, FLAG_ENRAGED, FLAG_HINDERED,
-    FLAG_PROTECTED, FLAG_STEALTH, FLAG_STUNNED,
+    Action, Body, EntityId, EntityInfo, EntityState, Event, FLAG_BLOCKING, FLAG_DEAD, FLAG_ENRAGED, FLAG_PROTECTED,
+    FLAG_REGEN, FLAG_ROOTED, FLAG_SLOWED, FLAG_STEALTH, FLAG_STUNNED,
 };
 
 use super::MoveInput;
@@ -133,7 +133,7 @@ impl Fighter {
         self.moving = false;
     }
 
-    fn flags(&self) -> u8 {
+    fn flags(&self) -> u16 {
         let s = &self.statuses;
         let mut flags = 0;
         for (on, flag) in [
@@ -142,8 +142,10 @@ impl Fighter {
             (s.has(StatusKind::Invulnerable), FLAG_PROTECTED),
             (s.has(StatusKind::Block), FLAG_BLOCKING),
             (s.has(StatusKind::Enrage), FLAG_ENRAGED),
-            (s.has(StatusKind::Root) || s.has(StatusKind::Slow(0.0)), FLAG_HINDERED),
+            (s.has(StatusKind::Root), FLAG_ROOTED),
+            (s.has(StatusKind::Slow(0.0)), FLAG_SLOWED),
             (s.has(StatusKind::Stealth), FLAG_STEALTH),
+            (s.has(StatusKind::Regen(0.0)), FLAG_REGEN),
         ] {
             if on {
                 flags |= flag;
