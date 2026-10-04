@@ -254,6 +254,30 @@ fn regeneration_is_reported_about_once_a_second_and_adds_up() {
 }
 
 #[test]
+fn nothing_is_healed_after_the_death() {
+    let mut w = world();
+    let druid = join(&mut w, ClassId::Druid, 0.0, 0.0, 0.0);
+    w.strike(druid, 70.0);
+    act(&mut w, druid, Action::Skill3);
+    // Part-way through the bloom, with some regeneration not yet reported.
+    run(&mut w, 0.5);
+    w.drain_events();
+    w.strike(druid, 1000.0);
+    let mut seen = w.drain_events();
+    run_collecting(&mut w, 3.0, &mut seen);
+    assert!(seen.iter().any(|e| matches!(e, Event::Died { id, .. } if *id == druid)));
+    assert!(heals(&seen, druid).is_empty(), "{seen:?}");
+}
+
+/// Runs `secs` of ticks, appending the events they produce.
+fn run_collecting(w: &mut World, secs: f32, into: &mut Vec<Event>) {
+    for _ in 0..(secs * 20.0).round() as u32 {
+        w.tick();
+        into.extend(w.drain_events());
+    }
+}
+
+#[test]
 fn regeneration_at_full_health_reports_nothing() {
     let mut w = world();
     let druid = join(&mut w, ClassId::Druid, 0.0, 0.0, 0.0);

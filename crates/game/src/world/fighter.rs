@@ -148,6 +148,9 @@ impl Fighter {
         self.statuses.clear();
         self.interrupt();
         self.moving = false;
+        // Regeneration not yet reported dies with them; clients get no heal for a corpse.
+        self.healed = 0.0;
+        self.heal_clock = 0.0;
     }
 
     fn flags(&self) -> u16 {
