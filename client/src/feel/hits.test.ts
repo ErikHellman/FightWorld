@@ -41,6 +41,12 @@ describe("hitFeedback", () => {
     expect(hitFeedback(theirs, ME, everything, 3).number).toEqual({ text: "14", style: "other" });
   });
 
+  it("names a shot a block stopped instead of showing a zero", () => {
+    const absorbed = damage({ target: ME, attacker: 7, amount: 0, flags: HIT.blocked, source: { type: "Class", class: "Ranger", slot: 0 } });
+    expect(hitFeedback(absorbed, ME, mine, 0).number).toEqual({ text: "Blocked", style: "blocked" });
+    expect(hitFeedback(absorbed, ME, mine, 0).flash).toBe(FLASH_GREY);
+  });
+
   it("flashes white, or grey when blocked", () => {
     expect(hitFeedback(damage({}), ME, mine, 0).flash).toBe(FLASH_WHITE);
     expect(hitFeedback(damage({ flags: HIT.blocked }), ME, mine, 0).flash).toBe(FLASH_GREY);

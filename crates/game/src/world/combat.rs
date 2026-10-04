@@ -7,8 +7,8 @@ use fightworld_protocol::{DeployableKind, EntityId, Event, HIT_BLOCKED, HIT_HEAV
 use super::fighter::{Blow, Dash, Fighter, Hit, Job};
 use super::{CORPSE_SECONDS, HEAL_REPORT_SECONDS, RESPAWN_SECONDS, SPAWN_PROTECTION_SECONDS, SPAWN_RADIUS, World};
 use crate::combat::defs::{
-    BLOCK_FACTOR, Effect, MAX_RESOURCE, Shot, TRAP_DAMAGE, TRAP_RADIUS, TRAP_ROOT, TRAP_SECONDS, TURRET_INTERVAL,
-    TURRET_RANGE, TURRET_SECONDS, TURRET_SHOT,
+    BLOCK_FACTOR, BLOCK_FRONT_HALF_ANGLE, Effect, MAX_RESOURCE, Shot, TRAP_DAMAGE, TRAP_RADIUS, TRAP_ROOT,
+    TRAP_SECONDS, TURRET_INTERVAL, TURRET_RANGE, TURRET_SECONDS, TURRET_SHOT,
 };
 use crate::combat::geometry::in_arc;
 use crate::combat::status::StatusKind;
@@ -281,6 +281,31 @@ impl World {
         }
     }
 
+    /// Whether `id` is blocking with its front to a projectile flying along (dir_x, dir_z).
+    fn absorbs(&self, id: EntityId, dir_x: f32, dir_z: f32) -> bool {
+        self.fighters.get(&id).is_some_and(|f| {
+            let (fx, fz) = direction(f.facing);
+            // A shot flying straight against the facing comes from dead ahead.
+            f.statuses.has(StatusKind::Block) && -(fx * dir_x + fz * dir_z) >= BLOCK_FRONT_HALF_ANGLE.cos()
+        })
+    }
+
+    /// A shot a block stopped: no damage, poise or push, but clients hear of it as a blocked hit of 0.
+    fn absorb(&mut self, attacker_id: EntityId, blow: Blow, target: EntityId) {
+        let attacker = Some(attacker_id).filter(|s| self.fighters.contains_key(s));
+        let Some(f) = self.fighters.get(&target) else { return };
+        let (x, z) = (f.x, f.z);
+        self.events.push(Event::Damage {
+            target,
+            attacker,
+            source: attacker.map(|_| blow.skill),
+            flags: HIT_BLOCKED,
+            amount: 0,
+            x,
+            z,
+        });
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn explode(&mut self, owner: EntityId, x: f32, z: f32, radius: f32, shot: Shot, mult: f32, hit: Hit) {
         for target in self.targets(owner, |f| (f.x - x).hypot(f.z - z) <= radius + f.radius) {
@@ -318,9 +343,14 @@ impl World {
             let mut end = None;
             for (_, victim, vx, vz) in crossed {
                 self.projectiles[i].hit.push(victim);
+                if self.absorbs(victim, dir_x, dir_z) {
+                    self.absorb(owner, blow, victim);
+                    end = Some((vx, vz, 0.0));
+                    break;
+                }
                 if let Some(radius) = shot.explode {
                     self.explode(owner, vx, vz, radius, shot, mult, Hit::new(blow, vx, vz, dir_x, dir_z));
-                    end = Some((vx, vz));
+                    end = Some((vx, vz, radius));
                     break;
                 }
                 // Pushed along the shot's flight: it comes from just behind the victim.
@@ -330,7 +360,7 @@ impl World {
                     self.afflict(victim, StatusKind::Root, shot.root);
                 }
                 if !shot.pierce {
-                    end = Some((vx, vz));
+                    end = Some((vx, vz, 0.0));
                     break;
                 }
             }
@@ -338,13 +368,13 @@ impl World {
                 if let Some(radius) = shot.explode {
                     self.explode(owner, bx, bz, radius, shot, mult, Hit::new(blow, bx, bz, dir_x, dir_z));
                 }
-                end = Some((bx, bz));
+                end = Some((bx, bz, shot.explode.unwrap_or(0.0)));
             }
 
             match end {
-                Some((x, z)) => {
+                Some((x, z, burst)) => {
                     let projectile = self.projectiles.swap_remove(i);
-                    self.events.push(Event::ShotEnded { id: projectile.id, x, z, burst: shot.explode.unwrap_or(0.0) });
+                    self.events.push(Event::ShotEnded { id: projectile.id, x, z, burst });
                 }
                 None => i += 1,
             }

@@ -15,6 +15,8 @@ pub const BLOCK_FACTOR: f32 = 0.3;
 pub const BLOCK_KNOCKBACK_FACTOR: f32 = 0.5;
 /// Seconds a push takes, whatever its length.
 pub const KNOCKBACK_SECONDS: f32 = 0.15;
+/// A block covers this far either side of the blocker's facing: projectiles arriving within it are stopped.
+pub const BLOCK_FRONT_HALF_ANGLE: f32 = std::f32::consts::FRAC_PI_3;
 pub const ENRAGE_FACTOR: f32 = 1.4;
 
 pub const TURRET_RANGE: f32 = 14.0;
