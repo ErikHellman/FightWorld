@@ -411,8 +411,16 @@ pub enum Event {
 #[ts(export)]
 pub struct LogName {
     pub name: String,
-    /// A player, not a monster.
-    pub player: bool,
+    pub kind: LogNameKind,
+}
+
+/// What kind of fighter the world log names; there is one of each boss, so its fall is news.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub enum LogNameKind {
+    Player,
+    Monster,
+    Boss,
 }
 
 /// A line in the world log: something that happened to a player, for everyone to read.
@@ -706,8 +714,8 @@ mod tests {
 
     #[test]
     fn log_round_trips() {
-        let killer = LogName { name: "Ada".into(), player: true };
-        let victim = LogName { name: "Skeleton Minion".into(), player: false };
+        let killer = LogName { name: "Ada".into(), kind: LogNameKind::Player };
+        let victim = LogName { name: "Skeleton Minion".into(), kind: LogNameKind::Monster };
         let msg = ServerMsg::Log { entries: vec![LogEntry::Kill { killer, victim }] };
         assert_eq!(decode::<ServerMsg>(&encode(&msg)).unwrap(), msg);
     }

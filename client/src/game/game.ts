@@ -19,7 +19,6 @@ import { clockText } from "../ui/clock";
 import { type Hud, createHud } from "../ui/hud";
 import { createInventoryPanel } from "../ui/inventory";
 import { createItemIcons } from "../ui/itemIcons";
-import { createKillFeed, killLine } from "../ui/killFeed";
 import { createLeaderboard } from "../ui/leaderboard";
 import { type Minimap, createMinimap } from "../ui/minimap";
 import { Overlay } from "../ui/overlay";
@@ -77,7 +76,6 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
       if (!panel.open && !shop.open && input.device === "keyboard") input.capture();
     },
   );
-  const feed = createKillFeed(hudRoot);
   const board = createLeaderboard(hudRoot, () => entities.get(myId)?.info.name ?? null);
   let minimap: Minimap | null = null;
   const log = createWorldLog(hudRoot);
@@ -92,7 +90,6 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
     panel.dispose();
     shop.dispose();
     chat.dispose();
-    feed.dispose();
     board.dispose();
     minimap?.dispose();
     icons.dispose();
@@ -235,15 +232,9 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
       case "DropGone":
         drops?.handle(event);
         break;
-      case "Died": {
-        // Snapshots carry the dead flag; the feed tells who fell to whom.
-        const victim = entities.get(event.id)?.info;
-        const killer = event.killer === null ? null : (entities.get(event.killer)?.info ?? null);
-        const line = victim ? killLine(victim, killer) : null;
-        if (line) feed.add(line);
-        break;
-      }
+      case "Died":
       case "Respawned":
+        // Snapshots carry the dead flag, and the world log tells who fell to whom.
         break;
       default:
         effects?.handle(event);
@@ -336,7 +327,8 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
         break;
       }
       case "Log":
-        log.add(msg.entries);
+        // What arrives before the first snapshot is the backlog, not news.
+        log.add(msg.entries, snapshots > 0);
         break;
       case "Events":
         for (const event of msg.events) handleEvent(event);

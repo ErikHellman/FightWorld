@@ -253,18 +253,23 @@ button, input, select { font: inherit; }
 .hud-notice { position: absolute; top: 16px; left: 50%; transform: translateX(-50%); padding: 5px 18px; background: #fff1b8; pointer-events: none; }
 .hud-notice[hidden] { display: none; }
 .world-log {
-  position: absolute; right: 16px; bottom: 16px; width: 260px; background: rgba(42, 28, 18, 0.8); color: #fff8e7;
-  border-radius: 8px; font-size: 12px; overflow: hidden;
+  position: absolute; top: 54px; left: 16px; width: 280px; background: rgba(42, 28, 18, 0.8); color: #fff8e7;
+  border-radius: 8px; font-size: 13px; overflow: hidden;
 }
 .world-log-header {
   display: block; width: 100%; padding: 4px 10px; font: inherit; font-weight: 700; text-align: left; color: #ffe08a;
   background: transparent; border: 0; cursor: pointer; pointer-events: auto;
 }
 .world-log-lines { max-height: 136px; overflow: hidden auto; padding: 0 10px 6px; line-height: 1.4; }
-.world-log-lines[hidden] { display: none; }
-.world-log-lines:empty::before { content: "Nothing has happened yet."; opacity: 0.7; }
+.world-log-lines:empty { padding-bottom: 0; }
+.world-log:not(.collapsed) .world-log-lines:empty::before { content: "Nothing has happened yet."; opacity: 0.7; display: block; padding-bottom: 6px; }
 .world-log .player { font-weight: 700; }
 .world-log .monster { color: #ffc2b3; }
+/* Collapsed, only fresh news shows, and fades away by itself. */
+.world-log.collapsed .world-log-lines { padding-bottom: 0; }
+.world-log.collapsed .world-log-lines div { display: none; }
+.world-log.collapsed .world-log-lines div.news { display: block; animation: chat-fade 1s 7s forwards; }
+.world-log.collapsed .world-log-lines div.news:last-child { padding-bottom: 6px; }
 .hud-clock { position: absolute; top: 16px; left: 16px; padding: 4px 12px; background: rgba(42, 28, 18, 0.8);
   color: #fff8e7; border-radius: 8px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .hud-clock:empty { display: none; }
@@ -282,9 +287,6 @@ button, input, select { font: inherit; }
 .chat-input[hidden] { display: none; }
 .minimap { position: absolute; top: 16px; right: 16px; border: 3px solid #7a5230; border-radius: 12px; background: #2f5d2c; }
 .minimap[hidden] { display: none; }
-.kill-feed { position: absolute; top: 54px; left: 16px; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; }
-.kill-feed div { padding: 2px 10px; background: rgba(42, 28, 18, 0.75); color: #fff8e7; border-radius: 6px; font-size: 13px;
-  font-weight: 600; animation: chat-fade 1s 7s forwards; }
 .board-panel { position: absolute; top: 56px; left: 50%; transform: translateX(-50%); min-width: 380px; z-index: 2;
   background: rgba(255, 248, 231, 0.95); border: 3px solid #7a5230; border-radius: 14px; padding: 12px 16px; color: #4a3520; }
 .board-panel[hidden] { display: none; }

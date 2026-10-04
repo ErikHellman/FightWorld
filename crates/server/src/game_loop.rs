@@ -6,10 +6,11 @@ use fightworld_game::combat::defs::MAX_RESOURCE;
 use fightworld_game::items::defs::catalog;
 use fightworld_game::leaderboard::{BOARD_SIZE, Board};
 use fightworld_game::map::WorldMap;
+use fightworld_game::monsters::defs::{LootTier, monster};
 use fightworld_game::movement::{PLAYER_SPEED, TICK_DT, TICK_RATE};
 use fightworld_game::world::{MoveInput, Order, Progress, World, name_key};
 use fightworld_protocol::{
-    Body, Character, EntityId, Event, ItemInfo, LeaderboardEntry, LogEntry, LogName, ServerMsg, encode,
+    Body, Character, EntityId, Event, ItemInfo, LeaderboardEntry, LogEntry, LogName, LogNameKind, ServerMsg, encode,
 };
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::MissedTickBehavior;
@@ -434,10 +435,16 @@ impl Game {
     fn kill_entry(&self, killer: EntityId, victim: EntityId) -> Option<LogEntry> {
         let named = |id| {
             let info = self.world.info(id)?;
-            Some(LogName { name: info.name, player: matches!(info.body, Body::Player { .. }) })
+            let kind = match info.body {
+                Body::Player { .. } => LogNameKind::Player,
+                Body::Monster { kind } if monster(kind).loot == LootTier::Boss => LogNameKind::Boss,
+                Body::Monster { .. } => LogNameKind::Monster,
+            };
+            Some(LogName { name: info.name, kind })
         };
         let (killer, victim) = (named(killer)?, named(victim)?);
-        (killer.player || victim.player).then_some(LogEntry::Kill { killer, victim })
+        (killer.kind == LogNameKind::Player || victim.kind == LogNameKind::Player)
+            .then_some(LogEntry::Kill { killer, victim })
     }
 
     /// Saves and removes the characters whose session ended, and tells everyone they are gone.
@@ -596,8 +603,9 @@ impl Game {
 mod tests {
     use fightworld_game::map::WORLD_RADIUS;
     use fightworld_game::tavern::TAVERN;
-    use fightworld_protocol::{Appearance, ClassId, Gender, LeaderboardEntry, LogName, MonsterKind};
+    use fightworld_protocol::{Appearance, ClassId, Gender, LeaderboardEntry, MonsterKind};
 
+    use super::LogNameKind::{Boss, Monster, Player};
     use super::*;
 
     fn game() -> Game {
@@ -638,8 +646,8 @@ mod tests {
             .collect()
     }
 
-    fn kill(killer: (&str, bool), victim: (&str, bool)) -> LogEntry {
-        let named = |(name, player): (&str, bool)| LogName { name: name.into(), player };
+    fn kill(killer: (&str, LogNameKind), victim: (&str, LogNameKind)) -> LogEntry {
+        let named = |(name, kind): (&str, LogNameKind)| LogName { name: name.into(), kind };
         LogEntry::Kill { killer: named(killer), victim: named(victim) }
     }
 
@@ -992,7 +1000,7 @@ mod tests {
         game.world.end_protection(bo);
         game.world.hit(ada, bo, 9999.0);
         game.step();
-        let entry = kill(("Ada", true), ("Bo", true));
+        let entry = kill(("Ada", Player), ("Bo", Player));
         assert_eq!(logged(&mut a), vec![entry.clone()]);
         assert_eq!(logged(&mut b), vec![entry]);
     }
@@ -1007,10 +1015,17 @@ mod tests {
         game.world.hit(ada, prey, 9999.0);
         game.world.hit(hunter, rival, 9999.0);
         game.world.end_protection(ada);
+        let knight = game.world.add_monster(MonsterKind::BlackKnight, 8.0, 8.0, 1);
+        game.world.hit(ada, knight, 99999.0);
         game.world.hit(hunter, ada, 9999.0);
         game.step();
-        let minion = "Skeleton Minion";
-        assert_eq!(logged(&mut a), vec![kill(("Ada", true), (minion, false)), kill((minion, false), ("Ada", true))]);
+        let minion = ("Skeleton Minion", Monster);
+        let told = vec![
+            kill(("Ada", Player), minion),
+            kill(("Ada", Player), ("Black Knight", Boss)),
+            kill(minion, ("Ada", Player)),
+        ];
+        assert_eq!(logged(&mut a), told);
     }
 
     #[test]
@@ -1032,7 +1047,7 @@ mod tests {
         game.world.hit(ada, prey, 9999.0);
         game.step();
         let (_, mut b) = join_as(&mut game, 2, "Bo");
-        assert_eq!(logged(&mut b), vec![kill(("Ada", true), ("Skeleton Minion", false))]);
+        assert_eq!(logged(&mut b), vec![kill(("Ada", Player), ("Skeleton Minion", Monster))]);
     }
 
     #[test]
@@ -1047,7 +1062,7 @@ mod tests {
         }
         game.step();
         assert_eq!(game.log.len(), LOG_BACKLOG);
-        assert_eq!(game.log.back(), Some(&kill(("Bo", true), ("Skeleton Minion", false))));
+        assert_eq!(game.log.back(), Some(&kill(("Bo", Player), ("Skeleton Minion", Monster))));
     }
 
     #[test]
