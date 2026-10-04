@@ -7,7 +7,8 @@ use fightworld_game::items::defs::find;
 use fightworld_game::map::WorldMap;
 use fightworld_game::world::{MoveInput, Order, World};
 use fightworld_protocol::{
-    Action, Appearance, Area, ClassId, EntityId, Event, HIT_BLOCKED, HIT_HEAVY, MonsterKind, PotionKind, SkillRef,
+    Action, Appearance, Area, ClassId, DeployableKind, EntityId, Event, HIT_BLOCKED, HIT_HEAVY, MonsterKind,
+    PotionKind, SkillRef,
 };
 
 fn world() -> World {
@@ -191,6 +192,25 @@ fn turret_and_trap_hits_name_the_deploying_skill() {
     assert!(got.iter().all(|h| h.0 == Some(engineer)
         && h.1 == Some(SkillRef::Class { class: ClassId::Engineer, slot: 1 })
         && h.2 == 0));
+
+    // Snare Trap: laid in front of the ranger, it hits whoever steps on it.
+    let ranger = join(&mut w, ClassId::Ranger, 60.0, 0.0, 0.0);
+    act(&mut w, ranger, Action::Skill3);
+    run(&mut w, 0.3);
+    let (tx, tz) = w
+        .drain_events()
+        .into_iter()
+        .find_map(|e| match e {
+            Event::Deployed { kind: DeployableKind::Trap, x, z, .. } => Some((x, z)),
+            _ => None,
+        })
+        .expect("a trap");
+    let victim = join(&mut w, ClassId::Knight, tx, tz + 1.0, 0.0);
+    w.tick();
+    assert_eq!(
+        hits(&w.drain_events(), victim),
+        vec![(Some(ranger), Some(SkillRef::Class { class: ClassId::Ranger, slot: 3 }), 0, 8)]
+    );
 }
 
 #[test]
