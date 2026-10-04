@@ -731,3 +731,15 @@ fn shield_bash_passes_those_beside_its_path() {
     assert!((state(&w, knight).z - 5.0).abs() < 0.05, "stopped at {}", state(&w, knight).z);
     assert_eq!(hp(&w, aside), 90, "the arc at the end of the charge is past them");
 }
+
+#[test]
+fn shield_bash_is_not_spent_on_a_foe_at_its_flank() {
+    let mut w = world();
+    let knight = join(&mut w, ClassId::Knight, 0.0, 0.0, 0.0);
+    // Touching the knight 84° off its facing: out of the bash's reach, so the charge runs on.
+    let (a, d) = (84f32.to_radians(), 0.95);
+    join(&mut w, ClassId::Mage, d * a.sin(), d * a.cos(), 0.0);
+    act(&mut w, knight, Action::Skill1);
+    run(&mut w, 0.6);
+    assert!((state(&w, knight).z - 5.0).abs() < 0.05, "stopped at {}", state(&w, knight).z);
+}

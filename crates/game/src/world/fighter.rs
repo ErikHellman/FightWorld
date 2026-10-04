@@ -409,7 +409,12 @@ pub(super) fn advance_actions(
     carry_knock(f, map);
     if let Some(dash) = f.dash.as_mut() {
         let contact = if dash.stops_at_foe {
-            first_contact(f.x, f.z, dash.dir_x, dash.dir_z, dash.speed * TICK_DT, f.radius, obstacles)
+            // Only a foe the charge's blow can reach stops it.
+            let cone = match dash.then {
+                Some(Effect::Arc { half_angle, .. }) => *half_angle,
+                _ => std::f32::consts::PI,
+            };
+            first_contact(f.x, f.z, dash.dir_x, dash.dir_z, dash.speed * TICK_DT, f.radius, cone, obstacles)
         } else {
             None
         };

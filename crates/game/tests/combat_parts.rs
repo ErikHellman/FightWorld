@@ -284,19 +284,31 @@ fn a_stagger_slows_to_a_crawl() {
 #[test]
 fn a_charge_meets_the_first_body_ahead_of_it() {
     // A body 4 m ahead along +Z: two radii of 0.5 touch 1 m short of it.
-    assert_eq!(first_contact(0.0, 0.0, 0.0, 1.0, 5.0, 0.5, &[(0.0, 4.0, 0.5)]), Some(3.0));
+    assert_eq!(first_contact(0.0, 0.0, 0.0, 1.0, 5.0, 0.5, PI, &[(0.0, 4.0, 0.5)]), Some(3.0));
     // The nearer of two.
     let two = [(0.0, 4.0, 0.5), (0.2, 2.5, 0.5)];
-    let s = first_contact(0.0, 0.0, 0.0, 1.0, 5.0, 0.5, &two).unwrap();
+    let s = first_contact(0.0, 0.0, 0.0, 1.0, 5.0, 0.5, PI, &two).unwrap();
     assert!((s - (2.5 - (1.0f32 - 0.04).sqrt())).abs() < 1e-5, "{s}");
     // Already touching, ahead: it stops at once.
-    assert_eq!(first_contact(0.0, 0.0, 0.0, 1.0, 5.0, 0.5, &[(0.0, 0.8, 0.5)]), Some(0.0));
+    assert_eq!(first_contact(0.0, 0.0, 0.0, 1.0, 5.0, 0.5, PI, &[(0.0, 0.8, 0.5)]), Some(0.0));
 }
 
 #[test]
 fn a_charge_passes_bodies_beside_behind_and_beyond_it() {
-    assert_eq!(first_contact(0.0, 0.0, 0.0, 1.0, 5.0, 0.5, &[(1.2, 3.0, 0.5)]), None, "beside");
-    assert_eq!(first_contact(0.0, 0.0, 0.0, 1.0, 5.0, 0.5, &[(0.0, -0.8, 0.5)]), None, "behind, even touching");
-    assert_eq!(first_contact(0.0, 0.0, 0.0, 1.0, 1.25, 0.5, &[(0.0, 4.0, 0.5)]), None, "beyond this step");
-    assert_eq!(first_contact(0.0, 0.0, 0.0, 1.0, 5.0, 0.5, &[]), None);
+    assert_eq!(first_contact(0.0, 0.0, 0.0, 1.0, 5.0, 0.5, PI, &[(1.2, 3.0, 0.5)]), None, "beside");
+    assert_eq!(first_contact(0.0, 0.0, 0.0, 1.0, 5.0, 0.5, PI, &[(0.0, -0.8, 0.5)]), None, "behind, even touching");
+    assert_eq!(first_contact(0.0, 0.0, 0.0, 1.0, 1.25, 0.5, PI, &[(0.0, 4.0, 0.5)]), None, "beyond this step");
+    assert_eq!(first_contact(0.0, 0.0, 0.0, 1.0, 5.0, 0.5, PI, &[]), None);
+}
+
+#[test]
+fn a_charge_stops_only_for_a_body_its_blow_can_reach() {
+    // Overlapping at 84° off the heading: a bash of half-angle 0.87 cannot reach it, so the charge goes on.
+    let (a, d) = (84f32.to_radians(), 0.95);
+    let flank = [(d * a.sin(), d * a.cos(), 0.5)];
+    assert_eq!(first_contact(0.0, 0.0, 0.0, 1.0, 1.25, 0.5, 0.87, &flank), None);
+    // The same body 30° off is within reach: it stops the charge at once.
+    let (a, d) = (30f32.to_radians(), 0.95);
+    let ahead = [(d * a.sin(), d * a.cos(), 0.5)];
+    assert_eq!(first_contact(0.0, 0.0, 0.0, 1.0, 1.25, 0.5, 0.87, &ahead), Some(0.0));
 }
