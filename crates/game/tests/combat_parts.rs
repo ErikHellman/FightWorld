@@ -3,7 +3,7 @@ use std::f32::consts::{FRAC_PI_2, PI};
 use fightworld_game::combat::defs::{DASH_AREA_WIDTH, DODGE, Effect, MAX_RESOURCE, SkillDef, area, kit};
 use fightworld_game::combat::geometry::in_arc;
 use fightworld_game::combat::poise::{LONG_STAGGER_SECONDS, Poise, STAGGER_IMMUNITY_SECONDS, STAGGER_SECONDS};
-use fightworld_game::combat::status::{StatusKind, Statuses};
+use fightworld_game::combat::status::{STAGGER_SPEED, StatusKind, Statuses};
 use fightworld_game::monsters::defs::{LootTier, MONSTERS, pushed, stagger_seconds};
 use fightworld_protocol::{Area, ClassId, MonsterKind};
 
@@ -270,4 +270,13 @@ fn worn_poise_counts_as_just_hit() {
     assert_eq!(p.left, 1.0, "a long quiet spell before does not refill it at once");
     p.reset();
     assert_eq!(p.left, 100.0);
+}
+
+#[test]
+fn a_stagger_slows_to_a_crawl() {
+    let mut s = Statuses::default();
+    s.add(StatusKind::Stagger, 0.6);
+    assert_eq!(s.speed_factor(), STAGGER_SPEED);
+    s.add(StatusKind::Slow(0.5), 1.0);
+    assert_eq!(s.speed_factor(), STAGGER_SPEED, "the stronger slow wins");
 }

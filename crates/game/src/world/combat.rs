@@ -198,7 +198,7 @@ impl World {
         });
     }
 
-    /// Takes health from a target, honouring blocks, and handles the death that may follow.
+    /// Takes health from a target, honouring blocks, batters its poise, and handles the death that may follow.
     pub(super) fn damage(&mut self, attacker_id: Option<EntityId>, blow: Option<Blow>, target: EntityId, amount: f32) {
         // Clients are told of an attacker only while it is still in the world.
         let attacker = attacker_id.filter(|s| self.fighters.contains_key(s));
@@ -215,8 +215,14 @@ impl World {
         if blocked {
             flags |= HIT_BLOCKED;
         }
-        if blow.is_some_and(|b| b.heavy) {
-            flags |= HIT_HEAVY;
+        if let Some(blow) = blow {
+            if blow.heavy {
+                flags |= HIT_HEAVY;
+            }
+            // The dead do not reel.
+            if !died {
+                flags |= f.batter(&blow, blocked);
+            }
         }
         self.events.push(Event::Damage {
             target,
@@ -421,6 +427,7 @@ impl World {
             f.resource = MAX_RESOURCE;
             f.cooldowns = [0.0; 5];
             f.lock = 0.0;
+            f.poise.reset();
             f.dead_for = None;
             f.statuses.add(StatusKind::Invulnerable, SPAWN_PROTECTION_SECONDS);
             self.events.push(Event::Respawned { id });

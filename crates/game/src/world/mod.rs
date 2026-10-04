@@ -465,6 +465,18 @@ impl World {
         self.damage(None, None, id, amount);
     }
 
+    /// Poise left. For tests.
+    pub fn poise(&self, id: EntityId) -> Option<f32> {
+        self.fighters.get(&id).map(|f| f.poise.left)
+    }
+
+    /// Wears a fighter's poise down to `left`, as if just hit. For tests.
+    pub fn set_poise(&mut self, id: EntityId, left: f32) {
+        if let Some(f) = self.fighters.get_mut(&id) {
+            f.poise.wear_to(left);
+        }
+    }
+
     /// Ends spawn protection now.
     pub fn end_protection(&mut self, id: EntityId) {
         if let Some(f) = self.fighters.get_mut(&id) {

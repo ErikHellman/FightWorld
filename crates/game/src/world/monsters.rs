@@ -6,10 +6,11 @@ use fightworld_protocol::{Body, EntityId, MonsterKind, SkillRef};
 
 use super::fighter::{Fighter, Job, Start, advance_actions, begin};
 use super::{Roster, World};
+use crate::combat::poise::Poise;
 use crate::combat::status::StatusKind;
 use crate::creeks::dist_to_segment;
 use crate::map::WorldMap;
-use crate::monsters::defs::{Habitat, MAX_LEVEL, MonsterDef, damage_factor, max_hp_at, monster};
+use crate::monsters::defs::{Habitat, MAX_LEVEL, MonsterDef, damage_factor, max_hp_at, monster, stagger_seconds};
 use crate::monsters::spawn::{WILDS_INNER, habitat_point, in_habitat};
 use crate::movement::TICK_DT;
 use crate::rng::Rng;
@@ -108,8 +109,9 @@ impl World {
         let level = level.clamp(1, MAX_LEVEL);
         let id = self.next_id;
         self.next_id += 1;
+        let poise = Poise::new(def.poise, stagger_seconds(def));
         let mut f =
-            Fighter::new(def.name.to_string(), Body::Monster { kind }, level, max_hp_at(def, level), def.radius);
+            Fighter::new(def.name.to_string(), Body::Monster { kind }, level, max_hp_at(def, level), def.radius, poise);
         (f.x, f.z, f.power) = (x, z, damage_factor(level));
         self.fighters.insert(id, f);
         self.brains.insert(id, Brain { def, home: (x, z), target: None, stroll: None, rest: 0.0 });
@@ -198,6 +200,8 @@ impl World {
         brain.target = target;
         let def = brain.def;
         match aim {
+            // Staggered, it reels where it stands; its target waits for it.
+            _ if f.statuses.has(StatusKind::Stagger) => f.moving = false,
             Some((tx, tz, gap)) => {
                 if !f.statuses.has(StatusKind::Stun) && f.dash.is_none() {
                     f.facing = (tx - x).atan2(tz - z);

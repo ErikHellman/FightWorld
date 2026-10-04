@@ -1,10 +1,15 @@
 use std::mem::discriminant;
 
+/// Movement speed multiplier while staggered.
+pub const STAGGER_SPEED: f32 = 0.3;
+
 /// A temporary condition on a character.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum StatusKind {
     /// Cannot move, turn or act.
     Stun,
+    /// Reeling from a hit that broke its poise: cannot act, and moves at `STAGGER_SPEED`.
+    Stagger,
     /// Cannot move, but can still turn and act.
     Root,
     /// Movement speed is multiplied by this factor.
@@ -61,13 +66,14 @@ impl Statuses {
         self.0.clear();
     }
 
-    /// 0 while stunned or rooted, otherwise the strongest slow, otherwise 1.
+    /// 0 while stunned or rooted, otherwise the strongest slow (a stagger counts as one), otherwise 1.
     pub fn speed_factor(&self) -> f32 {
         if self.has(StatusKind::Stun) || self.has(StatusKind::Root) {
             return 0.0;
         }
         self.0.iter().fold(1.0, |factor, (kind, _)| match kind {
             StatusKind::Slow(slow) => factor.min(*slow),
+            StatusKind::Stagger => factor.min(STAGGER_SPEED),
             _ => factor,
         })
     }

@@ -2,13 +2,15 @@
 
 use fightworld_protocol::{
     Action, Body, EntityId, EntityInfo, EntityState, Event, FLAG_BLOCKING, FLAG_DEAD, FLAG_ENRAGED, FLAG_PROTECTED,
-    FLAG_REGEN, FLAG_ROOTED, FLAG_SLOWED, FLAG_STEALTH, FLAG_STUNNED, SkillRef,
+    FLAG_REGEN, FLAG_ROOTED, FLAG_SLOWED, FLAG_STAGGERED, FLAG_STEALTH, FLAG_STUNNED, HIT_STAGGER, SkillRef,
 };
 
 use super::MoveInput;
 use crate::combat::defs::{
-    DODGE, ENRAGE_FACTOR, Effect, MAX_RESOURCE, RESOURCE_REGEN, SKILL_UNLOCK_LEVELS, SLOT_DODGE, SkillDef, area, kit,
+    BLOCK_FACTOR, DODGE, ENRAGE_FACTOR, Effect, MAX_RESOURCE, RESOURCE_REGEN, SKILL_UNLOCK_LEVELS, SLOT_DODGE,
+    SkillDef, area, kit,
 };
+use crate::combat::poise::Poise;
 use crate::combat::status::{StatusKind, Statuses};
 use crate::map::WorldMap;
 use crate::movement::{TICK_DT, sanitize_dir};
@@ -19,6 +21,11 @@ use crate::tavern::in_room;
 pub(super) struct Blow {
     pub skill: SkillRef,
     pub heavy: bool,
+    /// Poise each hit takes.
+    pub poise: f32,
+    /// Metres each hit pushes.
+    #[allow(dead_code)] // read by knockback (Plan 12, Task 3)
+    pub knockback: f32,
 }
 
 /// Forced movement in progress.
@@ -69,6 +76,7 @@ pub(super) struct Fighter {
     /// Direction the current action goes in.
     pub action_facing: f32,
     pub statuses: Statuses,
+    pub poise: Poise,
     pub dash: Option<Dash>,
     pub pending: Option<Pending>,
     /// A skill or dodge pressed while busy, and the seconds it stays remembered.
@@ -78,7 +86,7 @@ pub(super) struct Fighter {
 }
 
 impl Fighter {
-    pub fn new(name: String, body: Body, level: u32, max_hp: f32, radius: f32) -> Self {
+    pub fn new(name: String, body: Body, level: u32, max_hp: f32, radius: f32, poise: Poise) -> Self {
         Self {
             name,
             body,
@@ -100,6 +108,7 @@ impl Fighter {
             lock_move: 1.0,
             action_facing: 0.0,
             statuses: Statuses::default(),
+            poise,
             dash: None,
             pending: None,
             buffered: None,
@@ -129,6 +138,7 @@ impl Fighter {
             *cooldown = (*cooldown - dt).max(0.0);
         }
         self.lock = (self.lock - dt).max(0.0);
+        self.poise.tick(dt);
         let before = self.hp;
         self.hp = (self.hp + self.statuses.tick(dt)).min(self.max_hp);
         self.healed += self.hp - before;
@@ -140,6 +150,17 @@ impl Fighter {
         self.pending = None;
         self.dash = None;
         self.buffered = None;
+    }
+
+    /// The poise a landing blow takes, and the stagger when that empties it. Returns the `HIT_*` bits for what happened.
+    pub fn batter(&mut self, blow: &Blow, blocked: bool) -> u8 {
+        let poise = if blocked { blow.poise * BLOCK_FACTOR } else { blow.poise };
+        if !self.poise.take(poise) {
+            return 0;
+        }
+        self.statuses.add(StatusKind::Stagger, self.poise.stagger_seconds);
+        self.interrupt();
+        HIT_STAGGER
     }
 
     /// Falls dead for `secs` seconds.
@@ -159,6 +180,7 @@ impl Fighter {
         for (on, flag) in [
             (!self.alive(), FLAG_DEAD),
             (s.has(StatusKind::Stun), FLAG_STUNNED),
+            (s.has(StatusKind::Stagger), FLAG_STAGGERED),
             (s.has(StatusKind::Invulnerable), FLAG_PROTECTED),
             (s.has(StatusKind::Block), FLAG_BLOCKING),
             (s.has(StatusKind::Enrage), FLAG_ENRAGED),
@@ -217,7 +239,7 @@ pub(super) fn begin(
     facing: f32,
     events: &mut Vec<Event>,
 ) -> Start {
-    if f.statuses.has(StatusKind::Stun) {
+    if f.statuses.has(StatusKind::Stun) || f.statuses.has(StatusKind::Stagger) {
         return Start::Refused;
     }
     // A rooted fighter cannot roll, leap or blink, so it is not charged for trying.
@@ -238,7 +260,8 @@ pub(super) fn begin(
         f.statuses.remove(StatusKind::Invulnerable);
     }
     f.action_facing = facing;
-    f.pending = Some(Pending { left: def.windup, effect: &def.effect, blow: Blow { skill, heavy: def.heavy } });
+    let blow = Blow { skill, heavy: def.heavy, poise: def.poise, knockback: def.knockback };
+    f.pending = Some(Pending { left: def.windup, effect: &def.effect, blow });
     events.push(Event::Action {
         id,
         anim: def.anim,
