@@ -44,6 +44,54 @@ A provider shows on the sign-in screen only when both of its values are set. Aft
 1. Under **GitHub → Settings → Developer settings → OAuth Apps → New OAuth App**, set the homepage URL to `PUBLIC_URL` and the authorization callback URL to `<PUBLIC_URL>/auth/github/callback`.
 2. Generate a client secret, then put the client ID and secret in `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET`.
 
+## Deploy to Fly.io
+
+`fly.toml` runs the Docker image on one [Fly.io](https://fly.io) Machine, served over HTTPS, and keeps characters in Fly Managed Postgres. You need [flyctl](https://fly.io/docs/flyctl/install/) and a Fly.io account (`fly auth login`).
+
+The whole world runs in a single server process, so the app must run on exactly one Machine. Two Machines would be two separate worlds, with players sent to either at random.
+
+1. Choose an app name; it must be unique across Fly.io. In `fly.toml`, set `app` to it and `PUBLIC_URL` to `https://<app>.fly.dev`. Then create the app:
+
+   ```bash
+   fly apps create <app>
+   ```
+
+2. Create the database in the app's region. Managed Postgres is only offered in some regions, which is why `fly.toml` uses `ams` (Amsterdam) and not `arn` (Stockholm). The smallest plan is plenty for a playtest; see [pricing](https://fly.io/docs/about/pricing/).
+
+   ```bash
+   fly mpg create --name <app>-db --region ams --pg-major-version 17
+   ```
+
+3. Attach the database, using the cluster ID from `fly mpg list`. This stores its address as the `DATABASE_URL` secret. Keep the cluster's PgBouncer pool mode at **Session** (the default): the server runs its migrations under an advisory lock and uses prepared statements, and neither works in Transaction mode.
+
+   ```bash
+   fly mpg attach <cluster-id> -a <app>
+   ```
+
+4. Set up at least one sign-in provider as in [Google sign-in](#google-sign-in) and [GitHub sign-in](#github-sign-in), using `https://<app>.fly.dev` as `PUBLIC_URL`, and store its values as secrets:
+
+   ```bash
+   fly secrets set --stage GITHUB_CLIENT_ID=… GITHUB_CLIENT_SECRET=…
+   ```
+
+5. Deploy. `--ha=false` stops Fly creating a second Machine on the first deploy.
+
+   ```bash
+   fly deploy --ha=false
+   ```
+
+6. Run `fly logs` and look for `database=true` and your providers in the startup line, then `fly open`.
+
+Later deploys are just `fly deploy`. Each one restarts the server: everyone online is saved and disconnected, and the world starts over, so deploy when nobody is playing. If `fly status` ever shows more than one Machine, run `fly scale count 1`.
+
+Things to know:
+
+- **Idle stop.** When nobody has been connected for a few minutes, Fly stops the Machine, and it starts again on the next visit after a few seconds. Characters are saved on the way down; the monsters and anything on the ground start over. To keep the world running, set `auto_stop_machines = "off"` and `auto_start_machines = false` in `fly.toml`.
+- **Your own domain.** Run `fly certs add play.example.com` and follow its DNS instructions. Then set `PUBLIC_URL` in `fly.toml` to the new address, change the redirect URLs at each sign-in provider to match, and run `fly deploy`.
+- **Machine size.** `shared-cpu-1x` with 512 MB is meant for a small playtest. If the Machine's metrics in the Fly dashboard show CPU throttling, or the game stutters with many players, run `fly scale vm shared-cpu-2x` (or a `performance` size) and `fly scale memory 1024`.
+- **Another Postgres host.** Any PostgreSQL works: run `fly secrets set DATABASE_URL=postgres://…`. The server connects over TLS when the database offers it; add `?sslmode=require` to refuse unencrypted connections. With `require` it does not check the server's certificate.
+- **Without a database** the server keeps characters in memory, and every idle stop or deploy wipes them.
+
 ## The world
 
 The server generates the world (hills, creeks, forest edge, buildings) from `WORLD_SEED` and sends it to each client on join. The same seed always gives the same world. Movement rules exist twice, in `crates/game/src/map.rs` and `client/src/game/prediction.ts`; change them together.
