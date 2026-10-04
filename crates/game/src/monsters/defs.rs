@@ -1,6 +1,7 @@
 use fightworld_protocol::{Anim, MonsterKind, ProjectileKind};
 
 use crate::combat::defs::{Effect, Shot, SkillDef, arc, one, shot, skill};
+use crate::combat::poise::{LONG_STAGGER_SECONDS, STAGGER_SECONDS};
 use crate::zones::{VILLAGE, ZONES};
 
 /// How rich a monster's loot is, and how much XP it is worth.
@@ -49,6 +50,8 @@ pub struct MonsterDef {
     pub speed: f32,
     /// Body radius, for walking into things and for being hit.
     pub radius: f32,
+    /// Poise at every level: how much battering it takes before it staggers.
+    pub poise: f32,
     /// Players this close (centre to centre) are noticed.
     pub aggro: f32,
     /// It stops closing in and attacks once its target's edge is this close.
@@ -84,10 +87,11 @@ pub static MONSTERS: [MonsterDef; 11] = [
         max_hp: 30.0,
         speed: 4.2,
         radius: 0.5,
+        poise: 60.0,
         aggro: 12.0,
         reach: 1.6,
         level_bonus: 0,
-        attack: skill("Slash", 0.0, 1.3, 0.4, 0.8, 0.0, Anim::Slash, arc(2.4, 0.9, 6.0)),
+        attack: skill("Slash", 0.0, 1.3, 0.4, 0.8, 0.0, Anim::Slash, arc(2.4, 0.9, 6.0)).hits(20.0, 0.0),
         special: None,
         habitat: Habitat::Graveyard,
         weight: 5,
@@ -103,10 +107,11 @@ pub static MONSTERS: [MonsterDef; 11] = [
         max_hp: 26.0,
         speed: 5.0,
         radius: 0.5,
+        poise: 50.0,
         aggro: 14.0,
         reach: 1.4,
         level_bonus: 0,
-        attack: skill("Stab", 0.0, 0.9, 0.25, 0.5, 0.0, Anim::Stab, arc(2.2, 0.7, 5.0)),
+        attack: skill("Stab", 0.0, 0.9, 0.25, 0.5, 0.0, Anim::Stab, arc(2.2, 0.7, 5.0)).hits(20.0, 0.0),
         special: None,
         habitat: Habitat::Graveyard,
         weight: 3,
@@ -122,10 +127,11 @@ pub static MONSTERS: [MonsterDef; 11] = [
         max_hp: 50.0,
         speed: 3.8,
         radius: 0.55,
+        poise: 100.0,
         aggro: 12.0,
         reach: 1.8,
         level_bonus: 0,
-        attack: skill("Chop", 0.0, 1.6, 0.5, 0.9, 0.0, Anim::Chop, arc(2.8, 1.0, 9.0)),
+        attack: skill("Chop", 0.0, 1.6, 0.5, 0.9, 0.0, Anim::Chop, arc(2.8, 1.0, 9.0)).hits(30.0, 0.0),
         special: Some(Special {
             skill: skill(
                 "Shield Bash",
@@ -137,7 +143,8 @@ pub static MONSTERS: [MonsterDef; 11] = [
                 Anim::Stab,
                 Effect::Arc { range: 2.6, half_angle: 0.8, damage: 5.0, stun: 0.8 },
             )
-            .heavy(),
+            .heavy()
+            .hits(70.0, 1.5),
             min_range: 0.0,
             max_range: 1.8,
         }),
@@ -155,10 +162,11 @@ pub static MONSTERS: [MonsterDef; 11] = [
         max_hp: 24.0,
         speed: 3.6,
         radius: 0.5,
+        poise: 50.0,
         aggro: 18.0,
         reach: 12.0,
         level_bonus: 0,
-        attack: skill("Bolt", 0.0, 2.2, 0.6, 0.9, 0.0, Anim::Cast, one(bolt(14.0, 18.0, 7.0))),
+        attack: skill("Bolt", 0.0, 2.2, 0.6, 0.9, 0.0, Anim::Cast, one(bolt(14.0, 18.0, 7.0))).hits(20.0, 0.0),
         special: None,
         habitat: Habitat::Graveyard,
         weight: 2,
@@ -174,6 +182,7 @@ pub static MONSTERS: [MonsterDef; 11] = [
         max_hp: 110.0,
         speed: 3.6,
         radius: 0.55,
+        poise: 300.0,
         aggro: 18.0,
         reach: 11.0,
         level_bonus: 2,
@@ -186,7 +195,8 @@ pub static MONSTERS: [MonsterDef; 11] = [
             0.0,
             Anim::Cast,
             Effect::Shots { count: 3, spread: 0.25, shot: bolt(15.0, 18.0, 6.0) },
-        ),
+        )
+        .hits(8.0, 0.0),
         special: Some(Special {
             skill: skill(
                 "Chill",
@@ -198,7 +208,8 @@ pub static MONSTERS: [MonsterDef; 11] = [
                 Anim::CastLong,
                 Effect::Nova { radius: 4.5, damage: 8.0, slow: Some((0.5, 2.5)) },
             )
-            .heavy(),
+            .heavy()
+            .hits(60.0, 2.0),
             min_range: 0.0,
             max_range: 4.0,
         }),
@@ -216,10 +227,11 @@ pub static MONSTERS: [MonsterDef; 11] = [
         max_hp: 400.0,
         speed: 3.4,
         radius: 1.1,
+        poise: 500.0,
         aggro: 14.0,
         reach: 2.2,
         level_bonus: 4,
-        attack: skill("Smash", 0.0, 2.0, 0.7, 1.2, 0.0, Anim::Chop, arc(3.8, 1.0, 16.0)).heavy(),
+        attack: skill("Smash", 0.0, 2.0, 0.7, 1.2, 0.0, Anim::Chop, arc(3.8, 1.0, 16.0)).heavy().hits(100.0, 3.0),
         special: Some(Special {
             skill: skill(
                 "Slam",
@@ -231,7 +243,8 @@ pub static MONSTERS: [MonsterDef; 11] = [
                 Anim::Spin,
                 Effect::Nova { radius: 5.0, damage: 20.0, slow: None },
             )
-            .heavy(),
+            .heavy()
+            .hits(100.0, 4.0),
             min_range: 0.0,
             max_range: 4.0,
         }),
@@ -249,10 +262,11 @@ pub static MONSTERS: [MonsterDef; 11] = [
         max_hp: 44.0,
         speed: 4.6,
         radius: 0.5,
+        poise: 80.0,
         aggro: 13.0,
         reach: 1.6,
         level_bonus: 0,
-        attack: skill("Chop", 0.0, 1.2, 0.4, 0.75, 0.0, Anim::Chop, arc(2.6, 0.9, 8.0)),
+        attack: skill("Chop", 0.0, 1.2, 0.4, 0.75, 0.0, Anim::Chop, arc(2.6, 0.9, 8.0)).hits(25.0, 0.0),
         special: None,
         habitat: Habitat::Wilds,
         weight: 6,
@@ -268,10 +282,11 @@ pub static MONSTERS: [MonsterDef; 11] = [
         max_hp: 110.0,
         speed: 3.6,
         radius: 0.9,
+        poise: 200.0,
         aggro: 12.0,
         reach: 2.0,
         level_bonus: 1,
-        attack: skill("Cleave", 0.0, 2.0, 0.65, 1.1, 0.0, Anim::Chop, arc(3.4, 1.0, 14.0)).heavy(),
+        attack: skill("Cleave", 0.0, 2.0, 0.65, 1.1, 0.0, Anim::Chop, arc(3.4, 1.0, 14.0)).heavy().hits(80.0, 2.5),
         special: Some(Special {
             skill: skill(
                 "Stomp",
@@ -283,7 +298,8 @@ pub static MONSTERS: [MonsterDef; 11] = [
                 Anim::Spin,
                 Effect::Arc { range: 3.2, half_angle: 1.2, damage: 8.0, stun: 1.0 },
             )
-            .heavy(),
+            .heavy()
+            .hits(70.0, 1.5),
             min_range: 0.0,
             max_range: 2.5,
         }),
@@ -301,10 +317,11 @@ pub static MONSTERS: [MonsterDef; 11] = [
         max_hp: 36.0,
         speed: 4.0,
         radius: 0.5,
+        poise: 70.0,
         aggro: 15.0,
         reach: 2.0,
         level_bonus: 0,
-        attack: skill("Spear", 0.0, 1.3, 0.4, 0.8, 0.0, Anim::Stab, arc(3.0, 0.5, 7.0)),
+        attack: skill("Spear", 0.0, 1.3, 0.4, 0.8, 0.0, Anim::Stab, arc(3.0, 0.5, 7.0)).hits(25.0, 0.0),
         special: Some(Special {
             skill: skill(
                 "Thorn Shot",
@@ -316,7 +333,8 @@ pub static MONSTERS: [MonsterDef; 11] = [
                 Anim::Throw,
                 one(shot(ProjectileKind::Thorn, 18.0, 16.0, 0.4, 6.0)),
             )
-            .heavy(),
+            .heavy()
+            .hits(60.0, 1.5),
             min_range: 4.0,
             max_range: 14.0,
         }),
@@ -334,10 +352,11 @@ pub static MONSTERS: [MonsterDef; 11] = [
         max_hp: 70.0,
         speed: 6.0,
         radius: 0.6,
+        poise: 150.0,
         aggro: 18.0,
         reach: 1.5,
         level_bonus: 1,
-        attack: skill("Claw", 0.0, 0.9, 0.25, 0.55, 0.0, Anim::Slash, arc(2.4, 1.0, 9.0)),
+        attack: skill("Claw", 0.0, 0.9, 0.25, 0.55, 0.0, Anim::Slash, arc(2.4, 1.0, 9.0)).hits(25.0, 0.0),
         special: Some(Special {
             skill: skill(
                 "Pounce",
@@ -349,7 +368,8 @@ pub static MONSTERS: [MonsterDef; 11] = [
                 Anim::Chop,
                 Effect::Dash { distance: 6.0, duration: 0.3, invulnerable: false, then: Some(&arc(2.6, 0.9, 12.0)) },
             )
-            .heavy(),
+            .heavy()
+            .hits(80.0, 2.0),
             min_range: 5.5,
             max_range: 8.0,
         }),
@@ -367,10 +387,11 @@ pub static MONSTERS: [MonsterDef; 11] = [
         max_hp: 450.0,
         speed: 4.4,
         radius: 1.0,
+        poise: 450.0,
         aggro: 16.0,
         reach: 2.2,
         level_bonus: 5,
-        attack: skill("Dark Slash", 0.0, 1.5, 0.5, 0.9, 0.0, Anim::Slash, arc(3.6, 1.0, 18.0)).heavy(),
+        attack: skill("Dark Slash", 0.0, 1.5, 0.5, 0.9, 0.0, Anim::Slash, arc(3.6, 1.0, 18.0)).heavy().hits(90.0, 3.0),
         special: Some(Special {
             skill: skill(
                 "Whirlwind",
@@ -382,7 +403,8 @@ pub static MONSTERS: [MonsterDef; 11] = [
                 Anim::Spin,
                 Effect::Nova { radius: 4.5, damage: 16.5, slow: None },
             )
-            .heavy(),
+            .heavy()
+            .hits(100.0, 3.5),
             min_range: 0.0,
             max_range: 3.5,
         }),
@@ -417,4 +439,14 @@ pub fn max_hp_at(def: &MonsterDef, level: u32) -> f32 {
 /// Multiplier on a monster's level-1 damage.
 pub fn damage_factor(level: u32) -> f32 {
     1.0 + DAMAGE_PER_LEVEL * level.saturating_sub(1) as f32
+}
+
+/// How long a stagger holds this kind: longer for the few that are capped, a window for a group pressing them together.
+pub fn stagger_seconds(def: &MonsterDef) -> f32 {
+    if def.limit.is_some() { LONG_STAGGER_SECONDS } else { STAGGER_SECONDS }
+}
+
+/// Whether hits push this kind back; bosses stand their ground.
+pub fn pushed(def: &MonsterDef) -> bool {
+    def.loot != LootTier::Boss
 }

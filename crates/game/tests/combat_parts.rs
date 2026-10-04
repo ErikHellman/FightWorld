@@ -2,9 +2,10 @@ use std::f32::consts::{FRAC_PI_2, PI};
 
 use fightworld_game::combat::defs::{DASH_AREA_WIDTH, DODGE, Effect, MAX_RESOURCE, SkillDef, area, kit};
 use fightworld_game::combat::geometry::in_arc;
+use fightworld_game::combat::poise::{LONG_STAGGER_SECONDS, Poise, STAGGER_IMMUNITY_SECONDS, STAGGER_SECONDS};
 use fightworld_game::combat::status::{StatusKind, Statuses};
-use fightworld_game::monsters::defs::MONSTERS;
-use fightworld_protocol::{Area, ClassId};
+use fightworld_game::monsters::defs::{LootTier, MONSTERS, pushed, stagger_seconds};
+use fightworld_protocol::{Area, ClassId, MonsterKind};
 
 #[test]
 fn arc_hits_in_front_and_misses_behind() {
@@ -149,4 +150,124 @@ fn exactly_the_listed_moves_are_heavy() {
     heavy.sort_unstable();
     expected.sort_unstable();
     assert_eq!(heavy, expected);
+}
+
+/// The poise one press can take from a target: each hit's, times the projectiles it fires.
+fn press_poise(def: &SkillDef) -> f32 {
+    match def.effect {
+        Effect::Shots { count, .. } => def.poise * f32::from(count),
+        _ => def.poise,
+    }
+}
+
+/// Whether an effect can hurt anyone, at once or where it lands.
+fn hurts(effect: &Effect) -> bool {
+    match *effect {
+        Effect::Arc { .. } | Effect::Nova { .. } | Effect::Shots { .. } | Effect::Deploy { .. } => true,
+        Effect::Dash { then, .. } => then.is_some_and(hurts),
+        Effect::Teleport { .. } | Effect::SelfStatus { .. } => false,
+    }
+}
+
+#[test]
+fn heavy_moves_batter_hard_and_push_and_no_other_move_pushes() {
+    for def in every_move() {
+        if def.heavy {
+            assert!((60.0..=100.0).contains(&press_poise(def)), "{} poise {}", def.name, press_poise(def));
+            assert!((1.5..=4.0).contains(&def.knockback), "{} knockback {}", def.name, def.knockback);
+        } else {
+            assert_eq!(def.knockback, 0.0, "{} pushes but is not heavy", def.name);
+        }
+        assert_eq!(def.poise > 0.0, hurts(&def.effect), "{}: poise only for moves that hurt", def.name);
+    }
+}
+
+#[test]
+fn basic_attacks_take_twenty_to_thirty_poise_a_press() {
+    let class_attacks = ClassId::ALL.iter().map(|&c| &kit(c).attack);
+    let monster_attacks = MONSTERS.iter().map(|m| &m.attack).filter(|a| !a.heavy);
+    for def in class_attacks.chain(monster_attacks) {
+        assert!((20.0..=30.0).contains(&press_poise(def)), "{} poise {}", def.name, press_poise(def));
+    }
+}
+
+#[test]
+fn poise_meters_follow_the_spec() {
+    for class in ClassId::ALL {
+        let expected = if class == ClassId::Knight { 140.0 } else { 100.0 };
+        assert_eq!(kit(class).poise, expected, "{class:?}");
+    }
+    for m in &MONSTERS {
+        assert!(m.poise > 0.0, "{}", m.name);
+        if matches!(m.kind, MonsterKind::SkeletonGolem | MonsterKind::BlackKnight | MonsterKind::Necromancer) {
+            assert!((300.0..=500.0).contains(&m.poise), "{} poise {}", m.name, m.poise);
+        }
+        let expected = if m.limit.is_some() { LONG_STAGGER_SECONDS } else { STAGGER_SECONDS };
+        assert_eq!(stagger_seconds(m), expected, "{}", m.name);
+        assert_eq!(pushed(m), m.loot != LootTier::Boss, "{}", m.name);
+    }
+}
+
+#[test]
+fn poise_breaks_at_zero_and_is_full_again() {
+    let mut p = Poise::new(100.0, STAGGER_SECONDS);
+    for _ in 0..3 {
+        assert!(!p.take(25.0));
+    }
+    assert_eq!(p.left, 25.0);
+    assert!(p.take(25.0), "the fourth 25 empties it");
+    assert_eq!(p.left, 100.0);
+}
+
+#[test]
+fn poise_refills_after_two_quiet_seconds() {
+    let mut p = Poise::new(100.0, STAGGER_SECONDS);
+    p.take(60.0);
+    for _ in 0..39 {
+        p.tick(0.05);
+    }
+    assert_eq!(p.left, 40.0, "1.95 s is not long enough");
+    p.tick(0.05);
+    assert_eq!(p.left, 100.0);
+}
+
+#[test]
+fn a_broken_poise_takes_nothing_until_two_seconds_after_the_stagger() {
+    let mut p = Poise::new(100.0, STAGGER_SECONDS);
+    assert!(p.take(100.0));
+    let ticks = ((STAGGER_SECONDS + STAGGER_IMMUNITY_SECONDS) / 0.05).round() as u32;
+    for _ in 0..ticks - 1 {
+        p.tick(0.05);
+        assert!(!p.take(100.0));
+    }
+    assert_eq!(p.left, 100.0, "nothing was taken while it held");
+    p.tick(0.05);
+    assert!(p.take(100.0));
+}
+
+#[test]
+fn a_hit_without_poise_does_not_hold_off_the_refill() {
+    let mut p = Poise::new(100.0, STAGGER_SECONDS);
+    p.take(50.0);
+    for _ in 0..30 {
+        p.tick(0.05);
+        p.take(0.0);
+    }
+    for _ in 0..10 {
+        p.tick(0.05);
+    }
+    assert_eq!(p.left, 100.0);
+}
+
+#[test]
+fn worn_poise_counts_as_just_hit() {
+    let mut p = Poise::new(100.0, STAGGER_SECONDS);
+    for _ in 0..60 {
+        p.tick(0.05);
+    }
+    p.wear_to(1.0);
+    p.tick(0.05);
+    assert_eq!(p.left, 1.0, "a long quiet spell before does not refill it at once");
+    p.reset();
+    assert_eq!(p.left, 100.0);
 }
