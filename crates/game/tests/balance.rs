@@ -1,5 +1,5 @@
-use fightworld_game::balance::{Contender, View, decide, duel, hunt, preferred_range};
-use fightworld_game::world::MoveInput;
+use fightworld_game::balance::{Contender, FIGHT_LIMIT, View, decide, duel, hunt, preferred_range, raid};
+use fightworld_game::world::{MoveInput, VIEW_RADIUS};
 use fightworld_protocol::{Action, ClassId, EntityState, MonsterKind, SelfState};
 
 fn at(id: u32, x: f32, z: f32) -> EntityState {
@@ -102,4 +102,23 @@ fn typical_gear_follows_level() {
     assert_eq!(Contender::typical(ClassId::Druid, 9).gear, Rarity::Common);
     assert_eq!(Contender::typical(ClassId::Druid, 10).gear, Rarity::Rare);
     assert_eq!(Contender::typical(ClassId::Druid, 20).gear, Rarity::Epic);
+}
+
+#[test]
+fn fighters_who_never_see_each_other_draw_at_the_limit() {
+    let knight = Contender::typical(ClassId::Knight, 6);
+    let fight = duel(knight, knight, VIEW_RADIUS * 2.5);
+    assert_eq!(fight.won, None);
+    assert_eq!(fight.seconds, FIGHT_LIMIT);
+    assert_eq!((fight.health_left, fight.foe_health_left), (1.0, 1.0));
+}
+
+#[test]
+fn a_strong_party_overwhelms_a_weak_monster() {
+    let party = [Contender::typical(ClassId::Knight, 20); 4];
+    let fight = raid(&party, MonsterKind::SkeletonMinion, 1);
+    assert_eq!(fight.won, Some(true));
+    assert_eq!(fight.foe_health_left, 0.0);
+    // Party members can hurt each other with arcs, so not full health.
+    assert!(fight.health_left > 0.5, "left {}", fight.health_left);
 }
