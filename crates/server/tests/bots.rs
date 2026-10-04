@@ -9,8 +9,8 @@ use common::{TestServer, character, dev_login, save_character};
 use fightworld_game::combat::defs::kit;
 use fightworld_game::world::PICKUP_RANGE;
 use fightworld_protocol::{
-    Action, ClassId, ClientMsg, EntityState, Event, InventoryView, LeaderboardEntry, LogEntry, SelfState, ServerMsg,
-    decode, encode,
+    Action, ClassId, ClientMsg, EntityState, Event, HIT_HEAVY, HIT_KNOCKBACK, HIT_STAGGER, InventoryView,
+    LeaderboardEntry, LogEntry, SelfState, ServerMsg, SkillRef, decode, encode,
 };
 use fightworld_server::config::Config;
 use futures_util::stream::SplitSink;
@@ -227,6 +227,52 @@ async fn the_snapshot_names_the_press_that_started_the_players_move() {
     let swing = ada.press(Action::Attack).await;
     ada.until("the swing acknowledged", |b| b.acked >= swing).await;
     assert_eq!(ada.you.as_ref().unwrap().action_seq, swing);
+}
+
+#[tokio::test]
+async fn a_heavy_hit_names_its_maker_and_tells_of_the_stagger_and_the_push() {
+    let server = common::start(Config::for_tests()).await;
+    let mut ada = Bot::join(&server, "Ada", ClassId::Knight).await;
+    // Bob stands still; his socket stays open so he stays in the world.
+    let bob = Bot::join(&server, "Bob", ClassId::Knight).await;
+    let bob_id = bob.id;
+    ada.until("Bob in view", |b| b.seen.contains_key(&bob_id)).await;
+    let slash = SkillRef::Class { class: ClassId::Knight, slot: 0 };
+    let bash = SkillRef::Class { class: ClassId::Knight, slot: 1 };
+    let landed = |b: &Bot, skill: SkillRef| {
+        b.heard
+            .iter()
+            .filter(|e| matches!(e, Event::Damage { target, source: Some(s), .. } if *target == bob_id && *s == skill))
+            .count()
+    };
+
+    // Three slashes take 75 of a knight's 140 poise, each within 2 s of the last.
+    let deadline = Instant::now() + PATIENCE;
+    while landed(&ada, slash) < 3 {
+        assert!(Instant::now() < deadline, "the slashes never landed");
+        let (x, z) = ada.spot(bob_id).expect("Bob stays in view");
+        ada.step(x, z, MELEE_REACH, Action::Attack).await;
+    }
+    // Shield Bash takes 80 more: it breaks his poise and pushes him back.
+    while landed(&ada, bash) < 1 {
+        assert!(Instant::now() < deadline, "the bash never landed");
+        let (x, z) = ada.spot(bob_id).expect("Bob stays in view");
+        ada.step(x, z, MELEE_REACH, Action::Skill1).await;
+    }
+    let (attacker, flags) = ada
+        .heard
+        .iter()
+        .find_map(|e| match *e {
+            Event::Damage { target, attacker, source: Some(s), flags, .. } if target == bob_id && s == bash => {
+                Some((attacker, flags))
+            }
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(attacker, Some(ada.id));
+    let wanted = HIT_HEAVY | HIT_STAGGER | HIT_KNOCKBACK;
+    assert_eq!(flags & wanted, wanted, "flags {flags:#06b}");
+    drop(bob);
 }
 
 #[tokio::test]
