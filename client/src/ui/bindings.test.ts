@@ -50,8 +50,7 @@ describe("label", () => {
     expect(label("Dodge", "nintendo")).toBe("B");
     expect(label("Attack", "generic")).toBe("RT");
     expect(label("WorldLog", "keyboard")).toBe("L");
-    expect(label("WorldLog", "xbox")).toBe("View");
-    expect(label("WorldLog", "playstation")).toBe("Create");
+    expect(label("WorldLog", "xbox")).toBe("↓");
   });
 });
 

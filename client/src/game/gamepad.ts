@@ -51,7 +51,7 @@ export const PAD: Record<Command, number> = {
   Inventory: BTN.North,
   HealthPotion: BTN.Left,
   ResourcePotion: BTN.Right,
-  WorldLog: BTN.Select,
+  WorldLog: BTN.Down,
   Use: BTN.South,
   Drop: BTN.West,
   Close: BTN.East,

@@ -1,12 +1,16 @@
 use std::collections::{HashMap, VecDeque};
 use std::time::Duration;
 
+use fightworld_game::chat::{ChatBudget, clean_message};
 use fightworld_game::combat::defs::MAX_RESOURCE;
 use fightworld_game::items::defs::catalog;
+use fightworld_game::leaderboard::{BOARD_SIZE, Board};
 use fightworld_game::map::WorldMap;
 use fightworld_game::movement::{PLAYER_SPEED, TICK_DT, TICK_RATE};
 use fightworld_game::world::{MoveInput, Order, Progress, World, name_key};
-use fightworld_protocol::{Body, Character, EntityId, Event, ItemInfo, LogEntry, LogName, ServerMsg, encode};
+use fightworld_protocol::{
+    Body, Character, EntityId, Event, ItemInfo, LeaderboardEntry, LogEntry, LogName, ServerMsg, encode,
+};
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::MissedTickBehavior;
 
@@ -37,6 +41,11 @@ pub enum Command {
     Quit {
         conn: u64,
     },
+    /// The player says something to everyone.
+    Chat {
+        conn: u64,
+        text: String,
+    },
     /// Ends the account's session, telling its connection why. With `forfeit` the character leaves
     /// as if its player quit (dying with the usual losses unless it is in the tavern); without, it
     /// simply goes (it is being replaced).
@@ -61,6 +70,8 @@ pub struct GameOptions {
     /// Whether the world fills itself with monsters.
     pub monsters: bool,
     pub linger_seconds: f32,
+    /// The stored characters the leaderboard starts from, by account.
+    pub standings: Vec<(i64, LeaderboardEntry)>,
 }
 
 /// Capacity of each client's outgoing queue.
@@ -73,6 +84,10 @@ pub const FAREWELL: &str = "You left the game. Your progress is saved.";
 const SNAPSHOT_RESERVE: usize = 448;
 /// Ticks a client may go without room for a snapshot before it is dropped (10 seconds).
 const MAX_STARVED_TICKS: u32 = 200;
+/// Ticks between looks at whether the leaderboard changed (one second).
+const BOARD_EVERY_TICKS: u32 = TICK_RATE;
+/// Ticks between reminders of the time of day (five seconds).
+const SKY_EVERY_TICKS: u32 = 5 * TICK_RATE;
 /// Ticks between saves of everyone online (one minute).
 const SAVE_EVERY_TICKS: u32 = 60 * TICK_RATE;
 /// Orders one connection may give per tick; the rest are dropped. Every drop or pick-up becomes
@@ -92,6 +107,7 @@ struct Client {
     starved_ticks: u32,
     /// Orders given since the last tick.
     orders: u8,
+    chat: ChatBudget,
 }
 
 #[derive(Debug, PartialEq)]
@@ -127,26 +143,20 @@ struct Game {
     recent: HashMap<i64, (String, Progress, u32)>,
     /// The latest world log entries, oldest first.
     log: VecDeque<LogEntry>,
+    /// The weather everyone was last told of.
+    raining: bool,
+    /// Every character whose standing is known: those stored when the server started, and
+    /// everyone who has played since.
+    board: Board,
+    /// The leaderboard everyone was last told of.
+    board_sent: Vec<LeaderboardEntry>,
 }
 
 /// Starts the task that owns the world. Dropping every sender stops it.
 pub fn spawn_game(map: WorldMap, options: GameOptions, saves: mpsc::Sender<SaveJob>) -> mpsc::Sender<Command> {
     let (tx, mut rx) = mpsc::channel(1024);
-    let world_msg = encode(&ServerMsg::World { world: map.to_world_data() });
     tokio::spawn(async move {
-        let mut world = World::new(map);
-        world.set_spawning(options.monsters);
-        world.set_linger(options.linger_seconds);
-        let mut game = Game {
-            world,
-            clients: HashMap::new(),
-            next_conn: 1,
-            saves,
-            world_msg,
-            items: catalog(),
-            recent: HashMap::new(),
-            log: VecDeque::new(),
-        };
+        let mut game = Game::new(map, &options, saves);
         let mut interval = tokio::time::interval(Duration::from_secs_f32(TICK_DT));
         interval.set_missed_tick_behavior(MissedTickBehavior::Skip);
         loop {
@@ -163,6 +173,31 @@ pub fn spawn_game(map: WorldMap, options: GameOptions, saves: mpsc::Sender<SaveJ
 }
 
 impl Game {
+    fn new(map: WorldMap, options: &GameOptions, saves: mpsc::Sender<SaveJob>) -> Self {
+        let world_msg = encode(&ServerMsg::World { world: map.to_world_data() });
+        let mut world = World::new(map);
+        world.set_spawning(options.monsters);
+        world.set_linger(options.linger_seconds);
+        let mut board = Board::default();
+        for (account_id, entry) in &options.standings {
+            board.upsert(*account_id, LeaderboardEntry { online: false, ..entry.clone() });
+        }
+        let board_sent = board.top(BOARD_SIZE);
+        Self {
+            world,
+            clients: HashMap::new(),
+            next_conn: 1,
+            saves,
+            world_msg,
+            items: catalog(),
+            recent: HashMap::new(),
+            log: VecDeque::new(),
+            raining: false,
+            board,
+            board_sent,
+        }
+    }
+
     fn handle(&mut self, cmd: Command) {
         match cmd {
             Command::Join { account_id, character, progress, out, reply } => {
@@ -195,6 +230,17 @@ impl Game {
                 {
                     // Quitting in the tavern is safe: the character departs and is saved untouched.
                     self.kick(account_id, FAREWELL, true);
+                }
+            }
+            Command::Chat { conn, text } => {
+                if let Some(id) = self.playing(conn)
+                    && let Some(client) = self.clients.get_mut(&id)
+                    && let Some(text) = clean_message(&text)
+                    // Whoever talks too fast is not told; what they said is simply not passed on.
+                    && client.chat.spend()
+                    && let Some(info) = self.world.info(id)
+                {
+                    self.broadcast_chat(&ServerMsg::Chat { from: info.name, text });
                 }
             }
             Command::Kick { account_id, reason, forfeit } => self.kick(account_id, reason, forfeit),
@@ -237,6 +283,7 @@ impl Game {
             client.starved_ticks = 0;
             self.world.reconnect(id);
             self.welcome(id, character);
+            self.publish_board();
             return Joined { id, conn };
         }
         let key = name_key(&character.name);
@@ -245,11 +292,24 @@ impl Game {
             _ => progress,
         };
         let id = self.world.join(&character.name, character.appearance, progress);
-        let client = Client { out: Some(out), conn, account_id, name_key: key, starved_ticks: 0, orders: 0 };
+        let client = Client {
+            out: Some(out),
+            conn,
+            account_id,
+            name_key: key,
+            starved_ticks: 0,
+            orders: 0,
+            chat: ChatBudget::default(),
+        };
         self.clients.insert(id, client);
+        let (level, xp, kills) = self.world.standing(id).expect("player was just added");
+        let class = character.appearance.class;
+        let name = self.world.info(id).expect("player was just added").name;
+        self.board.upsert(account_id, LeaderboardEntry { name, class, level, xp, kills, online: true });
         self.welcome(id, character);
         let info = self.world.info(id).expect("player was just added");
         self.broadcast_except(id, &ServerMsg::Spawned { info });
+        self.publish_board();
         Joined { id, conn }
     }
 
@@ -263,7 +323,8 @@ impl Game {
             kit: World::kit_info(character.appearance.class),
             items: self.items.clone(),
         };
-        let mut messages = vec![encode(&welcome), self.world_msg.clone()];
+        let board = ServerMsg::Leaderboard { entries: self.board.top(BOARD_SIZE) };
+        let mut messages = vec![encode(&welcome), self.world_msg.clone(), encode(&self.sky()), encode(&board)];
         let standing: Vec<Event> = self.world.deployed().into_iter().chain(self.world.drop_events()).collect();
         if !standing.is_empty() {
             messages.push(encode(&ServerMsg::Events { events: standing }));
@@ -282,6 +343,25 @@ impl Game {
         }
     }
 
+    /// Brings the leaderboard up to date with what everyone in the world has earned, and tells
+    /// everyone if its top rows changed.
+    fn publish_board(&mut self) {
+        for (&id, client) in &self.clients {
+            if let Some((level, xp, kills)) = self.world.standing(id) {
+                self.board.record(client.account_id, level, xp, kills);
+            }
+        }
+        let top = self.board.top(BOARD_SIZE);
+        if top != self.board_sent {
+            self.board_sent = top.clone();
+            self.broadcast(&ServerMsg::Leaderboard { entries: top });
+        }
+    }
+
+    fn sky(&self) -> ServerMsg {
+        ServerMsg::Sky { seconds: self.world.clock().seconds(), raining: self.world.raining() }
+    }
+
     /// The player's connection is gone; their character lingers.
     fn disconnect(&mut self, id: EntityId) {
         if let Some(client) = self.clients.get_mut(&id) {
@@ -295,6 +375,8 @@ impl Game {
         if !forfeit {
             // The character is being replaced: what it had is not to be carried over.
             self.recent.remove(&account_id);
+            self.board.remove(account_id);
+            self.publish_board();
         }
         let Some(id) = self.character_of(account_id) else { return };
         if let Some(client) = self.clients.get_mut(&id) {
@@ -361,12 +443,19 @@ impl Game {
     /// Saves and removes the characters whose session ended, and tells everyone they are gone.
     fn process_departures(&mut self) {
         let tick = self.world.tick_count();
-        for (id, progress) in self.world.drain_departed() {
+        let departed = self.world.drain_departed();
+        let any = !departed.is_empty();
+        for (id, progress) in departed {
             if let Some(client) = self.clients.remove(&id) {
                 self.queue_save(&client, &progress);
+                self.board.record(client.account_id, progress.level, progress.xp, progress.kills);
+                self.board.set_online(client.account_id, false);
                 self.recent.insert(client.account_id, (client.name_key, progress, tick));
             }
             self.broadcast(&ServerMsg::Despawned { id });
+        }
+        if any {
+            self.publish_board();
         }
     }
 
@@ -374,6 +463,7 @@ impl Game {
         self.world.tick();
         for client in self.clients.values_mut() {
             client.orders = 0;
+            client.chat.refill(TICK_DT);
         }
         let roster = self.world.drain_roster();
         for info in roster.spawned {
@@ -392,6 +482,14 @@ impl Game {
         }
         self.process_departures();
         let now = self.world.tick_count();
+        if now.is_multiple_of(BOARD_EVERY_TICKS) {
+            self.publish_board();
+        }
+        // Clients run the clock on by themselves; this keeps them from drifting, and brings the rain.
+        if self.world.raining() != self.raining || now.is_multiple_of(SKY_EVERY_TICKS) {
+            self.raining = self.world.raining();
+            self.broadcast(&self.sky());
+        }
         self.recent.retain(|_, (_, _, left)| now.wrapping_sub(*left) < SAVE_EVERY_TICKS);
         for id in deaths {
             self.save(id);
@@ -448,6 +546,23 @@ impl Game {
         }
     }
 
+    /// Chat goes only to those who are keeping up. Like a snapshot it is not worth the slots
+    /// kept for what must arrive, or many talkers could push a client that is briefly behind
+    /// out of the game.
+    fn broadcast_chat(&mut self, msg: &ServerMsg) {
+        let bytes = encode(msg);
+        let failed: Vec<EntityId> = self
+            .clients
+            .iter()
+            .filter_map(|(&id, c)| Some((id, c.out.as_ref()?)))
+            .filter(|(_, out)| out.capacity() > SNAPSHOT_RESERVE && out.try_send(bytes.clone()).is_err())
+            .map(|(id, _)| id)
+            .collect();
+        for id in failed {
+            self.disconnect(id);
+        }
+    }
+
     fn send_snapshots(&mut self) {
         let tick = self.world.tick_count();
         let mut failed = vec![];
@@ -481,26 +596,17 @@ impl Game {
 mod tests {
     use fightworld_game::map::WORLD_RADIUS;
     use fightworld_game::tavern::TAVERN;
-    use fightworld_protocol::{Appearance, ClassId, Gender, LogName, MonsterKind};
+    use fightworld_protocol::{Appearance, ClassId, Gender, LeaderboardEntry, LogName, MonsterKind};
 
     use super::*;
 
     fn game() -> Game {
-        let map = WorldMap::empty(WORLD_RADIUS);
-        let world_msg = encode(&ServerMsg::World { world: map.to_world_data() });
         let (saves, _) = mpsc::channel(64);
-        let mut world = World::new(map);
-        world.set_linger(0.5);
-        Game {
-            world,
-            clients: HashMap::new(),
-            next_conn: 1,
+        Game::new(
+            WorldMap::empty(WORLD_RADIUS),
+            &GameOptions { monsters: false, linger_seconds: 0.5, standings: Vec::new() },
             saves,
-            world_msg,
-            items: catalog(),
-            recent: HashMap::new(),
-            log: VecDeque::new(),
-        }
+        )
     }
 
     fn knight() -> Character {
@@ -544,6 +650,228 @@ mod tests {
     /// Every message waiting on a connection, decoded.
     fn received(kept: &mut mpsc::Receiver<Vec<u8>>) -> Vec<ServerMsg> {
         std::iter::from_fn(|| kept.try_recv().ok()).map(|bytes| fightworld_protocol::decode(&bytes).unwrap()).collect()
+    }
+
+    fn skies(told: &[ServerMsg]) -> Vec<(f32, bool)> {
+        told.iter()
+            .filter_map(|msg| match msg {
+                ServerMsg::Sky { seconds, raining } => Some((*seconds, *raining)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_joiner_is_told_the_time_and_the_weather() {
+        let mut game = game();
+        game.world.set_clock(900.0);
+        game.world.set_raining(true);
+        let (_, mut kept) = join(&mut game, 1, Progress::new(ClassId::Knight));
+        assert_eq!(skies(&received(&mut kept)), vec![(900.0, true)]);
+    }
+
+    #[test]
+    fn the_sky_is_told_every_five_seconds_and_when_the_rain_turns() {
+        let mut game = game();
+        let (_, mut kept) = join(&mut game, 1, Progress::new(ClassId::Knight));
+        received(&mut kept);
+        for _ in 0..SKY_EVERY_TICKS - 1 {
+            game.step();
+        }
+        assert!(skies(&received(&mut kept)).is_empty(), "not before five seconds are up");
+        game.step();
+        let told = skies(&received(&mut kept));
+        assert_eq!(told.len(), 1);
+        assert!(!told[0].1);
+        game.world.set_raining(true);
+        game.step();
+        let told = skies(&received(&mut kept));
+        assert_eq!(told.len(), 1, "at once, and once");
+        assert!(told[0].1);
+        game.step();
+        assert!(skies(&received(&mut kept)).is_empty());
+    }
+
+    fn chats(told: &[ServerMsg]) -> Vec<(String, String)> {
+        told.iter()
+            .filter_map(|msg| match msg {
+                ServerMsg::Chat { from, text } => Some((from.clone(), text.clone())),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn say(game: &mut Game, id: EntityId, text: &str) {
+        let conn = game.clients[&id].conn;
+        game.handle(Command::Chat { conn, text: text.into() });
+    }
+
+    #[test]
+    fn what_is_said_reaches_everyone_cleaned() {
+        let mut game = game();
+        let (a, mut kept_a) = join(&mut game, 1, Progress::new(ClassId::Knight));
+        let (_, mut kept_b) = join(&mut game, 2, Progress::new(ClassId::Knight));
+        say(&mut game, a, "  hello\u{202E}  <b>all</b>\n");
+        let expected = vec![("Ada".to_string(), "hello <b>all</b>".to_string())];
+        assert_eq!(chats(&received(&mut kept_a)), expected, "the speaker reads it too");
+        assert_eq!(chats(&received(&mut kept_b)), expected);
+        say(&mut game, a, " \u{200B} ");
+        assert!(chats(&received(&mut kept_b)).is_empty(), "nothing was said");
+    }
+
+    #[test]
+    fn a_flood_of_chat_is_cut_off_until_the_budget_returns() {
+        let mut game = game();
+        let (a, _kept_a) = join(&mut game, 1, Progress::new(ClassId::Knight));
+        let (b, mut kept_b) = join(&mut game, 2, Progress::new(ClassId::Knight));
+        for i in 0..10 {
+            say(&mut game, a, &format!("spam {i}"));
+        }
+        assert_eq!(chats(&received(&mut kept_b)).len(), 4);
+        say(&mut game, b, "quiet, you");
+        assert_eq!(chats(&received(&mut kept_b)).len(), 1, "one player's flood does not silence another");
+        for _ in 0..2 * TICK_RATE {
+            game.step();
+        }
+        say(&mut game, a, "sorry");
+        say(&mut game, a, "really");
+        let heard = chats(&received(&mut kept_b));
+        assert_eq!(heard, vec![("Ada".to_string(), "sorry".to_string())], "one more every two seconds");
+    }
+
+    #[test]
+    fn chat_is_not_worth_dropping_a_client_that_is_behind() {
+        let mut game = game();
+        let (a, mut kept_a) = join(&mut game, 1, Progress::new(ClassId::Knight));
+        let (b, mut kept_b) = join(&mut game, 2, Progress::new(ClassId::Knight));
+        // B stops reading: snapshots pile up until only the reserve is left.
+        let free = |game: &Game| game.clients[&b].out.as_ref().expect("still connected").capacity();
+        while free(&game) > SNAPSHOT_RESERVE {
+            game.step();
+            received(&mut kept_a);
+        }
+        let before = free(&game);
+        say(&mut game, a, "anyone there?");
+        assert_eq!(free(&game), before, "the reserve is not spent on chat");
+        assert_eq!(chats(&received(&mut kept_a)).len(), 1, "whoever keeps up hears it");
+        assert!(chats(&received(&mut kept_b)).is_empty());
+    }
+
+    #[test]
+    fn a_connection_that_no_longer_plays_says_nothing() {
+        let mut game = game();
+        let (a, _kept_a) = join(&mut game, 1, Progress::new(ClassId::Knight));
+        let (_, mut kept_b) = join(&mut game, 2, Progress::new(ClassId::Knight));
+        let conn = game.clients[&a].conn;
+        game.disconnect(a);
+        game.handle(Command::Chat { conn, text: "boo".into() });
+        assert!(chats(&received(&mut kept_b)).is_empty());
+    }
+
+    /// The latest leaderboard among the messages, as (name, level, online).
+    fn board(told: &[ServerMsg]) -> Option<Vec<(String, u32, bool)>> {
+        told.iter().rev().find_map(|msg| match msg {
+            ServerMsg::Leaderboard { entries } => {
+                Some(entries.iter().map(|e| (e.name.clone(), e.level, e.online)).collect())
+            }
+            _ => None,
+        })
+    }
+
+    fn boards(told: &[ServerMsg]) -> usize {
+        told.iter().filter(|msg| matches!(msg, ServerMsg::Leaderboard { .. })).count()
+    }
+
+    fn row(name: &str, level: u32, online: bool) -> (String, u32, bool) {
+        (name.to_string(), level, online)
+    }
+
+    fn game_with_standings() -> Game {
+        let (saves, _) = mpsc::channel(64);
+        let old = |name: &str, level| LeaderboardEntry {
+            name: name.into(),
+            class: ClassId::Mage,
+            level,
+            xp: 0,
+            kills: 0,
+            online: false,
+        };
+        let standings = vec![(7, old("Old Hand", 9)), (1, old("Ada", 4))];
+        Game::new(
+            WorldMap::empty(WORLD_RADIUS),
+            &GameOptions { monsters: false, linger_seconds: 0.5, standings },
+            saves,
+        )
+    }
+
+    #[test]
+    fn a_joiner_sees_the_leaderboard_with_themself_online() {
+        let mut game = game_with_standings();
+        let progress = Progress { level: 4, ..Progress::new(ClassId::Knight) };
+        let (_, mut kept) = join(&mut game, 1, progress);
+        let told = received(&mut kept);
+        assert_eq!(board(&told), Some(vec![row("Old Hand", 9, false), row("Ada", 4, true)]));
+        let class = told.iter().find_map(|msg| match msg {
+            ServerMsg::Leaderboard { entries } => Some(entries[1].class),
+            _ => None,
+        });
+        assert_eq!(class, Some(ClassId::Knight), "the row is the character that joined, not the stored one");
+    }
+
+    #[test]
+    fn the_leaderboard_follows_progress_within_a_second_and_is_quiet_otherwise() {
+        let mut game = game_with_standings();
+        let (id, _kept_a) = join(&mut game, 1, Progress::new(ClassId::Knight));
+        let (_, mut kept_b) = join(&mut game, 2, Progress::new(ClassId::Knight));
+        received(&mut kept_b);
+        for _ in 0..3 * TICK_RATE {
+            game.step();
+        }
+        assert_eq!(boards(&received(&mut kept_b)), 0, "nothing changed, nothing is sent");
+        game.world.grant_xp(id, 1_000_000);
+        for _ in 0..TICK_RATE {
+            game.step();
+        }
+        let told = received(&mut kept_b);
+        assert_eq!(boards(&told), 1);
+        assert_eq!(board(&told).unwrap()[0], row("Ada", 30, true));
+    }
+
+    #[test]
+    fn a_character_that_leaves_stays_on_the_leaderboard_offline() {
+        let mut game = game_with_standings();
+        let (id, _kept_a) = join(&mut game, 1, Progress::new(ClassId::Knight));
+        let (_, mut kept_b) = join(&mut game, 2, Progress::new(ClassId::Knight));
+        game.world.grant_xp(id, 1_000_000);
+        game.kick(1, "You signed out.", true);
+        let told = received(&mut kept_b);
+        assert_eq!(board(&told).unwrap()[0], row("Ada", 30, false), "with what it had earned");
+        // Coming back within the minute is the same row, not a second one. (The other player is
+        // an Ada too: the test's characters share a name.)
+        let (_, _kept_c) = join(&mut game, 1, Progress::new(ClassId::Knight));
+        let rows = board(&received(&mut kept_b)).unwrap();
+        assert_eq!(rows, vec![row("Ada", 30, true), row("Old Hand", 9, false), row("Ada", 1, true)]);
+    }
+
+    #[test]
+    fn a_lingering_or_taken_over_character_has_one_row() {
+        let mut game = game_with_standings();
+        let (id, _kept_a) = join(&mut game, 1, Progress::new(ClassId::Knight));
+        game.disconnect(id);
+        let (again, mut kept_b) = join(&mut game, 1, Progress::new(ClassId::Knight));
+        assert_eq!(again, id, "taken over");
+        assert_eq!(board(&received(&mut kept_b)), Some(vec![row("Old Hand", 9, false), row("Ada", 1, true)]));
+    }
+
+    #[test]
+    fn a_replaced_character_leaves_the_leaderboard() {
+        let mut game = game_with_standings();
+        let (_, mut kept_b) = join(&mut game, 2, Progress::new(ClassId::Knight));
+        received(&mut kept_b);
+        // Account 7 is not in the world; its stored character is replaced all the same.
+        game.kick(7, "Your character changed. Enter the world again.", false);
+        let told = board(&received(&mut kept_b)).unwrap();
+        assert!(told.iter().all(|r| r.0 != "Old Hand"), "{told:?}");
     }
 
     #[test]

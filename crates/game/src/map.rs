@@ -1,5 +1,7 @@
-use fightworld_protocol::{ModelDef, Placement, WorldData};
+use fightworld_protocol::{Bridge, ModelDef, Placement, WorldData};
 
+use crate::bridges::{self, on_bridge};
+use crate::clock::DAY_LENGTHS;
 use crate::collision::ColliderGrid;
 use crate::creeks::{self, Creek, dist_to_creeks};
 use crate::layout;
@@ -28,6 +30,7 @@ pub struct WorldMap {
     pub radius: f32,
     pub terrain: Heightmap,
     pub creeks: Vec<Creek>,
+    pub bridges: Vec<Bridge>,
     pub placements: Vec<Placement>,
     colliders: ColliderGrid,
 }
@@ -40,8 +43,9 @@ impl WorldMap {
         let creeks = creeks::generate(&mut rng, WORLD_RADIUS + FOREST_DEPTH + 5.0, &avoid);
         let noise_seed = (seed ^ (seed >> 32)) as u32;
         let terrain = Heightmap::generate(noise_seed, WORLD_RADIUS + FOREST_DEPTH + 10.0, &ZONES, &creeks);
-        let (placements, colliders) = layout::generate(&mut rng, WORLD_RADIUS, FOREST_DEPTH, &creeks);
-        Self { radius: WORLD_RADIUS, terrain, creeks, placements, colliders }
+        let bridges = bridges::place(&creeks, &terrain, WORLD_RADIUS);
+        let (placements, colliders) = layout::generate(&mut rng, WORLD_RADIUS, FOREST_DEPTH, &creeks, &bridges);
+        Self { radius: WORLD_RADIUS, terrain, creeks, bridges, placements, colliders }
     }
 
     /// Flat, bare ground. For tests.
@@ -51,6 +55,7 @@ impl WorldMap {
             radius,
             terrain: Heightmap::flat(radius + FOREST_DEPTH + 10.0),
             creeks: Vec::new(),
+            bridges: Vec::new(),
             placements,
             colliders,
         }
@@ -61,8 +66,9 @@ impl WorldMap {
         self.colliders.overlaps(x, z, r)
     }
 
+    /// Whether a body at (x, z) is wading: in the water and not on a bridge over it.
     pub fn in_creek(&self, x: f32, z: f32) -> bool {
-        dist_to_creeks(&self.creeks, x, z) < WADE_HALF_WIDTH
+        dist_to_creeks(&self.creeks, x, z) < WADE_HALF_WIDTH && !on_bridge(&self.bridges, x, z)
     }
 
     /// One movement step for a player. Mirrored by `stepPosition` in client/src/game/prediction.ts (and `keepInside` in client/src/world/tavern.ts).
@@ -103,6 +109,8 @@ impl WorldMap {
             models: MODELS.iter().map(|m| ModelDef { name: m.name.to_string(), fade: m.fade }).collect(),
             placements: self.placements.clone(),
             tavern: TAVERN,
+            bridges: self.bridges.clone(),
+            day: DAY_LENGTHS,
         }
     }
 }

@@ -1,7 +1,8 @@
 use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI, TAU};
 
-use fightworld_protocol::Placement;
+use fightworld_protocol::{Bridge, Placement};
 
+use crate::bridges::crowds;
 use crate::collision::{Circle, ColliderGrid};
 use crate::creeks::{CREEK_POINTS, Creek, dist_to_creeks};
 use crate::models::{MODELS, model_index};
@@ -45,6 +46,7 @@ struct Builder<'a> {
     placements: Vec<Placement>,
     colliders: ColliderGrid,
     creeks: &'a [Creek],
+    bridges: &'a [Bridge],
 }
 
 /// Rotation that turns a model's front (+Z) at (x, z) toward (tx, tz).
@@ -63,9 +65,11 @@ impl Builder<'_> {
         }
     }
 
-    /// True when a circle of radius `r` touches no obstacle and no creek bank.
+    /// True when a circle of radius `r` touches no obstacle and no creek bank, and crowds no bridge.
     fn free(&self, x: f32, z: f32, r: f32) -> bool {
-        !self.colliders.overlaps(x, z, r) && dist_to_creeks(self.creeks, x, z) > CREEK_OUTER + r
+        !self.colliders.overlaps(x, z, r)
+            && dist_to_creeks(self.creeks, x, z) > CREEK_OUTER + r
+            && !crowds(self.bridges, x, z, r)
     }
 
     fn village(&mut self) {
@@ -251,8 +255,14 @@ impl Builder<'_> {
 }
 
 /// Everything standing in the world: buildings by zone, the forest wall, then scattered nature.
-pub fn generate(rng: &mut Rng, radius: f32, forest_depth: f32, creeks: &[Creek]) -> (Vec<Placement>, ColliderGrid) {
-    let mut b = Builder { placements: Vec::new(), colliders: ColliderGrid::default(), creeks };
+pub fn generate(
+    rng: &mut Rng,
+    radius: f32,
+    forest_depth: f32,
+    creeks: &[Creek],
+    bridges: &[Bridge],
+) -> (Vec<Placement>, ColliderGrid) {
+    let mut b = Builder { placements: Vec::new(), colliders: ColliderGrid::default(), creeks, bridges };
     b.village();
     b.farm(rng);
     b.temple();
@@ -284,7 +294,7 @@ pub fn generate(rng: &mut Rng, radius: f32, forest_depth: f32, creeks: &[Creek])
 
 /// Only the tavern's room, for maps without a generated world.
 pub fn tavern_room() -> (Vec<Placement>, ColliderGrid) {
-    let mut b = Builder { placements: Vec::new(), colliders: ColliderGrid::default(), creeks: &[] };
+    let mut b = Builder { placements: Vec::new(), colliders: ColliderGrid::default(), creeks: &[], bridges: &[] };
     b.tavern_room();
     (b.placements, b.colliders)
 }

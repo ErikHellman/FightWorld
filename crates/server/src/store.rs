@@ -78,6 +78,17 @@ impl StoredProgress {
     }
 }
 
+/// A character's standing, for the leaderboard.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Ranked {
+    pub account_id: i64,
+    pub name: String,
+    pub class: ClassId,
+    pub level: u32,
+    pub xp: u32,
+    pub kills: u32,
+}
+
 type ProgressRow = (i32, i64, i64, i32, Option<String>);
 
 /// Reads numbers back defensively: a negative or oversized value becomes 0 or the maximum.
@@ -317,6 +328,56 @@ impl Store {
                 .fetch_optional(pool)
                 .await?;
                 Ok(row.map(|row| progress_from_row(account_id, row)))
+            }
+        }
+    }
+
+    /// The `limit` highest characters: by level, then XP, then name.
+    pub async fn top_characters(&self, limit: u32) -> Result<Vec<Ranked>, StoreError> {
+        match self {
+            Store::Memory(memory) => {
+                let memory = memory.lock().unwrap();
+                let mut ranked: Vec<Ranked> = memory
+                    .characters
+                    .iter()
+                    .map(|(&account_id, character)| {
+                        let progress = memory.progress.get(&account_id).cloned().unwrap_or_else(StoredProgress::fresh);
+                        Ranked {
+                            account_id,
+                            name: character.name.clone(),
+                            class: character.appearance.class,
+                            level: progress.level,
+                            xp: progress.xp,
+                            kills: progress.kills,
+                        }
+                    })
+                    .collect();
+                ranked.sort_by(|a, b| (b.level, b.xp).cmp(&(a.level, a.xp)).then_with(|| a.name.cmp(&b.name)));
+                ranked.truncate(limit as usize);
+                Ok(ranked)
+            }
+            Store::Postgres(pool) => {
+                let rows: Vec<(i64, String, String, i32, i64, i32)> = sqlx::query_as(
+                    "SELECT account_id, name, class, level, xp, kills FROM characters \
+                     ORDER BY level DESC, xp DESC, name ASC LIMIT $1",
+                )
+                .bind(i64::from(limit))
+                .fetch_all(pool)
+                .await?;
+                // A row this server cannot read, such as a class it does not know, is left out.
+                Ok(rows
+                    .into_iter()
+                    .filter_map(|(account_id, name, class, level, xp, kills)| {
+                        Some(Ranked {
+                            account_id,
+                            name,
+                            class: ClassId::from_name(&class)?,
+                            level: u32::try_from(level).unwrap_or(1),
+                            xp: u32::try_from(xp.max(0)).unwrap_or(u32::MAX),
+                            kills: u32::try_from(kills).unwrap_or(0),
+                        })
+                    })
+                    .collect())
             }
         }
     }

@@ -48,13 +48,22 @@ TEST_DATABASE_URL=postgres://postgres:test@localhost:5433/postgres cargo test -p
 | F (at the innkeeper) | X / □ (at the innkeeper) | Trade, or leave the game safely. On a pad the D-pad picks a ware, a bag cell or the leave button, A / ✕ buys, sells or leaves, B / ○ closes |
 | I | Y / △ or Menu / Options | Inventory, which frees the mouse: click to wear or drink, right-click to drop. On a pad the D-pad picks a cell, A / ✕ wears or drinks, X / □ drops, B / ○ closes |
 | 1, 2 | D-pad ← / → | Drink a health or resource potion |
-| L, or click its header | View / Create | Collapse or open the world log, which lists who killed whom |
+| Enter | n/a | Chat with everyone: type, Enter sends, Esc cancels |
+| Tab | View / Share | Show or hide the leaderboard |
+| M | n/a | Minimap: small, large, hidden |
+| L, or click its header | D-pad ↓ | Collapse or open the world log, which lists who killed whom |
 
 Any controller the browser reports through the Gamepad API works. The on-screen hints follow whatever you last touched: the key names for keyboard and mouse, or the button names printed on an Xbox, PlayStation or Switch pad (other pads get Xbox names). In the lobby the D-pad moves between the buttons and A / ✕ presses one; signing in and creating a character still need a keyboard. Browsers only reveal a controller after one of its buttons is pressed while the page has focus.
 
 Skills cost the blue resource, which refills by itself, and unlock at levels 1, 3 and 6. Levels go to 30; XP from a kill is shared by everyone who hurt the victim, by damage dealt and by level difference. Monsters drop gold, potions, valuables and class gear; anything on the ground is free for all for two minutes. Dying costs half your gold, half your bag slots and one or two worn items (never your starter weapon); you respawn after 5 seconds with 3 seconds of protection that ends when you attack. If your connection drops, your character stands where it was for 10 seconds; come back in time and you carry on, otherwise it dies with the usual losses. Signing out outside the tavern counts as quitting. Level, XP, gold, kills and items are saved on death, every minute, when you leave and when the server stops. Numbers live in `crates/game/src/combat/defs.rs` (skills), `crates/game/src/items/` (items and loot) and `crates/game/src/progress.rs` (levels).
 
 The tavern on the south side of the village plaza is a safe place: walk in through its door and nobody can fight or be hurt, and monsters lose interest. The innkeeper behind the bar sells potions and common and rare gear for your class, and buys anything you carry for its value, and sells for twice that. Leaving from the tavern costs nothing, whether by **Leave the game** in the innkeeper's panel, by closing the tab or by signing out; it saves your character and ends the session with nothing lost. Quitting outside the tavern costs the death losses. Walking back out gives 3 seconds of protection. The room's layout lives in `crates/game/src/tavern.rs` and `layout.rs`; shop prices in `crates/game/src/items/defs.rs` (`ItemDef::price`).
+
+## The world around you
+
+A bridge crosses each creek near the village; on it nobody wades. A day lasts 24 minutes (dawn 3, day 12, dusk 3, night 6): the sky, the sun and the fog follow it, lanterns glow on the buildings after dark, and the clock at the top left shows the time, a day counted as 24 hours from dawn at 05:00. A few times an hour it rains for three to six minutes, which changes only how the world looks. The server keeps the time and the weather and tells every client. Day lengths live in `crates/game/src/clock.rs`, the weather in `crates/game/src/weather.rs`, bridges in `crates/game/src/bridges.rs`.
+
+The minimap at the top right shows the whole world: hills, creeks, bridges, buildings (the tavern in gold), you as an arrow, and the players (white) and monsters (red) near you. Deaths are told at the top left: every player's, and the Necromancer's, the Skeleton Golem's and the Black Knight's when a player brings one down. The leaderboard lists the 20 highest characters by level and then XP, with class, player kills and a dot for those in the world now, whether or not they are online; it updates as it changes. Chat is one channel for everyone: messages are cut to 200 characters, stripped of control and invisible characters, and limited to four at once and one more every two seconds (`crates/game/src/chat.rs`).
 
 ## Monsters
 
@@ -94,3 +103,7 @@ cd client && npm test
 ## Assets
 
 `node tools/import-assets/import.mjs` copies the files the game uses from the KayKit collection (set `KAYKIT_DIR` to its location) into `client/public/assets`. KayKit assets are by Kay Lousberg (www.kaylousberg.com), licensed CC0.
+
+## UI style
+
+The menus, panels and HUD follow the KayKit look: cream surfaces, thick brown outlines and a solid lip under anything raised. The colours and shapes are the custom properties at the top of `client/src/style.css`; use those rather than new hex values. Item pictures are drawn in the browser from each item's own model (`client/src/ui/itemIcons.ts`). The font is Fredoka (SIL Open Font License), bundled through `@fontsource-variable/fredoka`.

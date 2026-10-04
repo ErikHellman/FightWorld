@@ -139,3 +139,39 @@ async fn progress_is_saved_loaded_and_reset_by_a_new_character() {
         assert_eq!(store.progress(account.id).await.unwrap(), Some(StoredProgress::fresh()));
     }
 }
+
+#[tokio::test]
+async fn the_highest_characters_are_listed_best_first() {
+    for store in stores().await {
+        let tag = unique("T");
+        let mut accounts = Vec::new();
+        // Levels far above anything else in a shared database, so these lead whatever is there.
+        for (i, (level, xp)) in [(1_000_003, 5), (1_000_009, 0), (1_000_003, 70)].into_iter().enumerate() {
+            let account = store.upsert_account("dev", &unique("sub"), "x").await.unwrap();
+            let name = format!("{tag}{i}");
+            store.save_character(account.id, &character(&name)).await.unwrap();
+            let progress = StoredProgress { level, xp, kills: i as u32, ..StoredProgress::fresh() };
+            store.save_progress(account.id, &name_key(&name), &progress).await.unwrap();
+            accounts.push((account.id, name));
+        }
+        // A character never saved stands at level 1.
+        let newcomer = store.upsert_account("dev", &unique("sub"), "x").await.unwrap();
+        store.save_character(newcomer.id, &character(&format!("{tag}new"))).await.unwrap();
+
+        let top = store.top_characters(3).await.unwrap();
+        let listed: Vec<(i64, &str, u32, u32, u32)> =
+            top.iter().map(|r| (r.account_id, r.name.as_str(), r.level, r.xp, r.kills)).collect();
+        assert_eq!(
+            listed,
+            vec![
+                (accounts[1].0, accounts[1].1.as_str(), 1_000_009, 0, 1),
+                (accounts[2].0, accounts[2].1.as_str(), 1_000_003, 70, 2),
+                (accounts[0].0, accounts[0].1.as_str(), 1_000_003, 5, 0),
+            ]
+        );
+        assert_eq!(top[0].class, ClassId::Ranger);
+        let everyone = store.top_characters(1_000_000).await.unwrap();
+        assert!(everyone.iter().any(|r| r.account_id == newcomer.id && r.level == 1 && r.xp == 0));
+        assert!(store.top_characters(0).await.unwrap().is_empty());
+    }
+}

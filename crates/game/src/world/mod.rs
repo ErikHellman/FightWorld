@@ -23,6 +23,7 @@ use crate::map::WorldMap;
 use crate::movement::{PLAYER_SPEED, TICK_DT};
 use crate::progress::xp_to_next;
 use crate::rng::Rng;
+use crate::weather::Weather;
 use combat::{Deployable, Projectile};
 use drops::GroundDrop;
 use fighter::{Fighter, Job, Start, advance_actions, start_action};
@@ -136,6 +137,7 @@ pub struct World {
     deployables: Vec<Deployable>,
     events: Vec<Event>,
     clock: Clock,
+    weather: Weather,
     /// Whether the world fills itself with monsters.
     spawning: bool,
     /// Seconds until the next spawn may happen.
@@ -173,6 +175,7 @@ impl World {
             deployables: Vec::new(),
             events: Vec::new(),
             clock: Clock::at(START_SECONDS),
+            weather: Weather::new(0x5ca1e),
             spawning: false,
             spawn_cooldown: 0.0,
             respawn_delays: BTreeMap::new(),
@@ -204,6 +207,15 @@ impl World {
 
     pub fn set_clock(&mut self, seconds: f32) {
         self.clock = Clock::at(seconds);
+    }
+
+    pub fn raining(&self) -> bool {
+        self.weather.raining()
+    }
+
+    /// Starts or stops the rain now.
+    pub fn set_raining(&mut self, raining: bool) {
+        self.weather.set_raining(raining);
     }
 
     /// A brand new character, for tests and tools.
@@ -245,6 +257,7 @@ impl World {
     pub fn tick(&mut self) {
         self.tick = self.tick.wrapping_add(1);
         self.clock.advance(TICK_DT);
+        self.weather.step(TICK_DT);
         let ids: Vec<EntityId> = self.fighters.keys().copied().collect();
         let mut jobs = Vec::new();
         for id in ids {

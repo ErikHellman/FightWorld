@@ -15,7 +15,7 @@ fn build(seed: u64) -> (Vec<Placement>, ColliderGrid, Vec<Creek>) {
     let mut rng = Rng::new(seed);
     let avoid: Vec<_> = ZONES.iter().map(|z| (z.x, z.z, z.radius + 12.0)).collect();
     let creeks = creeks::generate(&mut rng, RADIUS + DEPTH + 5.0, &avoid);
-    let (placements, colliders) = layout::generate(&mut rng, RADIUS, DEPTH, &creeks);
+    let (placements, colliders) = layout::generate(&mut rng, RADIUS, DEPTH, &creeks, &[]);
     (placements, colliders, creeks)
 }
 

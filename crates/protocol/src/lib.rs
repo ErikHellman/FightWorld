@@ -209,6 +209,21 @@ pub struct Character {
     pub appearance: Appearance,
 }
 
+/// One row of the leaderboard.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct LeaderboardEntry {
+    pub name: String,
+    pub class: ClassId,
+    pub level: u32,
+    /// XP earned toward the next level.
+    pub xp: u32,
+    /// Players this character has slain.
+    pub kills: u32,
+    /// In the world right now.
+    pub online: bool,
+}
+
 /// A way to sign in, as listed by `GET /auth/providers`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export)]
@@ -447,6 +462,10 @@ pub enum ClientMsg {
     },
     /// Saves and leaves the world; only heeded in the tavern.
     LeaveGame,
+    /// Says something to everyone.
+    Chat {
+        text: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -530,6 +549,35 @@ pub struct TavernData {
     pub innkeeper_facing: f32,
 }
 
+/// A bridge over a creek: a rectangle lying along `rot` in which nobody wades, and whose deck
+/// rises from `base` at both ends to `base + rise` over the water.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Bridge {
+    /// Index into `WorldData::models`.
+    pub model: u16,
+    pub x: f32,
+    pub z: f32,
+    /// The way it runs; 0 is along +Z.
+    pub rot: f32,
+    pub scale: f32,
+    pub half_length: f32,
+    pub half_width: f32,
+    /// Height of the ground at its ends.
+    pub base: f32,
+    pub rise: f32,
+}
+
+/// How long each part of a day lasts, in seconds. A day begins at dawn.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct DayLengths {
+    pub dawn: f32,
+    pub day: f32,
+    pub dusk: f32,
+    pub night: f32,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct WorldData {
@@ -554,6 +602,8 @@ pub struct WorldData {
     pub models: Vec<ModelDef>,
     pub placements: Vec<Placement>,
     pub tavern: TavernData,
+    pub bridges: Vec<Bridge>,
+    pub day: DayLengths,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -599,6 +649,21 @@ pub enum ServerMsg {
     /// New lines for the world log, oldest first; a joiner gets the recent ones.
     Log {
         entries: Vec<LogEntry>,
+    },
+    /// The time of day, in seconds since dawn began, and the weather. Sent on joining, every few
+    /// seconds, and when the rain starts or stops; clients run the clock on in between.
+    Sky {
+        seconds: f32,
+        raining: bool,
+    },
+    /// Someone said something to everyone.
+    Chat {
+        from: String,
+        text: String,
+    },
+    /// The highest characters, best first. Sent on joining and whenever it changes.
+    Leaderboard {
+        entries: Vec<LeaderboardEntry>,
     },
 }
 
@@ -717,6 +782,18 @@ mod tests {
                 innkeeper_z: 1006.3,
                 innkeeper_facing: 3.0,
             },
+            bridges: vec![Bridge {
+                model: 0,
+                x: 1.0,
+                z: 2.0,
+                rot: 0.5,
+                scale: 6.0,
+                half_length: 5.8,
+                half_width: 3.4,
+                base: 1.0,
+                rise: 1.5,
+            }],
+            day: DayLengths { dawn: 180.0, day: 720.0, dusk: 180.0, night: 360.0 },
         }
     }
 

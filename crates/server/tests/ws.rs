@@ -478,3 +478,38 @@ async fn a_player_who_leaves_from_the_tavern_keeps_everything() {
         }
     }
 }
+
+#[tokio::test]
+async fn joiners_learn_the_sky_and_the_standings_and_hear_each_other_chat() {
+    let server = start().await;
+    let (mut a, _, _) = join(&server, "Ada", ClassId::Knight).await;
+    let (mut b, _, _) = join(&server, "Bob", ClassId::Mage).await;
+
+    // Bob's own arrival: the time of day, then a leaderboard with both of them on it, online.
+    let (mut sky, mut standings) = (false, false);
+    while !(sky && standings) {
+        match recv(&mut b).await.expect("the connection stays open") {
+            ServerMsg::Sky { seconds, raining } => {
+                assert!((0.0..1440.0).contains(&seconds));
+                assert!(!raining, "a new world is dry");
+                sky = true;
+            }
+            ServerMsg::Leaderboard { entries } => {
+                let mut names: Vec<&str> = entries.iter().filter(|e| e.online).map(|e| e.name.as_str()).collect();
+                names.sort();
+                standings = names == ["Ada", "Bob"];
+            }
+            _ => {}
+        }
+    }
+
+    send(&mut b, &ClientMsg::Chat { text: "  hello\u{200B}   Ada ".into() }).await;
+    for ws in [&mut a, &mut b] {
+        loop {
+            if let Some(ServerMsg::Chat { from, text }) = recv(ws).await {
+                assert_eq!((from.as_str(), text.as_str()), ("Bob", "hello Ada"));
+                break;
+            }
+        }
+    }
+}
