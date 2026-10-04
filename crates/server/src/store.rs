@@ -128,7 +128,15 @@ impl Store {
 
     /// Connects and brings the schema up to date.
     pub async fn postgres(url: &str) -> Result<Self, StoreError> {
-        let pool = PgPoolOptions::new().max_connections(5).acquire_timeout(Duration::from_secs(5)).connect(url).await?;
+        // Hosted poolers (Fly Managed Postgres runs PgBouncer) drop connections idle for 10 minutes
+        // and close older ones when they restart, so connections are replaced before that.
+        let pool = PgPoolOptions::new()
+            .max_connections(5)
+            .acquire_timeout(Duration::from_secs(5))
+            .idle_timeout(Duration::from_secs(300))
+            .max_lifetime(Duration::from_secs(540))
+            .connect(url)
+            .await?;
         sqlx::migrate!("./migrations").run(&pool).await.map_err(|e| StoreError::Backend(e.to_string()))?;
         Ok(Store::Postgres(pool))
     }
