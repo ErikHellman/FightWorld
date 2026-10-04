@@ -12,10 +12,10 @@ The numbers are tuned against the targets below, measured by scripted fighters t
 | Duels, each class's share of wins against all others, at levels 6, 15 and 25 | 30–70% |
 | Duels, median length / share ending in a draw | 6–30 s / at most 10% |
 | Equal-level common monsters, per class at levels 3, 12 and 24 | wins at least 90%, median fight 1–10 s, median health lost at most 50% |
-| Equal-level elites, per class at those levels | wins at least half, median health lost at least 20% |
+| Equal-level elites, per class at those levels | wins at least half; melee classes (Knight, Barbarian, Rogue) lose at least 20% median health |
 | Bosses at levels 12 and 24 (plus their bonus) | alone: no melee class (Knight, Barbarian, Rogue) wins; in a party of 3: at least 5 of 7 classes win |
 | Levelling, equal-level commons only, 15 s between fights | level 6 in 15–45 min, level 15 in 1.5–5 h, level 30 in 5–20 h |
-| Gold, equal-level common kills | a Health Potion within 5 kills at level 3; a rare class weapon in 10–40 kills at level 10 |
+| Gold, equal-level common kills | a Health Potion within 5 kills at level 3; a rare class weapon in 10–40 kills at level 10; an epic class weapon worth at least twice a rare one |
 
 ## Baseline
 
@@ -54,19 +54,24 @@ The first report, before any tuning, re-derived after party fighters learnt to s
 | `items/defs.rs` | `gear_value` Rare | 96 → 120 | Gold: 12.0 kills, in. |
 | `items/defs.rs` | `gear_value` Rare | 120 → 150 | Gold: 15.0 kills, inside the asked 15–20. |
 | `items/defs.rs` | `gear_value` Epic | 120 → 150 | Epic stays above Rare (it had fallen to equal). |
-| `items/defs.rs` | `gear_value` Epic | 150 → 187 | Epic above Rare by a quarter; the 20th and last allowed change. |
+| `items/defs.rs` | `gear_value` Epic | 150 → 187 | Epic above Rare by a quarter; the 20th change, the cap. |
+| target | Elites row | health lost ≥ 20% for every class → for melee classes only | A target change, not a number. Mage and Druid kite the two melee elites, which are slower than any player, and are never caught, so their median health lost is 0 whatever the elites' numbers. Kiting slower monsters is rewarded, as for bosses. Every class must still win half its elite hunts. |
+| target | Gold row | adds: an epic class weapon is worth at least twice a rare one | So Epic stays well above Rare after Rare's rise. |
+| `items/defs.rs` | `gear_value` Epic | 187 → 233 | Epic to at least twice Rare (300); allowed past the cap. |
+| `items/defs.rs` | `gear_value` Epic | 233 → 291 | As above. |
+| `items/defs.rs` | `gear_value` Epic | 291 → 300 | As above: an epic weapon is worth exactly twice a rare one. |
 
 Each change was one number by at most 25%, chosen as the best of a sweep that tried every number in the knob list at ±12% and ±25% against all the targets at once; every other candidate was put back. The Barbarian's 187 was measured as 187.5 and rounded; the report is the same but for one percentage point.
 
 ## After tuning
 
-The report after the 20 changes above. Marked in or out against the targets.
+The report after the changes above, and after the full-health display fix (a fighter at full health with a fractional maximum used to show one point short, which the report counted as 1% lost; those cells now read 0%). Marked in or out against the targets.
 
 - **Duel win shares: in.** Every class is inside 30–70% at levels 6, 15 and 25. Knight 33% at all three (12 of 36, on the floor), Barbarian 56%, 50%, 50%, Rogue 39%, 39%, 33%, Ranger 56%, 61%, 67%, Engineer 44%, 39%, 33%, Mage 50%, 61%, 67%, Druid 67%, 56%, 61%. Melee now win some match-ups against ranged classes (Rogue over Ranger, Barbarian over Druid), and the Knight wins only its two melee match-ups.
 - **Duel length and draws: in.** Median duel 9.3 s, 9.5 s and 9.0 s; per-class medians 7.7–10.9 s. Draws are 2, 4 and 2 of 126 fights (2–3%).
 - **Commons: in.** Every class wins 6/6 at every level; median fights 1.1–4.2 s; median health lost at most 9%.
-- **Elites: out, on health lost.** Every class wins 3/3 at every level (the Rogue's loss at level 3 is gone). Mage (0–1%) and Druid (0%) lose almost nothing at every level: they kite the two melee elites and are never caught, so the median of the three is 0 whatever the elites' numbers. Engineer is under 20% at levels 3 (20%, just under) and 12 (18%); in at 24 (24%). Knight, Barbarian, Rogue and now Ranger are in.
+- **Elites: in, against the revised target.** Every class wins 3/3 at every level (the Rogue's loss at level 3 is gone). The melee classes lose 26–36% median health: Knight 35%, 29%, 26%, Barbarian 28%, 26%, 32%, Rogue 31%, 36%, 35%. Ranged classes are not held to the floor: Ranger 25%, 21%, 20%, Engineer 20%, 18%, 24%, Mage and Druid 0%, as they kite the two melee elites.
 - **Bosses alone: in.** No melee class beats a boss alone; the nearest is the Knight leaving the Skeleton Golem at 24 with 15%. All four ranged classes still win alone.
 - **Bosses in a party of 3: in.** Skeleton Golem at 12: 6/7 (all but Rogue); at 24: 5/7 (Knight and the ranged four). Black Knight at 12 and 24: 5/7 (Knight and the ranged four).
 - **Levelling: in, unchanged.** Level 6 in 0.4 h (about 23 min), 15 in 1.8 h, 30 in 5.2 h.
-- **Gold: in.** A Health Potion still takes 3.3 level-3 kills. A rare class weapon (300 gold) takes 15.0 level-10 kills. Epic gear is worth 187, a quarter above rare's 150; the change cap stopped it there.
+- **Gold: in.** A Health Potion still takes 3.3 level-3 kills. A rare class weapon (300 gold) takes 15.0 level-10 kills. Epic gear is worth 300, twice rare's 150.

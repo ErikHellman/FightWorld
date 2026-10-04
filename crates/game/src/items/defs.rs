@@ -130,7 +130,7 @@ const fn gear_value(rarity: Rarity) -> u32 {
     match rarity {
         Rarity::Common => 10,
         Rarity::Rare => 150,
-        Rarity::Epic => 187,
+        Rarity::Epic => 300,
     }
 }
 

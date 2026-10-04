@@ -132,6 +132,7 @@ fn a_novice_falls_to_a_boss() {
     let fight = hunt(Contender::typical(ClassId::Knight, 1), MonsterKind::BlackKnight, 20, 6.0);
     assert_eq!(fight.won, Some(false));
     assert_eq!(fight.health_left, 0.0);
+    // 0.85, not 0.9: the Black Knight's health fell by a quarter, so the same damage is a bigger share.
     assert!(fight.foe_health_left > 0.85);
 }
 

@@ -4,7 +4,7 @@ use fightworld_game::combat::defs::kit;
 use fightworld_game::items::defs::{starter_offhand, starter_weapon};
 use fightworld_game::map::WorldMap;
 use fightworld_game::monsters::defs::MAX_LEVEL;
-use fightworld_game::progress::LEVEL_CAP;
+use fightworld_game::progress::{LEVEL_CAP, player_max_hp};
 use fightworld_game::world::{MoveInput, World};
 use fightworld_protocol::{Action, Appearance, ClassId, EntityId, EntityState, Event, MonsterKind};
 
@@ -138,6 +138,18 @@ fn old_damage_is_forgotten_after_thirty_quiet_seconds() {
 }
 
 #[test]
+fn full_health_shows_as_the_maximum_when_the_maximum_has_a_fraction() {
+    let mut w = world();
+    let knight = join(&mut w, ClassId::Knight, 0.0, 0.0, 0.0);
+    w.grant_xp(knight, 100);
+    let max = player_max_hp(ClassId::Knight, 2);
+    assert!(max.fract() >= 0.5, "the case needs a maximum like {max} that rounds up");
+    let shown = w.info(knight).unwrap().max_hp;
+    assert_eq!(shown, max.round() as u16);
+    assert_eq!(state(&w, knight).hp, shown, "full health is the whole bar");
+}
+
+#[test]
 fn levelling_up_makes_a_player_tougher_and_stronger() {
     let mut w = world();
     let knight = join(&mut w, ClassId::Knight, 0.0, 0.0, 0.0);
@@ -146,9 +158,8 @@ fn levelling_up_makes_a_player_tougher_and_stronger() {
     w.grant_xp(knight, 100);
     assert_eq!(level(&w, knight), 2);
     let info = w.info(knight).unwrap();
-    // 195 × 1.06 = 206.7: the maximum is shown rounded, full health is shown cut to a whole number.
-    assert_eq!(info.max_hp, 207);
-    assert_eq!(state(&w, knight).hp, 206, "a level-up heals");
+    assert_eq!(info.max_hp, player_max_hp(ClassId::Knight, 2).round() as u16);
+    assert_eq!(state(&w, knight).hp, info.max_hp, "a level-up heals");
     w.drain_events();
     w.queue_input(
         knight,

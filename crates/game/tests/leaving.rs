@@ -3,7 +3,7 @@ use fightworld_game::items::defs::find;
 use fightworld_game::items::inventory::Inventory;
 use fightworld_game::map::WorldMap;
 use fightworld_game::progress::LEVEL_CAP;
-use fightworld_game::world::{LINGER_SECONDS, MoveInput, Progress, World};
+use fightworld_game::world::{LINGER_SECONDS, LOW_HEALTH, MoveInput, Progress, World};
 use fightworld_protocol::{Action, Appearance, ClassId, EntityId, Event, FLAG_DEAD};
 
 fn world() -> World {
@@ -130,15 +130,17 @@ fn leaving_with_health_to_spare_pays_attackers_nothing() {
     let attacker = join(&mut w, ClassId::Mage);
     let healthy = join(&mut w, ClassId::Knight);
     let wounded = join(&mut w, ClassId::Knight);
+    // Leave a tenth of the maximum above the low-health line, then a tenth below it.
     let full = kit(ClassId::Knight).max_hp;
-    w.hit(attacker, healthy, full - 40.0);
+    let (above, below) = ((LOW_HEALTH + 0.1) * full, (LOW_HEALTH - 0.1) * full);
+    w.hit(attacker, healthy, full - above);
     w.leave(healthy);
     w.tick();
-    assert_eq!(w.self_state(attacker).unwrap().xp, 0, "40 left of {full} is more than a fifth");
-    w.hit(attacker, wounded, full - 25.0);
+    assert_eq!(w.self_state(attacker).unwrap().xp, 0, "{above} left of {full} is above the low-health line");
+    w.hit(attacker, wounded, full - below);
     w.leave(wounded);
     w.tick();
-    assert_eq!(w.self_state(attacker).unwrap().xp, 30, "25 left of {full} is less than a fifth");
+    assert_eq!(w.self_state(attacker).unwrap().xp, 30, "{below} left of {full} is below the low-health line");
     assert_eq!(w.drain_departed().len(), 2);
 }
 

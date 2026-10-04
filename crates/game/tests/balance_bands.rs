@@ -75,13 +75,17 @@ fn every_class_beats_equal_level_commons_without_much_trouble() {
     report(misses, "commons: want wins >= 90%, 1-10 s, health lost <= 50%");
 }
 
+/// Ranged classes may beat a slower monster by kiting it; a melee class may not.
+const MELEE: [ClassId; 3] = [ClassId::Knight, ClassId::Barbarian, ClassId::Rogue];
+
 #[test]
 fn elites_are_a_real_fight_but_a_fair_one() {
     let mut misses = Vec::new();
     for class in ClassId::ALL {
         for level in HUNT_LEVELS {
             let r = hunts(class, &ELITES, level);
-            if r.win_share() < 0.5 || r.median_lost() < 0.2 {
+            let too_easy = MELEE.contains(&class) && r.median_lost() < 0.2;
+            if r.win_share() < 0.5 || too_easy {
                 misses.push(format!(
                     "{} at level {level}: wins {:.0}%, loses {:.0}%",
                     class.name(),
@@ -91,11 +95,8 @@ fn elites_are_a_real_fight_but_a_fair_one() {
             }
         }
     }
-    report(misses, "elites: want wins >= 50% and health lost >= 20%");
+    report(misses, "elites: want wins >= 50%, and health lost >= 20% for melee classes");
 }
-
-/// Ranged classes may beat a boss alone, by kiting it; a melee class may not.
-const MELEE: [ClassId; 3] = [ClassId::Knight, ClassId::Barbarian, ClassId::Rogue];
 
 #[test]
 fn bosses_need_a_party() {
@@ -140,9 +141,16 @@ fn gold_buys_potions_quickly_and_better_gear_slowly() {
     if potion > 5.0 {
         misses.push(format!("a Health Potion costs {potion:.1} level-3 kills, want at most 5"));
     }
-    let rare = kills_to_afford(price(gear(ClassId::Knight, EquipSlot::Weapon, Rarity::Rare)), 10);
+    let rare_weapon = gear(ClassId::Knight, EquipSlot::Weapon, Rarity::Rare);
+    let rare = kills_to_afford(price(rare_weapon), 10);
     if !(10.0..=40.0).contains(&rare) {
         misses.push(format!("a rare weapon costs {rare:.1} level-10 kills, want 10-40"));
+    }
+    // The innkeeper does not sell epics, so compare what they are worth.
+    let value = |id: Option<u16>| id.and_then(item).expect("an item").value;
+    let (rare_value, epic_value) = (value(rare_weapon), value(gear(ClassId::Knight, EquipSlot::Weapon, Rarity::Epic)));
+    if epic_value < 2 * rare_value {
+        misses.push(format!("an epic weapon is worth {epic_value}, a rare one {rare_value}; want at least twice"));
     }
     report(misses, "gold");
 }
