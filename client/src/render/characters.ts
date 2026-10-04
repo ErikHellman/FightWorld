@@ -10,7 +10,8 @@ import { DEATH, IDLE, MEDIUM_ACTIONS, RUN } from "./clips";
 import type { EntityView, ViewFactory } from "./entityView";
 import { HANDS, HELD_ROTATION, LOADOUT } from "./loadout";
 import type { PropLibrary } from "./props";
-import { FLASH_SECONDS, consumeFreeze, flashLevel, upperBodyAdditive } from "./reactions";
+import type { Emissive } from "./reactions";
+import { FLASH_SECONDS, consumeFreeze, flashLevel, showEmissive, upperBodyAdditive } from "./reactions";
 
 const FADE = 0.15;
 const QUICK_FADE = 0.06;
@@ -54,8 +55,9 @@ export class CharacterView implements EntityView {
   private moving = false;
   private dead = false;
   /** This view's own materials, so a flash lights this character only. */
-  private materials: THREE.MeshStandardMaterial[] = [];
+  private materials: { material: THREE.MeshStandardMaterial; original: Emissive }[] = [];
   private flashLeft = 0;
+  private flashColor = 0;
   private frozen = 0;
 
   constructor(model: THREE.Object3D, clips: Map<string, THREE.AnimationClip>, actions: Record<Anim, string>) {
@@ -82,7 +84,11 @@ export class CharacterView implements EntityView {
       if (!(node instanceof THREE.Mesh)) return;
       const own = (node.material as THREE.MeshStandardMaterial).clone();
       node.material = own;
-      this.materials.push(own);
+      // Remember the material's own glow (the Epic staves have one) to restore after a flash.
+      this.materials.push({
+        material: own,
+        original: { emissive: own.emissive.clone(), emissiveIntensity: own.emissiveIntensity },
+      });
     });
   }
 
@@ -127,8 +133,9 @@ export class CharacterView implements EntityView {
   }
 
   flash(color: number): void {
-    for (const m of this.materials) m.emissive.setHex(color);
+    this.flashColor = color;
     this.flashLeft = FLASH_SECONDS;
+    this.showFlash();
   }
 
   freeze(seconds: number): void {
@@ -154,9 +161,16 @@ export class CharacterView implements EntityView {
     const { frozen, play } = consumeFreeze(this.frozen, dt);
     this.frozen = frozen;
     this.mixer.update(play);
-    this.flashLeft = Math.max(0, this.flashLeft - dt);
+    if (this.flashLeft > 0) {
+      this.flashLeft = Math.max(0, this.flashLeft - dt);
+      this.showFlash();
+    }
+  }
+
+  /** Writes the flash, or the originals once it is over; materials are untouched otherwise. */
+  private showFlash(): void {
     const level = flashLevel(this.flashLeft);
-    for (const m of this.materials) m.emissiveIntensity = level;
+    for (const { material, original } of this.materials) showEmissive(material, original, this.flashColor, level);
   }
 }
 
@@ -204,7 +218,7 @@ export async function loadCharacterFactory(
     schemes.set(cls, textures[i]);
   });
 
-  // One recoloured material per (original material, scheme), shared by every character using it.
+  // One recoloured material per (original material, scheme): a template each character view clones.
   const recoloured = new Map<string, THREE.Material>();
 
   return (appearance, held) => {

@@ -29,3 +29,23 @@ export function consumeFreeze(frozen: number, dt: number): { frozen: number; pla
 export function flashLevel(left: number): number {
   return Math.max(0, Math.min(1, left / FLASH_SECONDS));
 }
+
+/** The emissive part of a material. */
+export interface Emissive {
+  emissive: THREE.Color;
+  emissiveIntensity: number;
+}
+
+/**
+ * Sets `target` to the flash (`color` at `level`) while one runs, and back to the material's
+ * own `original` glow once the level reaches 0, so the flash never costs a material its glow.
+ */
+export function showEmissive(target: Emissive, original: Emissive, color: number, level: number): void {
+  if (level > 0) {
+    target.emissive.setHex(color);
+    target.emissiveIntensity = level;
+  } else {
+    target.emissive.copy(original.emissive);
+    target.emissiveIntensity = original.emissiveIntensity;
+  }
+}

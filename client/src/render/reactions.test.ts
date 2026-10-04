@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
-import { FLASH_SECONDS, consumeFreeze, flashLevel, isUpperBody, upperBodyAdditive } from "./reactions";
+import { FLASH_SECONDS, consumeFreeze, flashLevel, isUpperBody, showEmissive, upperBodyAdditive } from "./reactions";
 
 describe("isUpperBody", () => {
   it("keeps the spine, arms, hands and head and drops hips and legs", () => {
@@ -46,5 +46,43 @@ describe("flashLevel", () => {
     expect(flashLevel(FLASH_SECONDS / 2)).toBeCloseTo(0.5);
     expect(flashLevel(0)).toBe(0);
     expect(flashLevel(-1)).toBe(0);
+  });
+});
+
+describe("showEmissive", () => {
+  const glow = { emissive: new THREE.Color(1, 1, 1), emissiveIntensity: 1.5 };
+  const dull = { emissive: new THREE.Color(0, 0, 0), emissiveIntensity: 1 };
+  const fresh = () => ({ emissive: new THREE.Color(), emissiveIntensity: 0 });
+
+  it("shows the flash colour at the flash level while it runs", () => {
+    const out = fresh();
+    showEmissive(out, dull, 0xff0000, 0.5);
+    expect(out.emissive.getHex()).toBe(0xff0000);
+    expect(out.emissiveIntensity).toBe(0.5);
+  });
+
+  it("gives a glowing material its own colour and intensity back when the flash ends", () => {
+    const out = fresh();
+    showEmissive(out, glow, 0xff0000, 1);
+    expect(out.emissive.getHex()).toBe(0xff0000);
+    showEmissive(out, glow, 0xff0000, 0);
+    expect(out.emissive.equals(glow.emissive)).toBe(true);
+    expect(out.emissiveIntensity).toBe(1.5);
+  });
+
+  it("leaves nothing behind after a blocked (grey) flash", () => {
+    const out = fresh();
+    showEmissive(out, dull, 0x888888, 1);
+    expect(out.emissive.getHex()).toBe(0x888888);
+    showEmissive(out, dull, 0x888888, 0);
+    expect(out.emissive.getHex()).toBe(0x000000);
+    expect(out.emissiveIntensity).toBe(1);
+  });
+
+  it("does not alias the original colour", () => {
+    const out = fresh();
+    showEmissive(out, glow, 0xff0000, 0);
+    out.emissive.setHex(0x123456);
+    expect(glow.emissive.getHex()).toBe(0xffffff);
   });
 });
