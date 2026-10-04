@@ -217,8 +217,10 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
       if (command === "Use") panel.use();
       else if (command === "Drop") panel.drop();
       else panel.navigate(command);
-    } else if (command === "Use") shop.use();
-    else if (command !== "Drop") shop.navigate(command);
+    } else if (shop.open) {
+      if (command === "Use") shop.use();
+      else if (command !== "Drop") shop.navigate(command);
+    }
   };
   input.onDeviceChange = (device) => {
     hud?.setDevice(device);
