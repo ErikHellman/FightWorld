@@ -6,6 +6,7 @@ import type { Event } from "../protocol/Event";
 import type { InventoryView } from "../protocol/InventoryView";
 import type { ItemInfo } from "../protocol/ItemInfo";
 import type { ServerMsg } from "../protocol/ServerMsg";
+import type { SelfState } from "../protocol/SelfState";
 import type { SkillInfo } from "../protocol/SkillInfo";
 import type { TavernData } from "../protocol/TavernData";
 import { hitFeedback, healNumber, strongestShake, type DamageEvent } from "../feel/hits";
@@ -36,7 +37,9 @@ import { consumeSteps } from "./fixedStep";
 import { Input } from "./input";
 import { SnapshotBuffer } from "./interpolation";
 import { forward, nextAim } from "./orbit";
-import { type MoveEnv, Predictor, moveEnvFromWorld } from "./prediction";
+import { ActionPredictor, type SelfView, blowAt, slotOf } from "./actions";
+import { EventDelay, playsNow } from "./eventDelay";
+import { type MoveEnv, type Press, Predictor, type Vec2, moveDef, moveEnvFromWorld } from "./prediction";
 
 const INTERP_DELAY_MS = 100;
 const MAX_STEPS_PER_FRAME = 5;
@@ -136,6 +139,16 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
   let lastLevel = 0;
   let lastXp = 0;
   let predictor: Predictor | null = null;
+  let actions: ActionPredictor | null = null;
+  /** The player's own state from the latest snapshot, and when it arrived. */
+  let you: SelfState | null = null;
+  let youAt = 0;
+  /** Projectiles of predicted moves, waiting for their wind-up to end. */
+  let launches: { at: number; seq: number; slot: number; facing: number }[] = [];
+  /** Events about other fighters, held until their interpolated bodies get there. */
+  const delayed = new EventDelay(INTERP_DELAY_MS);
+  /** Ids of the player's own projectiles in flight, so their ends play at once too. */
+  const myShots = new Set<number>();
   let snapshots = 0;
   const entities = new Map<number, Entity>();
 
@@ -157,6 +170,33 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
       panel.render(inventory, items, cls);
       shop.render(inventory, items, cls);
     }
+  };
+
+  /** The bars and skill bar, counting moves the server has not reported yet. */
+  const showSelf = (now: number) => {
+    const me = entities.get(myId);
+    if (!hud || !me || !you || !actions) return;
+    // One entry per slot of `you.cooldowns`, so the tuple type holds.
+    const cooldowns = actions.cooldowns(you, (now - youAt) / 1000, now) as SelfState["cooldowns"];
+    hud.update(me.hp, me.info.max_hp, { ...you, cooldowns });
+  };
+
+  /** What the client knows of its own character for deciding a press; null before the first snapshot. */
+  const selfView = (now: number, at: Vec2): SelfView | null => {
+    const me = entities.get(myId);
+    if (!you || !me) return null;
+    return { you, flags: me.flags, age: (now - youAt) / 1000, inRoom: tavern !== null && inRoom(tavern, at.x, at.z) };
+  };
+
+  /** A predicted move starts: clip, skill bar and, after the wind-up, its projectiles. */
+  const beginOwn = (press: Press, now: number, facing: number) => {
+    const skill = kit[press.slot];
+    const me = entities.get(myId);
+    if (!skill || !actions || !me) return;
+    actions.started(press, now);
+    me.view.playAction(skill.anim, blowAt(skill), skill.lock);
+    if (skill.volley) launches.push({ at: now + skill.windup * 1000, seq: press.seq, slot: press.slot, facing });
+    showSelf(now);
   };
 
   /** How close to the innkeeper the shop can be opened. */
@@ -246,7 +286,8 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
     target?.view.react(feel.react);
     if (feel.freeze) for (const id of feel.freeze.ids) entities.get(id)?.view.freeze(feel.freeze.seconds);
     if (feel.number) {
-      overlay.number(feel.number, world.toScreen(event.x, world.heightAt(event.x, event.z) + DAMAGE_HEIGHT, event.z));
+      const at = target ? { x: target.x, z: target.z } : { x: event.x, z: event.z };
+      overlay.number(feel.number, world.toScreen(at.x, world.heightAt(at.x, at.z) + DAMAGE_HEIGHT, at.z));
     }
     return feel.shake;
   };
@@ -257,6 +298,8 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
   const handleEvent = (event: Event) => {
     switch (event.type) {
       case "Action":
+        // A move we predicted is already playing.
+        if (event.id === myId && event.skill.type === "Class" && actions?.heard(event.skill.slot)) break;
         entities.get(event.id)?.view.playAction(event.anim, event.windup, event.lock);
         break;
       case "Damage":
@@ -265,7 +308,9 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
       case "Healed":
         if (world) {
           const n = healNumber(event, myId, settings);
-          if (n) overlay.number(n, world.toScreen(event.x, world.heightAt(event.x, event.z) + DAMAGE_HEIGHT, event.z));
+          const healed = entities.get(event.target);
+          const at = healed ? { x: healed.x, z: healed.z } : { x: event.x, z: event.z };
+          if (n) overlay.number(n, world.toScreen(at.x, world.heightAt(at.x, at.z) + DAMAGE_HEIGHT, at.z));
         }
         break;
       case "LevelUp": {
@@ -290,6 +335,13 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
     }
   };
 
+  /** Handles events that play together, with one camera shake for the strongest hit among them. */
+  const handleBatch = (events: Event[]) => {
+    batchShakes = [];
+    for (const event of events) handleEvent(event);
+    shake.add(strongestShake(batchShakes));
+  };
+
   conn.onMessage = (msg: ServerMsg) => {
     switch (msg.type) {
       case "Welcome":
@@ -297,6 +349,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
         dt = 1 / msg.tick_rate;
         speed = msg.player_speed;
         kit = msg.kit;
+        actions = new ActionPredictor(msg.kit);
         maxResource = msg.max_resource;
         items = msg.items;
         break;
@@ -379,11 +432,18 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
         // What arrives before the first snapshot is the backlog, not news.
         log.add(msg.entries, snapshots > 0);
         break;
-      case "Events":
-        batchShakes = [];
-        for (const event of msg.events) handleEvent(event);
-        shake.add(strongestShake(batchShakes));
+      case "Events": {
+        const now = performance.now();
+        const atOnce: Event[] = [];
+        for (const event of msg.events) {
+          if (event.type === "Shot" && event.owner === myId) myShots.add(event.id);
+          if (playsNow(event, myId, myShots)) atOnce.push(event);
+          else delayed.push(event, now);
+          if (event.type === "ShotEnded") myShots.delete(event.id);
+        }
+        handleBatch(atOnce);
         break;
+      }
       case "Snapshot": {
         if (!env) break;
         snapshots += 1;
@@ -397,9 +457,19 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
           entity.seen = snapshots;
           if (e.id === myId) {
             if (!predictor) predictor = new Predictor(env, speed, dt, { x: e.x, z: e.z }, e.facing);
+            you = msg.you;
+            youAt = now;
+            for (const refused of actions?.snapshot(msg.last_input_seq, msg.you.action_seq, now) ?? []) {
+              predictor.cancel(refused.seq);
+              launches = launches.filter((l) => l.seq !== refused.seq);
+              effects?.dropOwn(refused.seq);
+              if (refused.seq === actions?.latest) entity.view.cancelAction();
+            }
+            // A stun, stagger or death stops the move in progress, as Fighter::interrupt does.
+            if ((e.flags & (FLAG.stunned | FLAG.staggered | FLAG.dead)) !== 0) predictor.interrupt();
             predictor.speedFactor = msg.you.speed_factor;
             predictor.reconcile({ x: e.x, z: e.z }, msg.last_input_seq);
-            hud?.update(e.hp, entity.info.max_hp, msg.you);
+            showSelf(now);
             hud?.setDead((e.flags & FLAG_DEAD) !== 0);
             if (lastLevel === msg.you.level && msg.you.xp > lastXp && world) {
               const at = world.toScreen(e.x, world.heightAt(e.x, e.z) + DAMAGE_HEIGHT + 0.6, e.z);
@@ -444,11 +514,22 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
       const action = input.takeAction();
       // Moving or acting turns the character to where the crosshair points.
       aim = nextAim(aim, world.yaw, move.x !== 0 || move.z !== 0 || action !== "None");
-      const { seq } = predictor.applyLocal(move.x, move.z, aim.x, aim.z);
+      const slot = slotOf(action);
+      const view = selfView(now, predictor.pos);
+      const skill = slot === null ? undefined : kit[slot];
+      const press = slot !== null && skill && view && actions?.allows(slot, view, now) ? { slot, def: moveDef(skill) } : null;
+      const { seq, started } = predictor.applyLocal(move.x, move.z, aim.x, aim.z, press);
       conn.send({ type: "Input", seq, move_x: move.x, move_z: move.z, aim_x: aim.x, aim_z: aim.z, action });
+      for (const begun of started) beginOwn(begun, now, Math.atan2(aim.x, aim.z));
     }
     predictor.decay(frameDt);
     const p = predictor.renderPos(acc / dt);
+    launches = launches.filter((l) => {
+      if (now < l.at) return true;
+      const volley = kit[l.slot]?.volley;
+      if (volley) effects?.launchOwn(l.seq, volley, p.x, p.z, l.facing);
+      return false;
+    });
     here = p;
     const inside = tavern !== null && inRoom(tavern, p.x, p.z);
     if (inside !== indoors) {
@@ -492,6 +573,9 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
       plateAt.visible &&= entity.view.object.visible;
       overlay.place(id, plateAt, entity.hp / Math.max(1, entity.info.max_hp), statusLabel(entity.flags));
     }
+
+    const due = delayed.take(now);
+    if (due.length > 0) handleBatch(due);
 
     const dots = [];
     for (const [id, entity] of entities) {
