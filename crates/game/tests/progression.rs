@@ -1,9 +1,10 @@
 use std::f32::consts::PI;
 
+use fightworld_game::combat::defs::kit;
 use fightworld_game::items::defs::{starter_offhand, starter_weapon};
 use fightworld_game::map::WorldMap;
 use fightworld_game::monsters::defs::MAX_LEVEL;
-use fightworld_game::progress::LEVEL_CAP;
+use fightworld_game::progress::{LEVEL_CAP, player_max_hp, xp_to_next};
 use fightworld_game::world::{MoveInput, World};
 use fightworld_protocol::{Action, Appearance, ClassId, EntityId, EntityState, Event, MonsterKind};
 
@@ -44,7 +45,7 @@ fn new_characters_start_at_level_one_with_their_starter_kit() {
     assert_eq!(info.level, 1);
     assert_eq!(info.weapon, Some(starter_weapon(ClassId::Knight)));
     assert_eq!(info.offhand, Some(starter_offhand(ClassId::Knight)));
-    assert_eq!(info.max_hp, 140);
+    assert_eq!(f32::from(info.max_hp), kit(ClassId::Knight).max_hp);
     let me = w.self_state(knight).unwrap();
     assert_eq!((me.level, me.xp, me.xp_next), (1, 0, 100));
     // Whirlwind unlocks at level 3.
@@ -83,9 +84,9 @@ fn xp_is_shared_by_damage_dealt_and_kills_go_to_the_killer() {
     let b = join(&mut w, ClassId::Mage, 5.0, 0.0, 0.0);
     let victim = join(&mut w, ClassId::Knight, 10.0, 0.0, 0.0);
     w.hit(a, victim, 60.0);
-    w.hit(b, victim, 30.0);
-    w.hit(a, victim, 50.0);
-    // A level 1 player is worth 30: A dealt 110 of 140, B 30 of 140.
+    w.hit(b, victim, 39.0);
+    w.hit(a, victim, 96.0);
+    // A level 1 player is worth 30: A dealt 156 of 195, B 39 of 195.
     assert_eq!(xp(&w, a), 24);
     assert_eq!(xp(&w, b), 6);
     assert_eq!(w.kills(a), Some(1));
@@ -98,7 +99,7 @@ fn damage_from_monsters_and_the_world_does_not_dilute_shares() {
     let a = join(&mut w, ClassId::Mage, 0.0, 0.0, 0.0);
     let victim = join(&mut w, ClassId::Knight, 10.0, 0.0, 0.0);
     w.hit(a, victim, 40.0);
-    w.strike(victim, 60.0);
+    w.strike(victim, 115.0);
     w.hit(a, victim, 40.0);
     assert_eq!(xp(&w, a), 30);
 }
@@ -137,6 +138,23 @@ fn old_damage_is_forgotten_after_thirty_quiet_seconds() {
 }
 
 #[test]
+fn full_health_shows_as_the_maximum_when_the_maximum_has_a_fraction() {
+    let (class, at) = ClassId::ALL
+        .into_iter()
+        .flat_map(|class| (1..=LEVEL_CAP).map(move |at| (class, at)))
+        .find(|&(class, at)| player_max_hp(class, at).fract() >= 0.5)
+        .expect("some class and level has a maximum health with a fraction of .5 or more; the case needs one");
+    let max = player_max_hp(class, at);
+    let mut w = world();
+    let fighter = join(&mut w, class, 0.0, 0.0, 0.0);
+    w.grant_xp(fighter, (1..at).map(xp_to_next).sum());
+    assert_eq!(level(&w, fighter), at);
+    let shown = w.info(fighter).unwrap().max_hp;
+    assert_eq!(shown, max.round() as u16, "{class:?} at level {at}, maximum {max}");
+    assert_eq!(state(&w, fighter).hp, shown, "full health is the whole bar");
+}
+
+#[test]
 fn levelling_up_makes_a_player_tougher_and_stronger() {
     let mut w = world();
     let knight = join(&mut w, ClassId::Knight, 0.0, 0.0, 0.0);
@@ -145,8 +163,8 @@ fn levelling_up_makes_a_player_tougher_and_stronger() {
     w.grant_xp(knight, 100);
     assert_eq!(level(&w, knight), 2);
     let info = w.info(knight).unwrap();
-    assert_eq!(info.max_hp, 148);
-    assert_eq!(state(&w, knight).hp, 148, "a level-up heals");
+    assert_eq!(info.max_hp, player_max_hp(ClassId::Knight, 2).round() as u16);
+    assert_eq!(state(&w, knight).hp, info.max_hp, "a level-up heals");
     w.drain_events();
     w.queue_input(
         knight,

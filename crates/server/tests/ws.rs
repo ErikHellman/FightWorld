@@ -3,6 +3,7 @@ mod common;
 use std::time::Duration;
 
 use common::{TestServer, character, dev_login, save_character};
+use fightworld_game::combat::defs::kit;
 use fightworld_game::tavern::TAVERN;
 use fightworld_protocol::{
     Action, Body, ClassId, ClientMsg, EntityState, Event, FLAG_DEAD, InventoryView, ServerMsg, decode, encode,
@@ -385,7 +386,8 @@ async fn a_shot_hurts_another_player_and_everyone_hears_about_it() {
 
     let (_, entities) = snapshot_where(&mut mage, |_, e| e.len() == 2).await;
     let (me, them) = (find(&entities, mage_id).clone(), find(&entities, knight_id).clone());
-    assert_eq!(them.hp, 140);
+    let full = kit(ClassId::Knight).max_hp as u16;
+    assert_eq!(them.hp, full);
 
     // Keep casting at the knight; the first bolts are absorbed by spawn protection.
     let mut seq = 0;
@@ -407,15 +409,15 @@ async fn a_shot_hurts_another_player_and_everyone_hears_about_it() {
             Some(ServerMsg::Events { events }) => {
                 heard_damage = events
                     .iter()
-                    .any(|e| matches!(e, Event::Damage { target, amount: 15, .. } if *target == knight_id));
+                    .any(|e| matches!(e, Event::Damage { target, amount: 13, .. } if *target == knight_id));
             }
             Some(ServerMsg::Snapshot { you, .. }) => assert!(you.resource > 0.0),
             _ => {}
         }
     }
     // The victim sees its own health drop and hears the same event.
-    let (_, seen) = snapshot_where(&mut knight, |_, e| find(e, knight_id).hp < 140).await;
-    assert_eq!(find(&seen, knight_id).hp % 15, 140 % 15);
+    let (_, seen) = snapshot_where(&mut knight, |_, e| find(e, knight_id).hp < full).await;
+    assert_eq!(find(&seen, knight_id).hp % 13, full % 13);
 }
 
 #[tokio::test]

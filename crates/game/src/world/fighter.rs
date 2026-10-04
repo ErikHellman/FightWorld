@@ -159,7 +159,7 @@ impl Fighter {
             z: self.z,
             facing: self.facing,
             moving: self.moving,
-            hp: self.hp.ceil().clamp(0.0, self.max_hp) as u16,
+            hp: self.hp.ceil().clamp(0.0, self.max_hp.round()) as u16,
             flags: self.flags(),
         }
     }

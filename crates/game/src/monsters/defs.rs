@@ -358,7 +358,7 @@ pub static MONSTERS: [MonsterDef; 11] = [
     MonsterDef {
         kind: MonsterKind::BlackKnight,
         name: "Black Knight",
-        max_hp: 600.0,
+        max_hp: 450.0,
         speed: 4.4,
         radius: 1.0,
         aggro: 16.0,
@@ -374,7 +374,7 @@ pub static MONSTERS: [MonsterDef; 11] = [
                 1.0,
                 0.0,
                 Anim::Spin,
-                Effect::Nova { radius: 4.5, damage: 22.0, slow: None },
+                Effect::Nova { radius: 4.5, damage: 16.5, slow: None },
             ),
             min_range: 0.0,
             max_range: 3.5,

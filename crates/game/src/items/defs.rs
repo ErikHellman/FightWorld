@@ -129,8 +129,8 @@ impl ItemDef {
 const fn gear_value(rarity: Rarity) -> u32 {
     match rarity {
         Rarity::Common => 10,
-        Rarity::Rare => 40,
-        Rarity::Epic => 120,
+        Rarity::Rare => 150,
+        Rarity::Epic => 300,
     }
 }
 

@@ -174,12 +174,13 @@ fn potions_heal_and_share_a_cooldown() {
     let me = join(&mut w, ClassId::Knight, 0.0, 0.0);
     w.give(me, id("health_potion"), 2);
     w.give(me, id("resource_potion"), 1);
+    let max = w.info(me).unwrap().max_hp;
     w.strike(me, 80.0);
     w.order(me, Order::UsePotion(PotionKind::Health));
-    assert_eq!(state(&w, me).hp, 110);
+    assert_eq!(state(&w, me).hp, max - 30);
     assert_eq!(w.self_state(me).unwrap().potion_cooldown, POTION_COOLDOWN);
     w.order(me, Order::UsePotion(PotionKind::Health));
-    assert_eq!(state(&w, me).hp, 110, "not again so soon");
+    assert_eq!(state(&w, me).hp, max - 30, "not again so soon");
     w.order(me, Order::UsePotion(PotionKind::Resource));
     assert_eq!(bag(&w, me).slots[1], Some(ItemStack { item: id("resource_potion"), count: 1 }), "nor another kind");
     // One tick more than the cooldown, so rounding cannot leave a sliver of it.
@@ -187,7 +188,7 @@ fn potions_heal_and_share_a_cooldown() {
         w.tick();
     }
     w.order(me, Order::UsePotion(PotionKind::Health));
-    assert_eq!(state(&w, me).hp, 140, "never above the maximum");
+    assert_eq!(state(&w, me).hp, max, "never above the maximum");
     assert_eq!(bag(&w, me).slots[0], None);
 }
 
@@ -237,7 +238,8 @@ fn toggling_gear_does_not_heal() {
     let me = join(&mut w, ClassId::Knight, 0.0, 0.0);
     let shield = id("tower_shield");
     w.give(me, shield, 1);
-    w.strike(me, 90.0);
+    let max = w.info(me).unwrap().max_hp;
+    w.strike(me, f32::from(max) - 50.0);
     assert_eq!(state(&w, me).hp, 50);
     for _ in 0..3 {
         w.order(me, Order::Equip(slot_of(&w, me, shield)));
@@ -338,4 +340,18 @@ fn the_weapon_cannot_be_taken_off() {
     w.order(me, Order::Unequip(EquipSlot::Weapon));
     assert_eq!(bag(&w, me), before);
     assert_eq!(bag(&w, me).weapon, Some(starter_weapon(ClassId::Knight)));
+}
+
+#[test]
+fn mean_gold_is_the_middle_of_the_roll() {
+    use fightworld_game::items::loot::{mean_gold, monster_loot};
+    use fightworld_game::monsters::defs::LootTier;
+    use fightworld_game::rng::Rng;
+    assert_eq!(mean_gold(LootTier::Common, 10), 20.0);
+    assert_eq!(mean_gold(LootTier::Boss, 1), 15.0);
+    let mut rng = Rng::new(9);
+    let rolls = 4000;
+    let total: u32 = (0..rolls).map(|_| monster_loot(&mut rng, LootTier::Common, 10).gold).sum();
+    let average = total as f32 / rolls as f32;
+    assert!((19.0..=21.0).contains(&average), "rolled {average} on average");
 }

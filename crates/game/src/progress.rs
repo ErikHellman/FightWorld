@@ -99,8 +99,9 @@ mod tests {
 
     #[test]
     fn players_grow_with_level() {
-        assert_eq!(player_max_hp(ClassId::Knight, 1), 140.0);
-        assert!((player_max_hp(ClassId::Knight, 11) - 224.0).abs() < 1e-3);
+        let base = kit(ClassId::Knight).max_hp;
+        assert_eq!(player_max_hp(ClassId::Knight, 1), base);
+        assert!((player_max_hp(ClassId::Knight, 11) - base * 1.6).abs() < 1e-3);
         assert!((player_power(11) - 1.4).abs() < 1e-6);
         assert_eq!(monster_xp_base(LootTier::Boss, 2), 240.0);
         assert_eq!(player_xp_base(3), 90.0);

@@ -1,5 +1,6 @@
 use std::f32::consts::PI;
 
+use fightworld_game::combat::defs::kit;
 use fightworld_game::map::WorldMap;
 use fightworld_game::monsters::defs::MAX_LEVEL;
 use fightworld_game::monsters::spawn::WILDS_INNER;
@@ -48,6 +49,10 @@ fn hp(w: &World, id: EntityId) -> u16 {
     state(w, id).unwrap().hp
 }
 
+fn max_hp(class: ClassId) -> u16 {
+    kit(class).max_hp as u16
+}
+
 fn dead(w: &World, id: EntityId) -> bool {
     state(w, id).is_some_and(|s| s.flags & FLAG_DEAD != 0)
 }
@@ -71,8 +76,8 @@ fn a_monster_attacks_the_nearest_player_it_notices() {
     assert_eq!(w.target_of(minion), Some(near));
     run(&mut w, 3.0);
     assert!(distance(&w, minion, near) < 2.5, "it closed in");
-    assert!(hp(&w, near) < 140, "and hit");
-    assert_eq!(hp(&w, far), 140);
+    assert!(hp(&w, near) < max_hp(ClassId::Knight), "and hit");
+    assert_eq!(hp(&w, far), max_hp(ClassId::Knight));
     let events = w.drain_events();
     assert!(events.iter().any(|e| matches!(e, Event::Action { id, anim: Anim::Slash } if *id == minion)));
 }
@@ -91,7 +96,7 @@ fn players_beyond_aggro_range_are_left_alone() {
     }
     assert!(strolled, "it strolls about");
     assert_eq!(w.target_of(minion), None);
-    assert_eq!(hp(&w, player), 140);
+    assert_eq!(hp(&w, player), max_hp(ClassId::Knight));
 }
 
 #[test]
@@ -220,7 +225,7 @@ fn monster_attacks_hurt_everyone_in_reach() {
     let golem = w.add_monster(MonsterKind::SkeletonGolem, 0.0, 0.0, 1);
     let minion = w.add_monster(MonsterKind::SkeletonMinion, 1.0, 2.2, 1);
     run(&mut w, 2.0);
-    assert!(hp(&w, player) < 140);
+    assert!(hp(&w, player) < max_hp(ClassId::Knight));
     assert!(hp(&w, minion) < 30, "the golem's blow caught the minion too");
     assert_eq!(w.target_of(minion), Some(player), "but monsters only hunt players");
     assert_eq!(w.target_of(golem), Some(player));
@@ -241,7 +246,7 @@ fn stunned_monsters_stand_still_and_lose_their_swing() {
     let after = state(&w, minion).unwrap();
     assert_eq!((after.x, after.z), (before.x, before.z));
     assert!(!acted(&w.drain_events(), minion));
-    assert_eq!(hp(&w, knight), 140, "the interrupted swing never lands");
+    assert_eq!(hp(&w, knight), max_hp(ClassId::Knight), "the interrupted swing never lands");
 }
 
 #[test]

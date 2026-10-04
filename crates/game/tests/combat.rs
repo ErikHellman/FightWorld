@@ -60,12 +60,12 @@ fn melee_hits_what_is_in_front_after_the_windup() {
     let front = join(&mut w, ClassId::Knight, 0.0, 2.0, 0.0);
     let behind = join(&mut w, ClassId::Knight, 0.0, -2.0, 0.0);
     act(&mut w, knight, Action::Attack);
-    assert_eq!(hp(&w, front), 140, "the swing lands only after its wind-up");
+    assert_eq!(hp(&w, front), max_hp(ClassId::Knight), "the swing lands only after its wind-up");
     assert!(w.drain_events().iter().any(|e| matches!(e, Event::Action { id, .. } if *id == knight)));
     run(&mut w, 0.3);
-    assert_eq!(hp(&w, front), 126);
-    assert_eq!(hp(&w, behind), 140);
-    assert_eq!(hp(&w, knight), 140);
+    assert_eq!(hp(&w, front), max_hp(ClassId::Knight) - 14);
+    assert_eq!(hp(&w, behind), max_hp(ClassId::Knight));
+    assert_eq!(hp(&w, knight), max_hp(ClassId::Knight));
     let events = w.drain_events();
     assert!(events.contains(&Event::Damage { target: front, amount: 14, x: 0.0, z: 2.0 }));
 }
@@ -80,7 +80,7 @@ fn cooldowns_gate_actions() {
         act(&mut w, knight, Action::Attack);
     }
     run(&mut w, 0.3);
-    assert_eq!(hp(&w, target), 140 - 28);
+    assert_eq!(hp(&w, target), max_hp(ClassId::Knight) - 28);
     let me = w.self_state(knight).unwrap();
     assert!(me.cooldowns[0] > 0.0 && me.cooldowns[1] == 0.0);
 }
@@ -159,8 +159,8 @@ fn a_stun_interrupts_a_windup_and_a_dash() {
     act(&mut w, barbarian, Action::Attack);
     act(&mut w, knight, Action::Skill1);
     run(&mut w, 0.6);
-    assert_eq!(hp(&w, knight), 140, "the interrupted chop must not land");
-    assert_eq!(hp(&w, barbarian), 150 - 10);
+    assert_eq!(hp(&w, knight), max_hp(ClassId::Knight), "the interrupted chop must not land");
+    assert_eq!(hp(&w, barbarian), max_hp(ClassId::Barbarian) - 10);
 
     // A leap in progress stops where it is stunned and does not strike.
     let leaper = join(&mut w, ClassId::Barbarian, 50.0, -6.0, 0.0);
@@ -170,7 +170,7 @@ fn a_stun_interrupts_a_windup_and_a_dash() {
     run(&mut w, 0.1);
     act(&mut w, guard, Action::Skill1);
     run(&mut w, 1.0);
-    assert_eq!(hp(&w, guard), 140);
+    assert_eq!(hp(&w, guard), max_hp(ClassId::Knight));
     assert!(has(&w, leaper, FLAG_STUNNED));
     assert!(state(&w, leaper).z < 0.5, "the leap carried on to {}", state(&w, leaper).z);
 }
@@ -206,7 +206,7 @@ fn a_skill_pressed_during_an_attack_fires_when_the_attack_is_over() {
     act(&mut w, knight, Action::Skill2);
     assert!((w.self_state(knight).unwrap().resource - MAX_RESOURCE).abs() < 1e-3, "nothing is charged yet");
     run(&mut w, 0.8);
-    assert_eq!(hp(&w, target), 140 - 14 - 22);
+    assert_eq!(hp(&w, target), max_hp(ClassId::Knight) - 14 - 22);
     let me = w.self_state(knight).unwrap();
     assert!(me.cooldowns[2] > 7.0);
     assert!(me.resource < MAX_RESOURCE - 25.0 && me.resource > MAX_RESOURCE - 36.0, "charged exactly once");
@@ -286,9 +286,9 @@ fn arrows_fly_hit_the_first_target_and_stop() {
     let aside = join(&mut w, ClassId::Knight, 5.0, 10.0, 0.0);
     act(&mut w, ranger, Action::Attack);
     run(&mut w, 1.0);
-    assert_eq!(hp(&w, near), 140 - 13);
-    assert_eq!(hp(&w, far), 140);
-    assert_eq!(hp(&w, aside), 140);
+    assert_eq!(hp(&w, near), max_hp(ClassId::Knight) - 13);
+    assert_eq!(hp(&w, far), max_hp(ClassId::Knight));
+    assert_eq!(hp(&w, aside), max_hp(ClassId::Knight));
     let events = w.drain_events();
     let shot_id = events.iter().find_map(|e| match e {
         Event::Shot { id, dir_x, dir_z, .. } => {
@@ -323,8 +323,8 @@ fn power_shot_pierces() {
     let far = join(&mut w, ClassId::Knight, 0.0, 14.0, 0.0);
     act(&mut w, ranger, Action::Skill1);
     run(&mut w, 1.5);
-    assert_eq!(hp(&w, near), 140 - 32);
-    assert_eq!(hp(&w, far), 140 - 32);
+    assert_eq!(hp(&w, near), max_hp(ClassId::Knight) - 32);
+    assert_eq!(hp(&w, far), max_hp(ClassId::Knight) - 32);
 }
 
 #[test]
@@ -336,9 +336,9 @@ fn fireball_explodes_on_everyone_nearby_but_not_its_caster() {
     let clear = join(&mut w, ClassId::Knight, 9.0, 3.0, 0.0);
     act(&mut w, mage, Action::Skill1);
     run(&mut w, 1.0);
-    assert_eq!(hp(&w, hit), 140 - 28);
-    assert_eq!(hp(&w, beside), 140 - 28);
-    assert_eq!(hp(&w, clear), 140);
+    assert_eq!(hp(&w, hit), max_hp(ClassId::Knight) - 28);
+    assert_eq!(hp(&w, beside), max_hp(ClassId::Knight) - 28);
+    assert_eq!(hp(&w, clear), max_hp(ClassId::Knight));
     assert_eq!(hp(&w, mage), 90, "the blast is within reach of its caster but must not hurt them");
     assert!(w.drain_events().iter().any(|e| matches!(e, Event::ShotEnded { burst, .. } if *burst == 3.0)));
 }
@@ -353,7 +353,7 @@ fn block_reduces_and_enrage_increases_damage() {
     act(&mut w, barbarian, Action::Attack);
     run(&mut w, 0.5);
     // 18 damage, 30% gets through: 5.4 rounds to 5.
-    assert_eq!(hp(&w, knight), 140 - 5);
+    assert_eq!(hp(&w, knight), max_hp(ClassId::Knight) - 5);
     run(&mut w, 3.0);
     assert!(!has(&w, knight, FLAG_BLOCKING));
     act(&mut w, barbarian, Action::Skill3);
@@ -361,7 +361,7 @@ fn block_reduces_and_enrage_increases_damage() {
     act(&mut w, barbarian, Action::Attack);
     run(&mut w, 0.5);
     // 18 * 1.4 = 25.2 rounds to 25.
-    assert_eq!(hp(&w, knight), 140 - 5 - 25);
+    assert_eq!(hp(&w, knight), max_hp(ClassId::Knight) - 5 - 25);
 }
 
 #[test]
@@ -377,7 +377,7 @@ fn dodge_moves_the_player_and_avoids_damage() {
     assert!(has(&w, rogue, FLAG_PROTECTED));
     assert_eq!(w.self_state(rogue).unwrap().speed_factor, 0.0, "no steering during the roll");
     run(&mut w, 0.5);
-    assert_eq!(hp(&w, rogue), 100);
+    assert_eq!(hp(&w, rogue), max_hp(ClassId::Rogue));
     let s = state(&w, rogue);
     // One walking step from the input that started the roll, then the 5-unit roll.
     assert!((s.x - 5.35).abs() < 0.05 && (s.z - 2.0).abs() < 1e-3, "rolled to {}, {}", s.x, s.z);
@@ -406,7 +406,7 @@ fn blink_teleports_and_dash_stab_strikes_where_it_lands() {
     act(&mut w, rogue, Action::Skill1);
     run(&mut w, 0.4);
     assert!((state(&w, rogue).z - 6.0).abs() < 0.3);
-    assert_eq!(hp(&w, target), 140 - 24);
+    assert_eq!(hp(&w, target), max_hp(ClassId::Knight) - 24);
 }
 
 #[test]
@@ -417,7 +417,7 @@ fn leap_chop_lands_with_an_area_hit() {
     act(&mut w, barbarian, Action::Skill1);
     run(&mut w, 0.6);
     assert!((state(&w, barbarian).z - 7.0).abs() < 0.3);
-    assert_eq!(hp(&w, target), 140 - 26);
+    assert_eq!(hp(&w, target), max_hp(ClassId::Knight) - 26);
     assert!(w.drain_events().iter().any(|e| matches!(e, Event::Burst { radius, .. } if *radius == 3.0)));
 }
 
@@ -428,7 +428,7 @@ fn frost_nova_slows_and_roots_hold_in_place() {
     let knight = join(&mut w, ClassId::Knight, 0.0, 3.0, 0.0);
     act(&mut w, mage, Action::Skill2);
     run(&mut w, 0.3);
-    assert_eq!(hp(&w, knight), 140 - 12);
+    assert_eq!(hp(&w, knight), max_hp(ClassId::Knight) - 12);
     assert!(has(&w, knight, FLAG_HINDERED));
     assert_eq!(w.self_state(knight).unwrap().speed_factor, 0.5);
     let before = state(&w, knight).x;
@@ -440,7 +440,7 @@ fn frost_nova_slows_and_roots_hold_in_place() {
     let victim = join(&mut w, ClassId::Knight, 30.0, 5.0, PI);
     act(&mut w, druid, Action::Skill2);
     run(&mut w, 1.0);
-    assert_eq!(hp(&w, victim), 140 - 6);
+    assert_eq!(hp(&w, victim), max_hp(ClassId::Knight) - 6);
     assert_eq!(w.self_state(victim).unwrap().speed_factor, 0.0);
     // Rooted players can still fight back.
     w.drain_events();
@@ -579,7 +579,7 @@ fn simultaneous_kills_both_count() {
     let a = join(&mut w, ClassId::Barbarian, 0.0, 0.0, 0.0);
     let b = join(&mut w, ClassId::Barbarian, 0.0, 2.0, PI);
     // Trade blows in lockstep until both fall on the same tick.
-    for _ in 0..9 {
+    for _ in 0..max_hp(ClassId::Barbarian).div_ceil(18) {
         w.queue_input(a, input(Action::Attack));
         w.queue_input(b, input(Action::Attack));
         w.tick();
@@ -610,7 +610,7 @@ fn traps_root_enemies_and_turrets_shoot_them() {
     assert_eq!(w.deployed().len(), 1);
     let victim = join(&mut w, ClassId::Knight, tx, tz + 1.0, 0.0);
     w.tick();
-    assert_eq!(hp(&w, victim), 140 - 8);
+    assert_eq!(hp(&w, victim), max_hp(ClassId::Knight) - 8);
     assert_eq!(w.self_state(victim).unwrap().speed_factor, 0.0);
     assert!(w.drain_events().contains(&Event::Undeployed { id: trap_id }));
     assert!(w.deployed().is_empty());
@@ -619,7 +619,7 @@ fn traps_root_enemies_and_turrets_shoot_them() {
     let target = join(&mut w, ClassId::Knight, 60.0, 10.0, 0.0);
     act(&mut w, engineer, Action::Skill1);
     run(&mut w, 3.0);
-    let hits = (140 - hp(&w, target)) / 7;
+    let hits = (max_hp(ClassId::Knight) - hp(&w, target)) / 7;
     assert!((2..=3).contains(&hits), "turret hit {hits} times in 3 seconds");
     assert_eq!(hp(&w, engineer), 110);
     run(&mut w, 12.0);
@@ -643,7 +643,7 @@ fn leaving_removes_deployables_and_keeps_shots_harmless() {
     assert!(w.drain_events().iter().any(|e| matches!(e, Event::Undeployed { .. })));
     // The bomb already in the air still lands; nothing panics and nobody gets credit.
     run(&mut w, 2.0);
-    assert!(hp(&w, target) < 140);
+    assert!(hp(&w, target) < max_hp(ClassId::Knight));
 }
 
 #[test]
