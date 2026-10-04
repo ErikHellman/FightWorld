@@ -238,7 +238,8 @@ fn stunned_monsters_stand_still_and_lose_their_swing() {
     let minion = w.add_monster(MonsterKind::SkeletonMinion, 0.0, 0.0, 1);
     // The minion starts its swing at once; Shield Bash lands first and interrupts it.
     w.queue_input(knight, input(Action::Skill1));
-    run(&mut w, 0.3);
+    // The bash lands, and its push (0.15 s) is over, while the 1.2 s stun holds.
+    run(&mut w, 0.5);
     assert!(state(&w, minion).unwrap().flags & FLAG_STUNNED != 0);
     w.drain_events();
     let before = state(&w, minion).unwrap();

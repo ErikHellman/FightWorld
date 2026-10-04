@@ -7,8 +7,8 @@ use fightworld_game::items::defs::find;
 use fightworld_game::map::WorldMap;
 use fightworld_game::world::{MoveInput, Order, World};
 use fightworld_protocol::{
-    Action, Appearance, Area, ClassId, DeployableKind, EntityId, Event, HIT_BLOCKED, HIT_HEAVY, MonsterKind,
-    PotionKind, SkillRef,
+    Action, Appearance, Area, ClassId, DeployableKind, EntityId, Event, HIT_BLOCKED, HIT_HEAVY, HIT_KNOCKBACK,
+    MonsterKind, PotionKind, SkillRef,
 };
 
 fn world() -> World {
@@ -152,10 +152,11 @@ fn a_heavy_skill_is_flagged_heavy_and_a_blocked_hit_blocked() {
     run(&mut w, 0.5);
     let got = hits(&w.drain_events(), target);
     assert_eq!(got.len(), 1);
-    assert_eq!(got[0].2, HIT_HEAVY);
+    assert_eq!(got[0].2, HIT_HEAVY | HIT_KNOCKBACK);
 
-    // The target blocks; the next slash is blocked, not heavy.
+    // The target blocks; the next slash is blocked, not heavy. The whirlwind pushed it out of reach.
     run(&mut w, 1.0);
+    w.place(target, 0.0, 2.0, PI);
     act(&mut w, target, Action::Skill3);
     w.drain_events();
     act(&mut w, knight, Action::Attack);
@@ -177,7 +178,7 @@ fn a_projectile_hit_carries_the_move_that_fired_it() {
     assert_eq!(got.len(), 1);
     assert_eq!(got[0].0, Some(ranger));
     assert_eq!(got[0].1, Some(SkillRef::Class { class: ClassId::Ranger, slot: 1 }));
-    assert_eq!(got[0].2, HIT_HEAVY);
+    assert_eq!(got[0].2, HIT_HEAVY | HIT_KNOCKBACK);
 }
 
 #[test]
@@ -226,8 +227,8 @@ fn a_hit_from_someone_who_has_left_names_nobody() {
     let got = hits(&w.drain_events(), target);
     assert!(!got.is_empty(), "the bomb still lands");
     assert!(got.iter().all(|h| h.0.is_none() && h.1.is_none()), "{got:?}");
-    // The bomb is heavy, and the hit still says so.
-    assert!(got.iter().all(|h| h.2 == HIT_HEAVY), "{got:?}");
+    // The bomb is heavy and pushes, and the hit still says so.
+    assert!(got.iter().all(|h| h.2 == HIT_HEAVY | HIT_KNOCKBACK), "{got:?}");
 }
 
 #[test]

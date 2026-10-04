@@ -11,6 +11,10 @@ pub const SKILL_UNLOCK_LEVELS: [u32; 3] = [1, 3, 6];
 pub const SLOT_DODGE: usize = 4;
 /// Share of damage that gets through a block.
 pub const BLOCK_FACTOR: f32 = 0.3;
+/// Share of a push that gets through a block.
+pub const BLOCK_KNOCKBACK_FACTOR: f32 = 0.5;
+/// Seconds a push takes, whatever its length.
+pub const KNOCKBACK_SECONDS: f32 = 0.15;
 pub const ENRAGE_FACTOR: f32 = 1.4;
 
 pub const TURRET_RANGE: f32 = 14.0;

@@ -26,7 +26,7 @@ use crate::rng::Rng;
 use crate::weather::Weather;
 use combat::{Deployable, Projectile};
 use drops::GroundDrop;
-use fighter::{Fighter, Job, Start, advance_actions, start_action};
+use fighter::{Fighter, Job, Start, advance_actions, carry_knock, start_action};
 use monsters::Brain;
 use progression::DamageLog;
 
@@ -302,8 +302,9 @@ impl World {
             return;
         }
         if pilot.linger.is_some() {
-            // Standing still, but slows, roots and the like still run out.
+            // Standing still, but slows, roots, pushes and the like still run out.
             f.recover(TICK_DT);
+            carry_knock(f, map);
             f.moving = false;
             return;
         }

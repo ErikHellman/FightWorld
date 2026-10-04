@@ -10,7 +10,9 @@ use crate::combat::poise::Poise;
 use crate::combat::status::StatusKind;
 use crate::creeks::dist_to_segment;
 use crate::map::WorldMap;
-use crate::monsters::defs::{Habitat, MAX_LEVEL, MonsterDef, damage_factor, max_hp_at, monster, stagger_seconds};
+use crate::monsters::defs::{
+    Habitat, MAX_LEVEL, MonsterDef, damage_factor, max_hp_at, monster, pushed, stagger_seconds,
+};
 use crate::monsters::spawn::{WILDS_INNER, habitat_point, in_habitat};
 use crate::movement::TICK_DT;
 use crate::rng::Rng;
@@ -113,6 +115,7 @@ impl World {
         let mut f =
             Fighter::new(def.name.to_string(), Body::Monster { kind }, level, max_hp_at(def, level), def.radius, poise);
         (f.x, f.z, f.power) = (x, z, damage_factor(level));
+        f.pushable = pushed(def);
         self.fighters.insert(id, f);
         self.brains.insert(id, Brain { def, home: (x, z), target: None, stroll: None, rest: 0.0 });
         self.spawned.push(id);

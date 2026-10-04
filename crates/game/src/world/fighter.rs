@@ -2,19 +2,20 @@
 
 use fightworld_protocol::{
     Action, Body, EntityId, EntityInfo, EntityState, Event, FLAG_BLOCKING, FLAG_DEAD, FLAG_ENRAGED, FLAG_PROTECTED,
-    FLAG_REGEN, FLAG_ROOTED, FLAG_SLOWED, FLAG_STAGGERED, FLAG_STEALTH, FLAG_STUNNED, HIT_STAGGER, SkillRef,
+    FLAG_REGEN, FLAG_ROOTED, FLAG_SLOWED, FLAG_STAGGERED, FLAG_STEALTH, FLAG_STUNNED, HIT_KNOCKBACK, HIT_STAGGER,
+    SkillRef,
 };
 
 use super::MoveInput;
 use crate::combat::defs::{
-    BLOCK_FACTOR, DODGE, ENRAGE_FACTOR, Effect, MAX_RESOURCE, RESOURCE_REGEN, SKILL_UNLOCK_LEVELS, SLOT_DODGE,
-    SkillDef, area, kit,
+    BLOCK_FACTOR, BLOCK_KNOCKBACK_FACTOR, DODGE, ENRAGE_FACTOR, Effect, KNOCKBACK_SECONDS, MAX_RESOURCE,
+    RESOURCE_REGEN, SKILL_UNLOCK_LEVELS, SLOT_DODGE, SkillDef, area, kit,
 };
 use crate::combat::poise::Poise;
 use crate::combat::status::{StatusKind, Statuses};
 use crate::map::WorldMap;
 use crate::movement::{TICK_DT, sanitize_dir};
-use crate::tavern::in_room;
+use crate::tavern::{in_room, passage};
 
 /// The move a hit comes from, carried from the press to wherever its damage lands.
 #[derive(Clone, Copy)]
@@ -24,8 +25,39 @@ pub(super) struct Blow {
     /// Poise each hit takes.
     pub poise: f32,
     /// Metres each hit pushes.
-    #[allow(dead_code)] // read by knockback (Plan 12, Task 3)
     pub knockback: f32,
+}
+
+/// A blow landing, and the point it came from, for pushing its target away.
+#[derive(Clone, Copy)]
+pub(super) struct Hit {
+    pub blow: Blow,
+    pub from_x: f32,
+    pub from_z: f32,
+    /// The way to push a target standing right on that point.
+    pub dir_x: f32,
+    pub dir_z: f32,
+}
+
+impl Hit {
+    pub fn new(blow: Blow, from_x: f32, from_z: f32, dir_x: f32, dir_z: f32) -> Self {
+        Self { blow, from_x, from_z, dir_x, dir_z }
+    }
+
+    /// The direction straight away from where the hit came from.
+    fn away(&self, x: f32, z: f32) -> (f32, f32) {
+        let (dx, dz) = (x - self.from_x, z - self.from_z);
+        let distance = dx.hypot(dz);
+        if distance > 1e-3 { (dx / distance, dz / distance) } else { (self.dir_x, self.dir_z) }
+    }
+}
+
+/// Being pushed back by a hit.
+pub(super) struct Knock {
+    pub dir_x: f32,
+    pub dir_z: f32,
+    pub speed: f32,
+    pub left: f32,
 }
 
 /// Forced movement in progress.
@@ -78,6 +110,10 @@ pub(super) struct Fighter {
     pub statuses: Statuses,
     pub poise: Poise,
     pub dash: Option<Dash>,
+    /// A push in progress; it does not stop the fighter doing anything else.
+    pub knock: Option<Knock>,
+    /// Whether hits push it back; bosses stand their ground.
+    pub pushable: bool,
     pub pending: Option<Pending>,
     /// A skill or dodge pressed while busy, and the seconds it stays remembered.
     pub buffered: Option<(MoveInput, f32)>,
@@ -110,6 +146,8 @@ impl Fighter {
             statuses: Statuses::default(),
             poise,
             dash: None,
+            knock: None,
+            pushable: true,
             pending: None,
             buffered: None,
             dead_for: None,
@@ -152,15 +190,22 @@ impl Fighter {
         self.buffered = None;
     }
 
-    /// The poise a landing blow takes, and the stagger when that empties it. Returns the `HIT_*` bits for what happened.
-    pub fn batter(&mut self, blow: &Blow, blocked: bool) -> u8 {
-        let poise = if blocked { blow.poise * BLOCK_FACTOR } else { blow.poise };
-        if !self.poise.take(poise) {
-            return 0;
+    /// The poise a landing blow takes and the push it gives. Returns the `HIT_*` bits for what happened.
+    pub fn batter(&mut self, hit: &Hit, blocked: bool) -> u8 {
+        let mut flags = 0;
+        let poise = if blocked { hit.blow.poise * BLOCK_FACTOR } else { hit.blow.poise };
+        if self.poise.take(poise) {
+            self.statuses.add(StatusKind::Stagger, self.poise.stagger_seconds);
+            self.interrupt();
+            flags |= HIT_STAGGER;
         }
-        self.statuses.add(StatusKind::Stagger, self.poise.stagger_seconds);
-        self.interrupt();
-        HIT_STAGGER
+        let distance = if blocked { hit.blow.knockback * BLOCK_KNOCKBACK_FACTOR } else { hit.blow.knockback };
+        if distance > 0.0 && self.pushable {
+            let (dir_x, dir_z) = hit.away(self.x, self.z);
+            self.knock = Some(Knock { dir_x, dir_z, speed: distance / KNOCKBACK_SECONDS, left: KNOCKBACK_SECONDS });
+            flags |= HIT_KNOCKBACK;
+        }
+        flags
     }
 
     /// Falls dead for `secs` seconds.
@@ -168,6 +213,7 @@ impl Fighter {
         self.dead_for = Some(secs);
         self.statuses.clear();
         self.interrupt();
+        self.knock = None;
         self.moving = false;
         // Regeneration not yet reported dies with them; clients get no heal for a corpse.
         self.healed = 0.0;
@@ -319,8 +365,26 @@ pub(super) fn job(f: &Fighter, id: EntityId, effect: &'static Effect, blow: Blow
     Job { owner: id, effect, x: f.x, z: f.z, facing: f.action_facing, mult: f.power * enrage, blow }
 }
 
-/// Carries a dash along and lets a finished wind-up go off.
+/// Carries a push one tick, through the same collision as walking. A push never takes anyone into
+/// a doorway: the step that would ends it.
+pub(super) fn carry_knock(f: &mut Fighter, map: &WorldMap) {
+    let Some(knock) = f.knock.as_mut() else { return };
+    let (x, z) = map.step_with(f.x, f.z, knock.dir_x, knock.dir_z, knock.speed, TICK_DT, f.radius);
+    knock.left -= TICK_DT;
+    let done = knock.left <= 1e-4;
+    if passage(x, z).is_some() {
+        f.knock = None;
+        return;
+    }
+    (f.x, f.z) = (x, z);
+    if done {
+        f.knock = None;
+    }
+}
+
+/// Carries a push and a dash along and lets a finished wind-up go off.
 pub(super) fn advance_actions(f: &mut Fighter, id: EntityId, map: &WorldMap, jobs: &mut Vec<Job>) {
+    carry_knock(f, map);
     if let Some(dash) = f.dash.as_mut() {
         let (x, z) = map.step_with(f.x, f.z, dash.dir_x, dash.dir_z, dash.speed, TICK_DT, f.radius);
         f.x = x;
