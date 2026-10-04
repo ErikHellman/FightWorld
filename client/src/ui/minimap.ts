@@ -31,7 +31,7 @@ export interface Dot {
 }
 
 export interface Minimap {
-  /** Draws the map with the player at (x, z) looking along (dirX, dirZ), and whoever else is near. */
+  /** Draws the map with the player at (x, z) looking along (dirX, dirZ), and whoever else is near; hidden in the tavern. */
   draw(x: number, z: number, dirX: number, dirZ: number, dots: Dot[]): void;
   /** Small, large, hidden, and round again. */
   cycle(): void;
@@ -121,19 +121,18 @@ export function createMinimap(root: HTMLElement, world: WorldData): Minimap {
   let ratio = 1;
   const resize = () => {
     const size = SIZES[mode];
-    canvas.hidden = size === 0;
     ratio = Math.min(window.devicePixelRatio || 1, 2);
     canvas.width = canvas.height = Math.max(1, size * ratio);
     canvas.style.width = canvas.style.height = `${size}px`;
   };
   resize();
-  // In the room the player is, on the map, at the tavern.
-  const inn = world.placements.find((p) => world.models[p.model]?.name.startsWith("building_tavern"));
 
   return {
     draw: (x, z, dirX, dirZ, dots) => {
       const size = SIZES[mode];
-      if (size === 0) return;
+      // Indoors it would cover the innkeeper's wares.
+      canvas.hidden = size === 0 || inRoom(world.tavern, x, z);
+      if (canvas.hidden) return;
       c.setTransform(ratio, 0, 0, ratio, 0, 0);
       c.clearRect(0, 0, size, size);
       c.drawImage(land, 0, 0, size, size);
@@ -145,11 +144,10 @@ export function createMinimap(root: HTMLElement, world: WorldData): Minimap {
         c.arc(p.x, p.y, dot.monster ? 2 : 3, 0, Math.PI * 2);
         c.fill();
       }
-      const indoors = inRoom(world.tavern, x, z);
-      const me = indoors && inn ? toMap(inn.x, inn.z, extent, size) : toMap(x, z, extent, size);
+      const me = toMap(x, z, extent, size);
       c.translate(me.x, me.y);
       // The arrow is drawn pointing up, which is -Z.
-      if (!indoors) c.rotate(Math.atan2(dirX, -dirZ));
+      c.rotate(Math.atan2(dirX, -dirZ));
       c.fillStyle = "#ffe08a";
       c.strokeStyle = "#2a1c12";
       c.lineWidth = 1.5;
