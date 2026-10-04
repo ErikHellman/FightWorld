@@ -17,6 +17,28 @@ docker compose up --build
 
 Open http://localhost:8080 in two browser tabs.
 
+`.env.example` turns the dev login on, which lets anyone sign in under any name. Two tabs on the same address share one sign-in; open the second at http://127.0.0.1:8080 to play two characters. Set `DEV_LOGIN=false` before anyone else can reach the server.
+
+## Host a playtest
+
+1. Choose the address players will open and set it as `PUBLIC_URL` in `.env`, for example `https://fightworld.example.com`. Sign-in cookies are marked secure when it starts with `https://`.
+2. Serve that address over HTTPS from something that forwards to port 8080 and passes WebSocket upgrades through; with Caddy that is `reverse_proxy localhost:8080`.
+3. Set `DEV_LOGIN=false`, choose a new `POSTGRES_PASSWORD`, and set up at least one sign-in provider (below).
+4. Run `docker compose up --build -d`. Characters live in the `db-data` volume and survive restarts and rebuilds.
+
+### Google sign-in
+
+1. In the [Google Cloud console](https://console.cloud.google.com/) create a project, then set up its **OAuth consent screen** for **External** users. While the app is in testing, add each player's Google account as a test user, or publish the app.
+2. Under **Credentials → Create credentials → OAuth client ID**, choose **Web application** and add `<PUBLIC_URL>/auth/google/callback` as an authorised redirect URI.
+3. Put the client ID and secret in `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`.
+
+### GitHub sign-in
+
+1. Under **GitHub → Settings → Developer settings → OAuth Apps → New OAuth App**, set the homepage URL to `PUBLIC_URL` and the authorization callback URL to `<PUBLIC_URL>/auth/github/callback`.
+2. Generate a client secret, then put the client ID and secret in `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET`.
+
+A provider shows on the sign-in screen only when both of its values are set. After changing `.env`, run `docker compose up -d` again.
+
 ## The world
 
 The server generates the world (hills, creeks, forest edge, buildings) from `WORLD_SEED` and sends it to each client on join. The same seed always gives the same world. Movement rules exist twice, in `crates/game/src/map.rs` and `client/src/game/prediction.ts`; change them together.
@@ -25,7 +47,7 @@ The server generates the world (hills, creeks, forest edge, buildings) from `WOR
 
 Players sign in with Google or GitHub (or the dev login when `DEV_LOGIN=true`) and create one character: name, class, pronoun, colour scheme and whether headgear and a cape or pack are shown. Accounts, sessions and characters are stored in PostgreSQL, which `docker compose` starts alongside the server. Without `DATABASE_URL` the server keeps them in memory and forgets them on restart.
 
-To enable a provider, register an OAuth app with it, set its redirect URL to `<PUBLIC_URL>/auth/<google|github>/callback`, and put the client ID and secret in `.env` (see `.env.example`).
+To offer Google or GitHub sign-in, see [Host a playtest](#host-a-playtest).
 
 The store tests also run against PostgreSQL when a database is given:
 
@@ -67,7 +89,7 @@ The minimap at the top right shows the whole world: hills, creeks, bridges, buil
 
 ## Monsters
 
-While anyone is online the world fills with monsters, about 40 with one player and up to 60 with more:
+While anyone is online the world fills with monsters, about 40 with one player and up to 60 with more, a tenth more at night:
 
 - **Graveyard:** Skeleton Minions, Rogues, Warriors and Mages, the occasional Necromancer and one Skeleton Golem.
 - **Wilds:** Orc Raiders and Orc Brutes; at night, Werewolves.
@@ -92,13 +114,23 @@ Vite serves the client with hot reload and proxies `/ws` to the server on port 8
 
 ```bash
 cargo test --workspace
+cargo clippy --workspace --all-targets
+cargo fmt --check
 ```
 
 ```bash
-cd client && npm test
+cd client && npm run typecheck && npm test
 ```
 
-`cargo test -p fightworld-protocol` also regenerates `client/src/protocol/*.ts`; commit the result.
+`crates/server/tests/bots.rs` plays the game over real sockets: bots fight, die, loot and crowd a living world. `cargo test -p fightworld-protocol` also regenerates `client/src/protocol/*.ts`; commit the result.
+
+## Balance
+
+The numbers are tuned against the targets in `docs/balance.md`, which also records every change made to reach them. `crates/game/tests/balance_bands.rs` checks the targets. When it fails after a change, regenerate the measured tables:
+
+```bash
+cargo run --release -p fightworld-game --example balance > docs/balance-report.md
+```
 
 ## Assets
 
