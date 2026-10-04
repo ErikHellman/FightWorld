@@ -396,7 +396,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
           entity.flags = e.flags;
           entity.seen = snapshots;
           if (e.id === myId) {
-            if (!predictor) predictor = new Predictor(env, speed, dt, { x: e.x, z: e.z });
+            if (!predictor) predictor = new Predictor(env, speed, dt, { x: e.x, z: e.z }, e.facing);
             predictor.speedFactor = msg.you.speed_factor;
             predictor.reconcile({ x: e.x, z: e.z }, msg.last_input_seq);
             hud?.update(e.hp, entity.info.max_hp, msg.you);
@@ -444,7 +444,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
       const action = input.takeAction();
       // Moving or acting turns the character to where the crosshair points.
       aim = nextAim(aim, world.yaw, move.x !== 0 || move.z !== 0 || action !== "None");
-      const seq = predictor.applyLocal(move.x, move.z);
+      const { seq } = predictor.applyLocal(move.x, move.z, aim.x, aim.z);
       conn.send({ type: "Input", seq, move_x: move.x, move_z: move.z, aim_x: aim.x, aim_z: aim.z, action });
     }
     predictor.decay(frameDt);
