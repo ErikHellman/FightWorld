@@ -9,6 +9,8 @@ const DECAY = 1.4;
  */
 export class Shake {
   private amount = 0;
+  /** The last batch that added anything: when it began and the strongest hit counted so far. */
+  private batch: { time: number; amount: number } | null = null;
 
   get trauma(): number {
     return this.amount;
@@ -16,6 +18,19 @@ export class Shake {
 
   add(amount: number): void {
     if (amount > 0) this.amount = Math.min(1, this.amount + amount);
+  }
+
+  /** Adds the strongest hit of a batch; batches within `window` seconds of the last count as one, so only the excess over what was already added is added. */
+  addBatch(amount: number, time: number, window: number): void {
+    if (!(amount > 0)) return;
+    const last = this.batch;
+    if (last && time - last.time <= window) {
+      this.add(Math.max(0, amount - last.amount));
+      last.amount = Math.max(last.amount, amount);
+    } else {
+      this.add(amount);
+      this.batch = { time, amount };
+    }
   }
 
   /** Advances by `dt` seconds and returns the offset along the camera's right and up at `time` seconds. */

@@ -43,6 +43,8 @@ import { type MoveEnv, type Press, Predictor, type Vec2, moveDef, moveEnvFromWor
 
 const INTERP_DELAY_MS = 100;
 const MAX_STEPS_PER_FRAME = 5;
+/** Seconds within which hits of one server batch, split by the event delay, still shake the camera once. */
+const BATCH_SHAKE_WINDOW = (INTERP_DELAY_MS + 50) / 1000;
 const FLAG_DEAD = FLAG.dead;
 /** Where nameplates and damage numbers sit above the ground. */
 const PLATE_HEIGHT = 3.3;
@@ -339,7 +341,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
   const handleBatch = (events: Event[]) => {
     batchShakes = [];
     for (const event of events) handleEvent(event);
-    shake.add(strongestShake(batchShakes));
+    shake.addBatch(strongestShake(batchShakes), performance.now() / 1000, BATCH_SHAKE_WINDOW);
   };
 
   conn.onMessage = (msg: ServerMsg) => {
@@ -466,7 +468,12 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
               if (refused.seq === actions?.latest) entity.view.cancelAction();
             }
             // A stun, stagger or death stops the move in progress, as Fighter::interrupt does.
-            if ((e.flags & (FLAG.stunned | FLAG.staggered | FLAG.dead)) !== 0) predictor.interrupt();
+            if ((e.flags & (FLAG.stunned | FLAG.staggered | FLAG.dead)) !== 0) {
+              predictor.interrupt();
+              // Projectiles still waiting for their wind-up will not be thrown.
+              for (const l of launches) effects?.dropOwn(l.seq);
+              launches = [];
+            }
             predictor.speedFactor = msg.you.speed_factor;
             predictor.reconcile({ x: e.x, z: e.z }, msg.last_input_seq);
             showSelf(now);
