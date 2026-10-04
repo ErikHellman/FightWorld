@@ -253,6 +253,53 @@ async fn a_bot_slays_another_loots_what_it_dropped_and_the_world_hears_of_it() {
     bob.until("full health", |b| b.seen.get(&bob_id).is_some_and(|me| me.hp == 140)).await;
 }
 
+/// Bots in the crowd test: inside the 10-30 players the spec plans for.
+const CROWD: usize = 12;
+/// How long the crowd is measured.
+const CROWD_SECONDS: u64 = 10;
+/// Snapshots a second each bot must get; the server sends 20.
+const MIN_SNAPSHOT_RATE: f32 = 15.0;
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_crowd_of_bots_fights_in_a_living_world_and_the_server_keeps_up() {
+    let server = common::start(Config { world_seed: Some(7), ..Config::for_tests() }).await;
+    let mut bots = Vec::new();
+    for (i, class) in ClassId::ALL.iter().cycle().take(CROWD).enumerate() {
+        bots.push(Bot::join(&server, &format!("Bot{i}"), *class).await);
+    }
+    let ids: Vec<u32> = bots.iter().map(|b| b.id).collect();
+    for bot in &mut bots {
+        bot.drain();
+        bot.snapshots = 0;
+    }
+
+    // Each bot chases the next one round the ring and swings at it, 20 inputs a second.
+    let start = Instant::now();
+    let mut ticker = tokio::time::interval(Duration::from_millis(50));
+    while start.elapsed() < Duration::from_secs(CROWD_SECONDS) {
+        ticker.tick().await;
+        for (i, bot) in bots.iter_mut().enumerate() {
+            bot.drain();
+            let target = ids[(i + 1) % CROWD];
+            let (x, z) = bot.spot(target).unwrap_or((0.0, 0.0));
+            let (input, _) = bot.toward(x, z, MELEE_REACH, Action::Attack);
+            bot.send(&input).await;
+        }
+    }
+
+    let seconds = start.elapsed().as_secs_f32();
+    for bot in &mut bots {
+        bot.drain();
+        assert!(bot.open, "{} was disconnected", bot.name);
+        let rate = bot.snapshots as f32 / seconds;
+        assert!(rate >= MIN_SNAPSHOT_RATE, "{} got {rate:.1} snapshots a second", bot.name);
+    }
+    assert!(
+        bots.iter().any(|b| b.heard.iter().any(|e| matches!(e, Event::Damage { .. }))),
+        "nobody landed a blow, so the crowd never really fought"
+    );
+}
+
 #[tokio::test]
 async fn two_bots_that_kill_a_third_share_its_worth_by_damage() {
     let server = common::start(Config::for_tests()).await;
