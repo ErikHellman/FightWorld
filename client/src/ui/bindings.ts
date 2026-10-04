@@ -10,6 +10,7 @@ const KEYBOARD: Record<Command, string> = {
   Inventory: "I",
   HealthPotion: "1",
   ResourcePotion: "2",
+  WorldLog: "L",
   Use: "Click",
   Drop: "Right-click",
   Close: "I",

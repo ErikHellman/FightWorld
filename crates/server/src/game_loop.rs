@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::time::Duration;
 
 use fightworld_game::chat::{ChatBudget, clean_message};
@@ -6,9 +6,12 @@ use fightworld_game::combat::defs::MAX_RESOURCE;
 use fightworld_game::items::defs::catalog;
 use fightworld_game::leaderboard::{BOARD_SIZE, Board};
 use fightworld_game::map::WorldMap;
+use fightworld_game::monsters::defs::{LootTier, monster};
 use fightworld_game::movement::{PLAYER_SPEED, TICK_DT, TICK_RATE};
 use fightworld_game::world::{MoveInput, Order, Progress, World, name_key};
-use fightworld_protocol::{Character, EntityId, Event, ItemInfo, LeaderboardEntry, ServerMsg, encode};
+use fightworld_protocol::{
+    Body, Character, EntityId, Event, ItemInfo, LeaderboardEntry, LogEntry, LogName, LogNameKind, ServerMsg, encode,
+};
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::MissedTickBehavior;
 
@@ -91,6 +94,8 @@ const SAVE_EVERY_TICKS: u32 = 60 * TICK_RATE;
 /// Orders one connection may give per tick; the rest are dropped. Every drop or pick-up becomes
 /// an event for everyone, so an unthrottled client could flood the world with them.
 const MAX_ORDERS_PER_TICK: u8 = 4;
+/// World log entries kept for those who join later.
+const LOG_BACKLOG: usize = 50;
 
 struct Client {
     /// `None` while the player is away and the character lingers.
@@ -137,6 +142,8 @@ struct Game {
     /// left. A join that loaded its progress before the departure's save was written would
     /// otherwise return with the losses undone.
     recent: HashMap<i64, (String, Progress, u32)>,
+    /// The latest world log entries, oldest first.
+    log: VecDeque<LogEntry>,
     /// The weather everyone was last told of.
     raining: bool,
     /// Every character whose standing is known: those stored when the server started, and
@@ -185,6 +192,7 @@ impl Game {
             world_msg,
             items: catalog(),
             recent: HashMap::new(),
+            log: VecDeque::new(),
             raining: false,
             board,
             board_sent,
@@ -326,6 +334,9 @@ impl Game {
         if let Some(inventory) = self.world.inventory(id) {
             messages.push(encode(&ServerMsg::Inventory { inventory }));
         }
+        if !self.log.is_empty() {
+            messages.push(encode(&ServerMsg::Log { entries: self.log.iter().cloned().collect() }));
+        }
         if let Some(out) = self.clients.get(&id).and_then(|c| c.out.as_ref()) {
             for message in messages {
                 let _ = out.try_send(message);
@@ -400,10 +411,40 @@ impl Game {
                 _ => None,
             })
             .collect();
+        let entries: Vec<LogEntry> = events
+            .iter()
+            .filter_map(|e| match e {
+                Event::Died { id, killer: Some(killer) } => self.kill_entry(*killer, *id),
+                _ => None,
+            })
+            .collect();
         if !events.is_empty() {
             self.broadcast(&ServerMsg::Events { events });
         }
+        if !entries.is_empty() {
+            self.log.extend(entries.iter().cloned());
+            while self.log.len() > LOG_BACKLOG {
+                self.log.pop_front();
+            }
+            self.broadcast(&ServerMsg::Log { entries });
+        }
         deaths
+    }
+
+    /// The log's line for a kill; none when no player was involved, or either has already gone.
+    fn kill_entry(&self, killer: EntityId, victim: EntityId) -> Option<LogEntry> {
+        let named = |id| {
+            let info = self.world.info(id)?;
+            let kind = match info.body {
+                Body::Player { .. } => LogNameKind::Player,
+                Body::Monster { kind } if monster(kind).loot == LootTier::Boss => LogNameKind::Boss,
+                Body::Monster { .. } => LogNameKind::Monster,
+            };
+            Some(LogName { name: info.name, kind })
+        };
+        let (killer, victim) = (named(killer)?, named(victim)?);
+        (killer.kind == LogNameKind::Player || victim.kind == LogNameKind::Player)
+            .then_some(LogEntry::Kill { killer, victim })
     }
 
     /// Saves and removes the characters whose session ended, and tells everyone they are gone.
@@ -562,8 +603,9 @@ impl Game {
 mod tests {
     use fightworld_game::map::WORLD_RADIUS;
     use fightworld_game::tavern::TAVERN;
-    use fightworld_protocol::{Appearance, ClassId, Gender, LeaderboardEntry};
+    use fightworld_protocol::{Appearance, ClassId, Gender, LeaderboardEntry, MonsterKind};
 
+    use super::LogNameKind::{Boss, Monster, Player};
     use super::*;
 
     fn game() -> Game {
@@ -584,6 +626,29 @@ mod tests {
     fn join(game: &mut Game, account_id: i64, progress: Progress) -> (EntityId, mpsc::Receiver<Vec<u8>>) {
         let (out, kept) = mpsc::channel(OUT_QUEUE);
         (game.join(account_id, &knight(), progress, out).id, kept)
+    }
+
+    /// Joins as a knight of that name.
+    fn join_as(game: &mut Game, account_id: i64, name: &str) -> (EntityId, mpsc::Receiver<Vec<u8>>) {
+        let (out, kept) = mpsc::channel(OUT_QUEUE);
+        let character = Character { name: name.into(), ..knight() };
+        (game.join(account_id, &character, Progress::new(ClassId::Knight), out).id, kept)
+    }
+
+    /// The log entries waiting on a connection, in order.
+    fn logged(kept: &mut mpsc::Receiver<Vec<u8>>) -> Vec<LogEntry> {
+        received(kept)
+            .into_iter()
+            .flat_map(|msg| match msg {
+                ServerMsg::Log { entries } => entries,
+                _ => vec![],
+            })
+            .collect()
+    }
+
+    fn kill(killer: (&str, LogNameKind), victim: (&str, LogNameKind)) -> LogEntry {
+        let named = |(name, kind): (&str, LogNameKind)| LogName { name: name.into(), kind };
+        LogEntry::Kill { killer: named(killer), victim: named(victim) }
     }
 
     fn shield_worn(game: &Game, id: EntityId) -> bool {
@@ -925,6 +990,79 @@ mod tests {
             game.step();
         }
         assert!(game.recent.is_empty());
+    }
+
+    #[test]
+    fn a_player_killing_a_player_is_logged_for_everyone() {
+        let mut game = game();
+        let (ada, mut a) = join_as(&mut game, 1, "Ada");
+        let (bo, mut b) = join_as(&mut game, 2, "Bo");
+        game.world.end_protection(bo);
+        game.world.hit(ada, bo, 9999.0);
+        game.step();
+        let entry = kill(("Ada", Player), ("Bo", Player));
+        assert_eq!(logged(&mut a), vec![entry.clone()]);
+        assert_eq!(logged(&mut b), vec![entry]);
+    }
+
+    #[test]
+    fn kills_of_and_by_monsters_are_logged_when_a_player_is_involved() {
+        let mut game = game();
+        let (ada, mut a) = join_as(&mut game, 1, "Ada");
+        let prey = game.world.add_monster(MonsterKind::SkeletonMinion, 5.0, 5.0, 1);
+        let hunter = game.world.add_monster(MonsterKind::SkeletonMinion, 6.0, 6.0, 1);
+        let rival = game.world.add_monster(MonsterKind::SkeletonMinion, 7.0, 7.0, 1);
+        game.world.hit(ada, prey, 9999.0);
+        game.world.hit(hunter, rival, 9999.0);
+        game.world.end_protection(ada);
+        let knight = game.world.add_monster(MonsterKind::BlackKnight, 8.0, 8.0, 1);
+        game.world.hit(ada, knight, 99999.0);
+        game.world.hit(hunter, ada, 9999.0);
+        game.step();
+        let minion = ("Skeleton Minion", Monster);
+        let told = vec![
+            kill(("Ada", Player), minion),
+            kill(("Ada", Player), ("Black Knight", Boss)),
+            kill(minion, ("Ada", Player)),
+        ];
+        assert_eq!(logged(&mut a), told);
+    }
+
+    #[test]
+    fn a_death_without_a_killer_is_not_logged() {
+        let mut game = game();
+        let (ada, mut a) = join_as(&mut game, 1, "Ada");
+        game.world.end_protection(ada);
+        game.world.strike(ada, 9999.0);
+        game.step();
+        assert_eq!(logged(&mut a), vec![]);
+        assert!(game.log.is_empty());
+    }
+
+    #[test]
+    fn a_later_joiner_is_sent_the_recent_log() {
+        let mut game = game();
+        let (ada, _a) = join_as(&mut game, 1, "Ada");
+        let prey = game.world.add_monster(MonsterKind::SkeletonMinion, 5.0, 5.0, 1);
+        game.world.hit(ada, prey, 9999.0);
+        game.step();
+        let (_, mut b) = join_as(&mut game, 2, "Bo");
+        assert_eq!(logged(&mut b), vec![kill(("Ada", Player), ("Skeleton Minion", Monster))]);
+    }
+
+    #[test]
+    fn the_log_keeps_only_the_most_recent_entries() {
+        let mut game = game();
+        let (ada, _a) = join_as(&mut game, 1, "Ada");
+        let (bo, _b) = join_as(&mut game, 2, "Bo");
+        for i in 0..LOG_BACKLOG + 5 {
+            let prey = game.world.add_monster(MonsterKind::SkeletonMinion, 5.0, 5.0, 1);
+            // The last kill is Bo's, so the test can tell the newest entry is the one kept.
+            game.world.hit(if i == LOG_BACKLOG + 4 { bo } else { ada }, prey, 9999.0);
+        }
+        game.step();
+        assert_eq!(game.log.len(), LOG_BACKLOG);
+        assert_eq!(game.log.back(), Some(&kill(("Bo", Player), ("Skeleton Minion", Monster))));
     }
 
     #[test]

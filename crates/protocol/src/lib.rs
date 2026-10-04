@@ -406,6 +406,31 @@ pub enum Event {
     },
 }
 
+/// Someone the world log names. Names are kept, not ids, so a line still reads after they are gone.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct LogName {
+    pub name: String,
+    pub kind: LogNameKind,
+}
+
+/// What kind of fighter the world log names; there is one of each boss, so its fall is news.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub enum LogNameKind {
+    Player,
+    Monster,
+    Boss,
+}
+
+/// A line in the world log: something that happened to a player, for everyone to read.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
+#[serde(tag = "type")]
+pub enum LogEntry {
+    Kill { killer: LogName, victim: LogName },
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export)]
 #[serde(tag = "type")]
@@ -629,6 +654,10 @@ pub enum ServerMsg {
     Inventory {
         inventory: InventoryView,
     },
+    /// New lines for the world log, oldest first; a joiner gets the recent ones.
+    Log {
+        entries: Vec<LogEntry>,
+    },
     /// The time of day, in seconds since dawn began, and the weather. Sent on joining, every few
     /// seconds, and when the rain starts or stops; clients run the clock on in between.
     Sky {
@@ -680,6 +709,14 @@ mod tests {
             },
             entities: vec![EntityState { id: 1, x: 1.5, z: -2.0, facing: 0.3, moving: true, hp: 1, flags: 0 }],
         };
+        assert_eq!(decode::<ServerMsg>(&encode(&msg)).unwrap(), msg);
+    }
+
+    #[test]
+    fn log_round_trips() {
+        let killer = LogName { name: "Ada".into(), kind: LogNameKind::Player };
+        let victim = LogName { name: "Skeleton Minion".into(), kind: LogNameKind::Monster };
+        let msg = ServerMsg::Log { entries: vec![LogEntry::Kill { killer, victim }] };
         assert_eq!(decode::<ServerMsg>(&encode(&msg)).unwrap(), msg);
     }
 

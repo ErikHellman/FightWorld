@@ -19,12 +19,12 @@ import { clockText } from "../ui/clock";
 import { type Hud, createHud } from "../ui/hud";
 import { createInventoryPanel } from "../ui/inventory";
 import { createItemIcons } from "../ui/itemIcons";
-import { createKillFeed, killLine } from "../ui/killFeed";
 import { createLeaderboard } from "../ui/leaderboard";
 import { type Minimap, createMinimap } from "../ui/minimap";
 import { Overlay } from "../ui/overlay";
 import { createShopPanel } from "../ui/shop";
 import { FLAG, plateName, statusLabel } from "../ui/status";
+import { createWorldLog } from "../ui/worldLog";
 import { arrivalYaw, inRoom } from "../world/tavern";
 import { firstOnly } from "./firstOnly";
 import { DayClock } from "./dayClock";
@@ -76,9 +76,9 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
       if (!panel.open && !shop.open && input.device === "keyboard") input.capture();
     },
   );
-  const feed = createKillFeed(hudRoot);
   const board = createLeaderboard(hudRoot, () => entities.get(myId)?.info.name ?? null);
   let minimap: Minimap | null = null;
+  const log = createWorldLog(hudRoot);
   let stopped = false;
   // The server closes the socket right after a rejection; keep the first reason.
   // Tear everything down so a later login starts from a clean canvas.
@@ -90,10 +90,10 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
     panel.dispose();
     shop.dispose();
     chat.dispose();
-    feed.dispose();
     board.dispose();
     minimap?.dispose();
     icons.dispose();
+    log.dispose();
     drops?.dispose();
     world?.dispose();
     onEnded(reason);
@@ -187,6 +187,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
       chat.open();
     } else if (command === "HealthPotion") conn.send({ type: "UsePotion", kind: "Health" });
     else if (command === "ResourcePotion") conn.send({ type: "UsePotion", kind: "Resource" });
+    else if (command === "WorldLog") log.toggle();
   };
   input.onMenu = (command) => {
     if (command === "Close") closeMenus();
@@ -201,9 +202,11 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
     hud?.setDevice(device);
     panel.setDevice(device);
     shop.setDevice(device);
+    log.setDevice(device);
   };
   panel.setDevice(input.device);
   shop.setDevice(input.device);
+  log.setDevice(input.device);
 
   const handleEvent = (event: Event) => {
     switch (event.type) {
@@ -229,15 +232,9 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
       case "DropGone":
         drops?.handle(event);
         break;
-      case "Died": {
-        // Snapshots carry the dead flag; the feed tells who fell to whom.
-        const victim = entities.get(event.id)?.info;
-        const killer = event.killer === null ? null : (entities.get(event.killer)?.info ?? null);
-        const line = victim ? killLine(victim, killer) : null;
-        if (line) feed.add(line);
-        break;
-      }
+      case "Died":
       case "Respawned":
+        // Snapshots carry the dead flag, and the world log tells who fell to whom.
         break;
       default:
         effects?.handle(event);
@@ -329,6 +326,10 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
         entities.delete(msg.id);
         break;
       }
+      case "Log":
+        // What arrives before the first snapshot is the backlog, not news.
+        log.add(msg.entries, snapshots > 0);
+        break;
       case "Events":
         for (const event of msg.events) handleEvent(event);
         break;

@@ -33,7 +33,8 @@ export type GameCommand =
   | "ResourcePotion"
   | "Chat"
   | "Leaderboard"
-  | "Minimap";
+  | "Minimap"
+  | "WorldLog";
 /** Pad presses while a menu is open. */
 export type MenuCommand = Dir | "Use" | "Drop" | "Close";
 
@@ -46,6 +47,7 @@ const KEY_COMMANDS: Record<string, GameCommand> = {
   NumpadEnter: "Chat",
   Tab: "Leaderboard",
   KeyM: "Minimap",
+  KeyL: "WorldLog",
 };
 const PAD_ACTIONS: [number, Action][] = [
   [PAD.Skill1, "Skill1"],
@@ -60,6 +62,7 @@ const PAD_COMMANDS: [number, GameCommand][] = [
   [PAD.HealthPotion, "HealthPotion"],
   [PAD.ResourcePotion, "ResourcePotion"],
   [BTN.Select, "Leaderboard"],
+  [PAD.WorldLog, "WorldLog"],
 ];
 const NO_MOVE: Vec2 = { x: 0, z: 0 };
 
@@ -87,7 +90,7 @@ export class Input {
   menuOpen = false;
   /** While the player types in the chat, the keyboard is theirs, not the game's. */
   private typingNow = false;
-  /** Called once per press of F, I, 1 or 2, or the pad buttons for them. */
+  /** Called once per press of F, I, 1, 2 or L, or the pad buttons for them. */
   onCommand: (command: GameCommand) => void = () => {};
   /** Called for each pad press while a menu is open. */
   onMenu: (command: MenuCommand) => void = () => {};
