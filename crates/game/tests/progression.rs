@@ -6,7 +6,7 @@ use fightworld_game::map::WorldMap;
 use fightworld_game::monsters::defs::MAX_LEVEL;
 use fightworld_game::progress::{LEVEL_CAP, player_max_hp, xp_to_next};
 use fightworld_game::world::{MoveInput, World};
-use fightworld_protocol::{Action, Appearance, ClassId, EntityId, EntityState, Event, MonsterKind};
+use fightworld_protocol::{Action, Appearance, ClassId, EntityId, EntityState, Event, MonsterKind, SkillRef};
 
 fn world() -> World {
     World::new(WorldMap::empty(250.0))
@@ -172,7 +172,15 @@ fn levelling_up_makes_a_player_tougher_and_stronger() {
     );
     run(&mut w, 0.5);
     // Slash does 14 at level 1 and 4% more per level.
-    assert!(w.drain_events().contains(&Event::Damage { target: dummy, amount: 15, x: 0.0, z: 2.0 }));
+    assert!(w.drain_events().contains(&Event::Damage {
+        target: dummy,
+        attacker: Some(knight),
+        source: Some(SkillRef::Class { class: ClassId::Knight, slot: 0 }),
+        flags: 0,
+        amount: 15,
+        x: 0.0,
+        z: 2.0
+    }));
 
     let fast = join(&mut w, ClassId::Rogue, 40.0, 0.0, 0.0);
     w.grant_xp(fast, 10_000);

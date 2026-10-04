@@ -436,12 +436,12 @@ impl World {
 
     /// Damage from `source` as if one of its attacks had landed. For tests.
     pub fn hit(&mut self, source: EntityId, target: EntityId, amount: f32) {
-        self.damage(Some(source), target, amount);
+        self.damage(Some(source), None, target, amount);
     }
 
     /// Damage from nowhere, as if the world itself struck.
     pub fn strike(&mut self, id: EntityId, amount: f32) {
-        self.damage(None, id, amount);
+        self.damage(None, None, id, amount);
     }
 
     /// Ends spawn protection now.

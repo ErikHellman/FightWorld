@@ -5,7 +5,9 @@ use std::f32::consts::PI;
 use fightworld_game::combat::defs::{DODGE, kit};
 use fightworld_game::map::WorldMap;
 use fightworld_game::world::{MoveInput, World};
-use fightworld_protocol::{Action, Appearance, Area, ClassId, EntityId, Event, MonsterKind, SkillRef};
+use fightworld_protocol::{
+    Action, Appearance, Area, ClassId, EntityId, Event, HIT_BLOCKED, HIT_HEAVY, MonsterKind, SkillRef,
+};
 
 fn world() -> World {
     World::new(WorldMap::empty(200.0))
@@ -112,4 +114,103 @@ fn monster_actions_name_the_kind_and_whether_it_is_the_special() {
     assert!(seen.contains(&SkillRef::Monster { kind: MonsterKind::SkeletonGolem, special: true }), "{seen:?}");
     assert!(seen.contains(&SkillRef::Monster { kind: MonsterKind::SkeletonGolem, special: false }), "{seen:?}");
     assert!(seen.iter().all(|s| matches!(s, SkillRef::Monster { kind: MonsterKind::SkeletonGolem, .. })));
+}
+
+/// The `Damage` events that hit `target`, as (attacker, source, flags, amount).
+fn hits(events: &[Event], who: EntityId) -> Vec<(Option<EntityId>, Option<SkillRef>, u8, u16)> {
+    events
+        .iter()
+        .filter_map(|e| match *e {
+            Event::Damage { target, attacker, source, flags, amount, .. } if target == who => {
+                Some((attacker, source, flags, amount))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_basic_hit_names_its_attacker_and_move_and_is_not_heavy() {
+    let mut w = world();
+    let knight = join(&mut w, ClassId::Knight, 0.0, 0.0, 0.0);
+    let target = join(&mut w, ClassId::Knight, 0.0, 2.0, PI);
+    act(&mut w, knight, Action::Attack);
+    run(&mut w, 0.4);
+    let got = hits(&w.drain_events(), target);
+    assert_eq!(got, vec![(Some(knight), Some(SkillRef::Class { class: ClassId::Knight, slot: 0 }), 0, 14)]);
+}
+
+#[test]
+fn a_heavy_skill_is_flagged_heavy_and_a_blocked_hit_blocked() {
+    let mut w = world();
+    let knight = join(&mut w, ClassId::Knight, 0.0, 0.0, 0.0);
+    let target = join(&mut w, ClassId::Knight, 0.0, 2.0, PI);
+    // Whirlwind is heavy.
+    act(&mut w, knight, Action::Skill2);
+    run(&mut w, 0.5);
+    let got = hits(&w.drain_events(), target);
+    assert_eq!(got.len(), 1);
+    assert_eq!(got[0].2, HIT_HEAVY);
+
+    // The target blocks; the next slash is blocked, not heavy.
+    run(&mut w, 1.0);
+    act(&mut w, target, Action::Skill3);
+    w.drain_events();
+    act(&mut w, knight, Action::Attack);
+    run(&mut w, 0.4);
+    let got = hits(&w.drain_events(), target);
+    assert_eq!(got.len(), 1);
+    assert_eq!(got[0].2, HIT_BLOCKED);
+}
+
+#[test]
+fn a_projectile_hit_carries_the_move_that_fired_it() {
+    let mut w = world();
+    let ranger = join(&mut w, ClassId::Ranger, 0.0, 0.0, 0.0);
+    let target = join(&mut w, ClassId::Knight, 0.0, 10.0, PI);
+    // Power Shot: heavy, and a projectile.
+    act(&mut w, ranger, Action::Skill1);
+    run(&mut w, 1.2);
+    let got = hits(&w.drain_events(), target);
+    assert_eq!(got.len(), 1);
+    assert_eq!(got[0].0, Some(ranger));
+    assert_eq!(got[0].1, Some(SkillRef::Class { class: ClassId::Ranger, slot: 1 }));
+    assert_eq!(got[0].2, HIT_HEAVY);
+}
+
+#[test]
+fn turret_and_trap_hits_name_the_deploying_skill() {
+    let mut w = world();
+    let engineer = join(&mut w, ClassId::Engineer, 0.0, 0.0, 0.0);
+    let target = join(&mut w, ClassId::Knight, 0.0, 10.0, 0.0);
+    act(&mut w, engineer, Action::Skill1);
+    run(&mut w, 2.0);
+    let got = hits(&w.drain_events(), target);
+    assert!(!got.is_empty());
+    assert!(got.iter().all(|h| h.0 == Some(engineer)
+        && h.1 == Some(SkillRef::Class { class: ClassId::Engineer, slot: 1 })
+        && h.2 == 0));
+}
+
+#[test]
+fn a_hit_from_someone_who_has_left_names_nobody() {
+    let mut w = world();
+    let engineer = join(&mut w, ClassId::Engineer, 0.0, 0.0, 0.0);
+    let target = join(&mut w, ClassId::Knight, 0.0, 10.0, 0.0);
+    act(&mut w, engineer, Action::Skill2);
+    run(&mut w, 0.35);
+    assert!(w.remove_player(engineer));
+    w.drain_events();
+    run(&mut w, 2.0);
+    let got = hits(&w.drain_events(), target);
+    assert!(!got.is_empty(), "the bomb still lands");
+    assert!(got.iter().all(|h| h.0.is_none() && h.1.is_none()), "{got:?}");
+}
+
+#[test]
+fn damage_from_the_world_names_nobody() {
+    let mut w = world();
+    let knight = join(&mut w, ClassId::Knight, 0.0, 0.0, 0.0);
+    w.strike(knight, 5.0);
+    assert_eq!(hits(&w.drain_events(), knight), vec![(None, None, 0, 5)]);
 }

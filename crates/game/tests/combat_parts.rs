@@ -125,3 +125,28 @@ fn arcs_novas_and_dashes_have_an_area_and_nothing_else_does() {
         assert_eq!(area(&def.effect), expected, "{}", def.name);
     }
 }
+
+#[test]
+fn exactly_the_listed_moves_are_heavy() {
+    let heavy: Vec<&str> = every_move().into_iter().filter(|d| d.heavy).map(|d| d.name).collect();
+    let mut expected = vec![
+        "Shield Bash",
+        "Whirlwind",
+        "Leap Chop",
+        "Spin",
+        "Dash Stab",
+        "Power Shot",
+        "Bomb",
+        "Fireball",
+        "Frost Nova",
+        "Smash",
+        "Cleave",
+        "Dark Slash",
+    ];
+    // Every monster special is heavy too.
+    expected.extend(MONSTERS.iter().filter_map(|m| m.special.as_ref()).map(|s| s.skill.name));
+    let mut heavy = heavy;
+    heavy.sort_unstable();
+    expected.sort_unstable();
+    assert_eq!(heavy, expected);
+}

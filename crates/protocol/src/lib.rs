@@ -367,6 +367,16 @@ pub const FLAG_STAGGERED: u16 = 256;
 /// Healing over time.
 pub const FLAG_REGEN: u16 = 512;
 
+/// Bits of `Event::Damage::flags`.
+/// The move that landed is a heavy one.
+pub const HIT_HEAVY: u8 = 1;
+/// The target was blocking.
+pub const HIT_BLOCKED: u8 = 2;
+/// This hit broke the target's poise and staggered it.
+pub const HIT_STAGGER: u8 = 4;
+/// This hit pushed the target back.
+pub const HIT_KNOCKBACK: u8 = 8;
+
 /// Something that happened once. Events are delivered reliably and in order.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export)]
@@ -382,8 +392,13 @@ pub enum Event {
         dir_x: f32,
         dir_z: f32,
     },
+    /// `attacker` and `source` are `None` for the world's own damage and for an attacker who has left the game.
     Damage {
         target: EntityId,
+        attacker: Option<EntityId>,
+        source: Option<SkillRef>,
+        /// Bitwise OR of the `HIT_*` constants.
+        flags: u8,
         amount: u16,
         x: f32,
         z: f32,
@@ -908,7 +923,16 @@ mod tests {
                     dir_x: 1.0,
                     dir_z: 0.0,
                 },
-                Event::Damage { target: 2, amount: 14, x: 1.0, z: 2.0 },
+                Event::Damage {
+                    target: 2,
+                    attacker: Some(1),
+                    source: Some(SkillRef::Class { class: ClassId::Knight, slot: 0 }),
+                    flags: HIT_HEAVY | HIT_BLOCKED,
+                    amount: 14,
+                    x: 1.0,
+                    z: 2.0,
+                },
+                Event::Damage { target: 2, attacker: None, source: None, flags: 0, amount: 3, x: 1.0, z: 2.0 },
                 Event::Died { id: 2, killer: Some(1) },
                 Event::Died { id: 3, killer: None },
                 Event::Shot {

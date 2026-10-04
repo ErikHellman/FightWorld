@@ -5,7 +5,7 @@ use fightworld_game::map::WorldMap;
 use fightworld_game::world::{MoveInput, RESPAWN_SECONDS, SPAWN_PROTECTION_SECONDS, World};
 use fightworld_protocol::{
     Action, Appearance, ClassId, DeployableKind, EntityId, EntityState, Event, FLAG_BLOCKING, FLAG_DEAD,
-    FLAG_PROTECTED, FLAG_REGEN, FLAG_ROOTED, FLAG_SLOWED, FLAG_STEALTH, FLAG_STUNNED,
+    FLAG_PROTECTED, FLAG_REGEN, FLAG_ROOTED, FLAG_SLOWED, FLAG_STEALTH, FLAG_STUNNED, SkillRef,
 };
 
 fn world() -> World {
@@ -67,7 +67,15 @@ fn melee_hits_what_is_in_front_after_the_windup() {
     assert_eq!(hp(&w, behind), max_hp(ClassId::Knight));
     assert_eq!(hp(&w, knight), max_hp(ClassId::Knight));
     let events = w.drain_events();
-    assert!(events.contains(&Event::Damage { target: front, amount: 14, x: 0.0, z: 2.0 }));
+    assert!(events.contains(&Event::Damage {
+        target: front,
+        attacker: Some(knight),
+        source: Some(SkillRef::Class { class: ClassId::Knight, slot: 0 }),
+        flags: 0,
+        amount: 14,
+        x: 0.0,
+        z: 2.0
+    }));
 }
 
 #[test]

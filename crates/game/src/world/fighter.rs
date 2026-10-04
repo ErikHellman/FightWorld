@@ -14,6 +14,13 @@ use crate::map::WorldMap;
 use crate::movement::{TICK_DT, sanitize_dir};
 use crate::tavern::in_room;
 
+/// The move a hit comes from, carried from the press to wherever its damage lands.
+#[derive(Clone, Copy)]
+pub(super) struct Blow {
+    pub skill: SkillRef,
+    pub heavy: bool,
+}
+
 /// Forced movement in progress.
 pub(super) struct Dash {
     pub dir_x: f32,
@@ -21,12 +28,14 @@ pub(super) struct Dash {
     pub speed: f32,
     pub left: f32,
     pub then: Option<&'static Effect>,
+    pub blow: Blow,
 }
 
 /// An action whose wind-up is still running.
 pub(super) struct Pending {
     pub left: f32,
     pub effect: &'static Effect,
+    pub blow: Blow,
 }
 
 /// Anything that fights: a player or a monster.
@@ -218,7 +227,7 @@ pub(super) fn begin(
         f.statuses.remove(StatusKind::Invulnerable);
     }
     f.action_facing = facing;
-    f.pending = Some(Pending { left: def.windup, effect: &def.effect });
+    f.pending = Some(Pending { left: def.windup, effect: &def.effect, blow: Blow { skill, heavy: def.heavy } });
     events.push(Event::Action {
         id,
         anim: def.anim,
@@ -267,11 +276,12 @@ pub(super) struct Job {
     pub z: f32,
     pub facing: f32,
     pub mult: f32,
+    pub blow: Blow,
 }
 
-pub(super) fn job(f: &Fighter, id: EntityId, effect: &'static Effect) -> Job {
+pub(super) fn job(f: &Fighter, id: EntityId, effect: &'static Effect, blow: Blow) -> Job {
     let enrage = if f.statuses.has(StatusKind::Enrage) { ENRAGE_FACTOR } else { 1.0 };
-    Job { owner: id, effect, x: f.x, z: f.z, facing: f.action_facing, mult: f.power * enrage }
+    Job { owner: id, effect, x: f.x, z: f.z, facing: f.action_facing, mult: f.power * enrage, blow }
 }
 
 /// Carries a dash along and lets a finished wind-up go off.
@@ -282,19 +292,19 @@ pub(super) fn advance_actions(f: &mut Fighter, id: EntityId, map: &WorldMap, job
         f.z = z;
         dash.left -= TICK_DT;
         if dash.left <= 1e-4 {
-            let then = dash.then;
+            let (then, blow) = (dash.then, dash.blow);
             f.dash = None;
             if let Some(effect) = then {
-                jobs.push(job(f, id, effect));
+                jobs.push(job(f, id, effect, blow));
             }
         }
     }
     if let Some(pending) = f.pending.as_mut() {
         pending.left -= TICK_DT;
         if pending.left <= 1e-4 {
-            let effect = pending.effect;
+            let (effect, blow) = (pending.effect, pending.blow);
             f.pending = None;
-            jobs.push(job(f, id, effect));
+            jobs.push(job(f, id, effect, blow));
         }
     }
 }

@@ -6,7 +6,7 @@ use common::{TestServer, character, dev_login, save_character};
 use fightworld_game::combat::defs::kit;
 use fightworld_game::tavern::TAVERN;
 use fightworld_protocol::{
-    Action, Body, ClassId, ClientMsg, EntityState, Event, FLAG_DEAD, InventoryView, ServerMsg, decode, encode,
+    Action, Body, ClassId, ClientMsg, EntityState, Event, FLAG_DEAD, InventoryView, ServerMsg, SkillRef, decode, encode,
 };
 use fightworld_server::config::Config;
 use futures_util::{SinkExt, StreamExt};
@@ -407,9 +407,12 @@ async fn a_shot_hurts_another_player_and_everyone_hears_about_it() {
         send(&mut mage, &aim).await;
         match recv(&mut mage).await {
             Some(ServerMsg::Events { events }) => {
-                heard_damage = events
-                    .iter()
-                    .any(|e| matches!(e, Event::Damage { target, amount: 13, .. } if *target == knight_id));
+                heard_damage = events.iter().any(|e| {
+                    matches!(e, Event::Damage { target, attacker, source, amount: 13, .. }
+                        if *target == knight_id
+                            && *attacker == Some(mage_id)
+                            && *source == Some(SkillRef::Class { class: ClassId::Mage, slot: 0 }))
+                });
             }
             Some(ServerMsg::Snapshot { you, .. }) => assert!(you.resource > 0.0),
             _ => {}

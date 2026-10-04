@@ -103,6 +103,16 @@ pub struct SkillDef {
     pub lock_move: f32,
     pub anim: Anim,
     pub effect: Effect,
+    /// Hits hard enough to show it: bigger numbers, shake, and later poise damage.
+    pub heavy: bool,
+}
+
+impl SkillDef {
+    /// The same move, marked heavy.
+    pub const fn heavy(mut self) -> SkillDef {
+        self.heavy = true;
+        self
+    }
 }
 
 pub struct ClassKit {
@@ -122,7 +132,7 @@ pub const fn skill(
     anim: Anim,
     effect: Effect,
 ) -> SkillDef {
-    SkillDef { name, cost, cooldown, windup, lock, lock_move, anim, effect }
+    SkillDef { name, cost, cooldown, windup, lock, lock_move, anim, effect, heavy: false }
 }
 
 pub const fn shot(kind: ProjectileKind, speed: f32, range: f32, radius: f32, damage: f32) -> Shot {
@@ -163,7 +173,8 @@ static KNIGHT: ClassKit = ClassKit {
             0.3,
             Anim::Stab,
             Effect::Arc { range: 2.8, half_angle: 0.87, damage: 10.0, stun: 1.2 },
-        ),
+        )
+        .heavy(),
         skill(
             "Whirlwind",
             35.0,
@@ -173,7 +184,8 @@ static KNIGHT: ClassKit = ClassKit {
             0.3,
             Anim::Spin,
             Effect::Nova { radius: 3.6, damage: 22.0, slow: None },
-        ),
+        )
+        .heavy(),
         skill(
             "Block",
             20.0,
@@ -205,8 +217,10 @@ static BARBARIAN: ClassKit = ClassKit {
                 invulnerable: false,
                 then: Some(&Effect::Nova { radius: 3.0, damage: 26.0, slow: None }),
             },
-        ),
-        skill("Spin", 30.0, 7.0, 0.25, 0.7, 0.5, Anim::Spin, Effect::Nova { radius: 3.8, damage: 20.0, slow: None }),
+        )
+        .heavy(),
+        skill("Spin", 30.0, 7.0, 0.25, 0.7, 0.5, Anim::Spin, Effect::Nova { radius: 3.8, damage: 20.0, slow: None })
+            .heavy(),
         skill(
             "War Cry",
             25.0,
@@ -233,7 +247,8 @@ static ROGUE: ClassKit = ClassKit {
             0.0,
             Anim::Stab,
             Effect::Dash { distance: 6.0, duration: 0.2, invulnerable: false, then: Some(&arc(3.0, 0.7, 24.0)) },
-        ),
+        )
+        .heavy(),
         skill(
             "Smoke Bomb",
             30.0,
@@ -270,7 +285,8 @@ static RANGER: ClassKit = ClassKit {
             0.2,
             Anim::Bow,
             one(Shot { pierce: true, ..shot(ProjectileKind::Arrow, 38.0, 34.0, 0.4, 32.0) }),
-        ),
+        )
+        .heavy(),
         skill(
             "Multi-shot",
             30.0,
@@ -308,7 +324,8 @@ static ENGINEER: ClassKit = ClassKit {
             0.5,
             Anim::Throw,
             one(Shot { explode: Some(3.5), ..shot(ProjectileKind::Bomb, 16.0, 14.0, 0.4, 24.0) }),
-        ),
+        )
+        .heavy(),
         skill(
             "Field Repair",
             35.0,
@@ -344,7 +361,8 @@ static MAGE: ClassKit = ClassKit {
             0.3,
             Anim::Cast,
             one(Shot { explode: Some(3.0), ..shot(ProjectileKind::Fireball, 18.0, 26.0, 0.5, 28.0) }),
-        ),
+        )
+        .heavy(),
         skill(
             "Frost Nova",
             30.0,
@@ -354,7 +372,8 @@ static MAGE: ClassKit = ClassKit {
             0.3,
             Anim::CastLong,
             Effect::Nova { radius: 5.0, damage: 12.0, slow: Some((0.5, 3.0)) },
-        ),
+        )
+        .heavy(),
         skill("Blink", 20.0, 8.0, 0.0, 0.15, 1.0, Anim::Cast, Effect::Teleport { distance: 9.0 }),
     ],
 };
