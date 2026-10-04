@@ -5,7 +5,7 @@ use std::f32::consts::TAU;
 use fightworld_protocol::{DeployableKind, EntityId, Event, HIT_BLOCKED, HIT_HEAVY};
 
 use super::fighter::{Blow, Dash, Fighter, Job};
-use super::{CORPSE_SECONDS, RESPAWN_SECONDS, SPAWN_PROTECTION_SECONDS, SPAWN_RADIUS, World};
+use super::{CORPSE_SECONDS, HEAL_REPORT_SECONDS, RESPAWN_SECONDS, SPAWN_PROTECTION_SECONDS, SPAWN_RADIUS, World};
 use crate::combat::defs::{
     BLOCK_FACTOR, Effect, MAX_RESOURCE, Shot, TRAP_DAMAGE, TRAP_RADIUS, TRAP_ROOT, TRAP_SECONDS, TURRET_INTERVAL,
     TURRET_RANGE, TURRET_SECONDS, TURRET_SHOT,
@@ -58,6 +58,25 @@ pub(super) struct Deployable {
 }
 
 impl World {
+    /// Tells clients about health regenerated, once a second and when the regeneration ends.
+    pub(super) fn report_healing(&mut self) {
+        for (&id, f) in &mut self.fighters {
+            if f.healed <= 0.0 {
+                continue;
+            }
+            f.heal_clock += TICK_DT;
+            let regenerating = f.alive() && f.statuses.has(StatusKind::Regen(0.0));
+            if f.heal_clock + 1e-4 >= HEAL_REPORT_SECONDS || !regenerating {
+                let amount = f.healed.round();
+                if amount >= 1.0 {
+                    self.events.push(Event::Healed { target: id, amount: amount as u16, x: f.x, z: f.z });
+                }
+                f.healed = 0.0;
+                f.heal_clock = 0.0;
+            }
+        }
+    }
+
     /// Living, damageable fighters other than `owner` that satisfy `reach`.
     fn targets(&self, owner: EntityId, reach: impl Fn(&Fighter) -> bool) -> Vec<EntityId> {
         self.fighters.iter().filter(|(id, f)| **id != owner && f.targetable() && reach(f)).map(|(&id, _)| id).collect()

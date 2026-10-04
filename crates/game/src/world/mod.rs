@@ -34,6 +34,8 @@ pub use drops::{DROP_SECONDS, Order, PICKUP_RANGE, POTION_COOLDOWN};
 pub use leaving::{LINGER_SECONDS, LOW_HEALTH, Progress};
 pub use monsters::WANDER_RADIUS;
 
+/// Healing over time is summed for this long into one `Healed` event.
+pub const HEAL_REPORT_SECONDS: f32 = 1.0;
 pub const MAX_QUEUED_INPUTS: usize = 10;
 pub const MAX_INPUTS_PER_TICK: usize = 3;
 /// Empty ticks tolerated before a player is shown as standing still.
@@ -274,6 +276,7 @@ impl World {
         }
         self.step_projectiles();
         self.step_deployables();
+        self.report_healing();
         self.step_drops();
         self.forget_old_damage();
         self.respawn_due();

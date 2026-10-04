@@ -50,6 +50,10 @@ pub(super) struct Fighter {
     pub power: f32,
     /// Resource regained per second.
     pub regen: f32,
+    /// Health regenerated and not yet reported.
+    pub healed: f32,
+    /// Seconds since that tally began.
+    pub heal_clock: f32,
     pub x: f32,
     pub z: f32,
     pub facing: f32,
@@ -83,6 +87,8 @@ impl Fighter {
             radius,
             power: 1.0,
             regen: RESOURCE_REGEN,
+            healed: 0.0,
+            heal_clock: 0.0,
             x: 0.0,
             z: 0.0,
             facing: 0.0,
@@ -123,7 +129,9 @@ impl Fighter {
             *cooldown = (*cooldown - dt).max(0.0);
         }
         self.lock = (self.lock - dt).max(0.0);
+        let before = self.hp;
         self.hp = (self.hp + self.statuses.tick(dt)).min(self.max_hp);
+        self.healed += self.hp - before;
         self.resource = (self.resource + self.regen * dt).min(MAX_RESOURCE);
     }
 

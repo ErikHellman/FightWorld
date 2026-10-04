@@ -3,10 +3,11 @@
 use std::f32::consts::PI;
 
 use fightworld_game::combat::defs::{DODGE, kit};
+use fightworld_game::items::defs::find;
 use fightworld_game::map::WorldMap;
-use fightworld_game::world::{MoveInput, World};
+use fightworld_game::world::{MoveInput, Order, World};
 use fightworld_protocol::{
-    Action, Appearance, Area, ClassId, EntityId, Event, HIT_BLOCKED, HIT_HEAVY, MonsterKind, SkillRef,
+    Action, Appearance, Area, ClassId, EntityId, Event, HIT_BLOCKED, HIT_HEAVY, MonsterKind, PotionKind, SkillRef,
 };
 
 fn world() -> World {
@@ -213,4 +214,60 @@ fn damage_from_the_world_names_nobody() {
     let knight = join(&mut w, ClassId::Knight, 0.0, 0.0, 0.0);
     w.strike(knight, 5.0);
     assert_eq!(hits(&w.drain_events(), knight), vec![(None, None, 0, 5)]);
+}
+
+/// The `Healed` amounts `who` received.
+fn heals(events: &[Event], who: EntityId) -> Vec<u16> {
+    events
+        .iter()
+        .filter_map(|e| match *e {
+            Event::Healed { target, amount, .. } if target == who => Some(amount),
+            _ => None,
+        })
+        .collect()
+}
+
+fn hp(w: &World, id: EntityId) -> u16 {
+    w.states().into_iter().find(|s| s.id == id).unwrap().hp
+}
+
+#[test]
+fn regeneration_is_reported_about_once_a_second_and_adds_up() {
+    let mut w = world();
+    let druid = join(&mut w, ClassId::Druid, 0.0, 0.0, 0.0);
+    w.strike(druid, 70.0);
+    let before = hp(&w, druid);
+    w.drain_events();
+    // Healing Bloom: 9 a second for 5 seconds.
+    act(&mut w, druid, Action::Skill3);
+    let mut got = Vec::new();
+    for _ in 0..(7.0 / 0.05) as u32 {
+        w.tick();
+        got.extend(heals(&w.drain_events(), druid));
+    }
+    let total: u32 = got.iter().map(|&a| u32::from(a)).sum();
+    assert_eq!(total, u32::from(hp(&w, druid) - before));
+    // One report per HEAL_REPORT_SECONDS of the 5-second bloom, and possibly one for the tail.
+    assert!((5..=6).contains(&got.len()), "{got:?}");
+}
+
+#[test]
+fn regeneration_at_full_health_reports_nothing() {
+    let mut w = world();
+    let druid = join(&mut w, ClassId::Druid, 0.0, 0.0, 0.0);
+    act(&mut w, druid, Action::Skill3);
+    run(&mut w, 6.0);
+    assert!(heals(&w.drain_events(), druid).is_empty());
+}
+
+#[test]
+fn a_potion_reports_what_it_healed() {
+    let mut w = world();
+    let knight = join(&mut w, ClassId::Knight, 0.0, 0.0, 0.0);
+    w.give(knight, find("health_potion").unwrap(), 1);
+    w.strike(knight, 20.0);
+    w.drain_events();
+    w.order(knight, Order::UsePotion(PotionKind::Health));
+    // A 50 potion, but only 20 were missing.
+    assert_eq!(heals(&w.drain_events(), knight), vec![20]);
 }

@@ -403,6 +403,13 @@ pub enum Event {
         x: f32,
         z: f32,
     },
+    /// Health came back: a potion, or healing over time summed over about a second.
+    Healed {
+        target: EntityId,
+        amount: u16,
+        x: f32,
+        z: f32,
+    },
     Died {
         id: EntityId,
         killer: Option<EntityId>,
@@ -933,6 +940,7 @@ mod tests {
                     z: 2.0,
                 },
                 Event::Damage { target: 2, attacker: None, source: None, flags: 0, amount: 3, x: 1.0, z: 2.0 },
+                Event::Healed { target: 2, amount: 9, x: 1.0, z: 2.0 },
                 Event::Died { id: 2, killer: Some(1) },
                 Event::Died { id: 3, killer: None },
                 Event::Shot {

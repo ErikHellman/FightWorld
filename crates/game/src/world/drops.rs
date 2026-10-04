@@ -219,7 +219,14 @@ impl World {
         }
         let Some(amount) = pilot.inventory.take_potion(kind) else { return };
         match kind {
-            PotionKind::Health => f.hp = (f.hp + amount).min(f.max_hp),
+            PotionKind::Health => {
+                let before = f.hp;
+                f.hp = (f.hp + amount).min(f.max_hp);
+                let healed = (f.hp - before).round();
+                if healed >= 1.0 {
+                    self.events.push(Event::Healed { target: id, amount: healed as u16, x: f.x, z: f.z });
+                }
+            }
             PotionKind::Resource => f.resource = (f.resource + amount).min(MAX_RESOURCE),
         }
         pilot.potion_cooldown = POTION_COOLDOWN;
