@@ -222,7 +222,7 @@ static KNIGHT: ClassKit = ClassKit {
             },
         )
         .heavy()
-        .hits(80.0, 2.0),
+        .hits(80.0, 2.24),
         skill(
             "Whirlwind",
             35.0,
@@ -234,7 +234,7 @@ static KNIGHT: ClassKit = ClassKit {
             Effect::Nova { radius: 3.6, damage: 22.0, slow: None },
         )
         .heavy()
-        .hits(70.0, 3.0),
+        .hits(70.0, 2.64),
         skill(
             "Block",
             20.0,
@@ -270,7 +270,7 @@ static BARBARIAN: ClassKit = ClassKit {
             },
         )
         .heavy()
-        .hits(90.0, 2.5),
+        .hits(100.0, 2.5),
         skill("Spin", 30.0, 7.0, 0.25, 0.7, 0.5, Anim::Spin, Effect::Nova { radius: 3.8, damage: 20.0, slow: None })
             .heavy()
             .hits(70.0, 3.0),
@@ -309,7 +309,7 @@ static ROGUE: ClassKit = ClassKit {
             },
         )
         .heavy()
-        .hits(70.0, 1.5),
+        .hits(78.4, 1.5),
         skill(
             "Smoke Bomb",
             30.0,
@@ -338,7 +338,7 @@ static RANGER: ClassKit = ClassKit {
     max_hp: 88.0,
     poise: 100.0,
     attack: skill("Shoot", 0.0, 0.8, 0.3, 0.5, 0.5, Anim::Bow, one(shot(ProjectileKind::Arrow, 30.0, 28.0, 0.3, 13.0)))
-        .hits(20.0, 0.0),
+        .hits(25.0, 0.0),
     skills: [
         skill(
             "Power Shot",
@@ -351,7 +351,7 @@ static RANGER: ClassKit = ClassKit {
             one(Shot { pierce: true, ..shot(ProjectileKind::Arrow, 38.0, 34.0, 0.4, 32.0) }),
         )
         .heavy()
-        .hits(80.0, 2.0),
+        .hits(100.0, 2.0),
         skill(
             "Multi-shot",
             30.0,
@@ -381,7 +381,7 @@ static ENGINEER: ClassKit = ClassKit {
         Anim::Gun,
         Effect::Shots { count: 5, spread: 0.21, shot: shot(ProjectileKind::Pellet, 26.0, 12.0, 0.25, 5.0) },
     )
-    .hits(5.0, 0.0),
+    .hits(6.0, 0.0),
     skills: [
         skill("Deploy Turret", 40.0, 18.0, 0.3, 0.5, 0.3, Anim::Throw, Effect::Deploy { kind: DeployableKind::Turret })
             .hits(10.0, 0.0),
@@ -396,7 +396,7 @@ static ENGINEER: ClassKit = ClassKit {
             one(Shot { explode: Some(3.5), ..shot(ProjectileKind::Bomb, 16.0, 14.0, 0.4, 24.0) }),
         )
         .heavy()
-        .hits(80.0, 3.0),
+        .hits(80.0, 3.75),
         skill(
             "Field Repair",
             35.0,
@@ -423,7 +423,7 @@ static MAGE: ClassKit = ClassKit {
         Anim::Cast,
         one(shot(ProjectileKind::Bolt, 22.0, 24.0, 0.5, 13.0)),
     )
-    .hits(25.0, 0.0),
+    .hits(20.0, 0.0),
     skills: [
         skill(
             "Fireball",
@@ -466,7 +466,7 @@ static DRUID: ClassKit = ClassKit {
         Anim::Cast,
         one(shot(ProjectileKind::Thorn, 20.0, 22.0, 0.4, 12.0)),
     )
-    .hits(25.0, 0.0),
+    .hits(30.0, 0.0),
     skills: [
         skill(
             "Thorn Volley",

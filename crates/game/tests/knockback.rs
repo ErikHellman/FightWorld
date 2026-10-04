@@ -2,6 +2,7 @@
 
 use std::f32::consts::PI;
 
+use fightworld_game::combat::defs::kit;
 use fightworld_game::map::WorldMap;
 use fightworld_game::tavern::TAVERN;
 use fightworld_game::world::{MoveInput, World};
@@ -154,12 +155,13 @@ fn shots_push_along_their_flight_and_blasts_away_from_their_centre() {
     let engineer = join(&mut w, ClassId::Engineer, 60.0, 0.0, 0.0);
     let struck = join(&mut w, ClassId::Knight, 60.0, 10.0, 0.0);
     let beside = join(&mut w, ClassId::Knight, 62.0, 10.0, 0.0);
-    // The bomb bursts on the knight it strikes and pushes 3 m.
+    // The bomb bursts on the knight it strikes: it pushes that one along its flight, the other away from the burst.
+    let push = kit(ClassId::Engineer).skills[1].knockback;
     act(&mut w, engineer, Action::Skill2);
     run(&mut w, 1.5);
-    assert!((state(&w, struck).z - 13.0).abs() < 0.05, "struck pushed to {}", state(&w, struck).z);
+    assert!((state(&w, struck).z - (10.0 + push)).abs() < 0.05, "struck pushed to {}", state(&w, struck).z);
     let b = state(&w, beside);
-    assert!((b.x - 65.0).abs() < 0.05 && (b.z - 10.0).abs() < 1e-3, "beside pushed to {}, {}", b.x, b.z);
+    assert!((b.x - (62.0 + push)).abs() < 0.05 && (b.z - 10.0).abs() < 1e-3, "beside pushed to {}, {}", b.x, b.z);
 }
 
 #[test]
