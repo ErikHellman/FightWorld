@@ -97,11 +97,13 @@ pub enum Effect {
         spread: f32,
         shot: Shot,
     },
-    /// Forced movement, optionally untouchable, optionally ending in another effect.
+    /// Forced movement, optionally untouchable, optionally ending early at the first fighter in the
+    /// way, optionally ending in another effect.
     Dash {
         distance: f32,
         duration: f32,
         invulnerable: bool,
+        stops_at_foe: bool,
         then: Option<&'static Effect>,
     },
     Teleport {
@@ -195,7 +197,7 @@ pub static DODGE: SkillDef = skill(
     0.25,
     0.0,
     Anim::Dodge,
-    Effect::Dash { distance: 5.0, duration: 0.25, invulnerable: true, then: None },
+    Effect::Dash { distance: 5.0, duration: 0.25, invulnerable: true, stops_at_foe: false, then: None },
 );
 
 static KNIGHT: ClassKit = ClassKit {
@@ -211,7 +213,13 @@ static KNIGHT: ClassKit = ClassKit {
             0.5,
             0.3,
             Anim::Stab,
-            Effect::Arc { range: 2.8, half_angle: 0.87, damage: 10.0, stun: 1.2 },
+            Effect::Dash {
+                distance: 5.0,
+                duration: 0.2,
+                invulnerable: false,
+                stops_at_foe: true,
+                then: Some(&Effect::Arc { range: 2.8, half_angle: 0.87, damage: 10.0, stun: 1.2 }),
+            },
         )
         .heavy()
         .hits(80.0, 2.0),
@@ -257,6 +265,7 @@ static BARBARIAN: ClassKit = ClassKit {
                 distance: 7.0,
                 duration: 0.3,
                 invulnerable: false,
+                stops_at_foe: false,
                 then: Some(&Effect::Nova { radius: 3.0, damage: 26.0, slow: None }),
             },
         )
@@ -291,7 +300,13 @@ static ROGUE: ClassKit = ClassKit {
             0.4,
             0.0,
             Anim::Stab,
-            Effect::Dash { distance: 6.0, duration: 0.2, invulnerable: false, then: Some(&arc(3.0, 0.7, 24.0)) },
+            Effect::Dash {
+                distance: 6.0,
+                duration: 0.2,
+                invulnerable: false,
+                stops_at_foe: false,
+                then: Some(&arc(3.0, 0.7, 24.0)),
+            },
         )
         .heavy()
         .hits(70.0, 1.5),

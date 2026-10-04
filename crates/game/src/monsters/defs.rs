@@ -366,7 +366,13 @@ pub static MONSTERS: [MonsterDef; 11] = [
                 0.5,
                 0.0,
                 Anim::Chop,
-                Effect::Dash { distance: 6.0, duration: 0.3, invulnerable: false, then: Some(&arc(2.6, 0.9, 12.0)) },
+                Effect::Dash {
+                    distance: 6.0,
+                    duration: 0.3,
+                    invulnerable: false,
+                    stops_at_foe: false,
+                    then: Some(&arc(2.6, 0.9, 12.0)),
+                },
             )
             .heavy()
             .hits(80.0, 2.0),

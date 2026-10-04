@@ -4,7 +4,7 @@ use std::f32::consts::TAU;
 
 use fightworld_protocol::{Body, EntityId, MonsterKind, SkillRef};
 
-use super::fighter::{Fighter, Job, Start, advance_actions, begin};
+use super::fighter::{Fighter, Job, Start, advance_actions, begin, charge_obstacles};
 use super::{Roster, World};
 use crate::combat::poise::Poise;
 use crate::combat::status::StatusKind;
@@ -197,6 +197,7 @@ impl World {
         // Where the target stands and how far its edge is.
         let aim = target.and_then(|t| self.fighters.get(&t)).map(|t| (t.x, t.z, (t.x - x).hypot(t.z - z) - t.radius));
         let push = self.crowding(id, x, z, radius);
+        let obstacles = charge_obstacles(&self.fighters, id);
 
         let World { map, fighters, brains, events, rng, .. } = self;
         let (Some(f), Some(brain)) = (fighters.get_mut(&id), brains.get_mut(&id)) else { return };
@@ -232,7 +233,7 @@ impl World {
                 }
             }
         }
-        advance_actions(f, id, map, jobs);
+        advance_actions(f, id, map, &obstacles, jobs);
     }
 
     /// Takes away monsters that have lain dead long enough.

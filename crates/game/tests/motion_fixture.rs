@@ -1,4 +1,4 @@
-//! The shared motion fixture: how the server moves a player through rolls, leaps, blinks, locks
+//! The shared motion fixture: how the server moves a player through rolls, leaps, a charge, blinks, locks
 //! and a buffered press, tick by tick. client/src/game/motion.test.ts replays it through the
 //! client's predictor and must land within 0.01 m. Regenerate with UPDATE_FIXTURES=1 after an
 //! intended rule change.
@@ -57,6 +57,7 @@ fn scenarios() -> Vec<Scenario> {
         scenario("dodge at the world's edge", Ranger, 57.0, 0.0, vec![press(E, E, dodge), walk(10, E, E)]),
         scenario("leap chop", Barbarian, 20.0, -20.0, vec![press(STILL, N, leap_or_stab), walk(16, N, N)]),
         scenario("dash stab", Rogue, 20.0, 0.0, vec![press(STILL, E, leap_or_stab), walk(14, N, E)]),
+        scenario("shield bash charge", Knight, -30.0, -30.0, vec![press(STILL, N, Action::Skill1), walk(14, N, N)]),
         scenario("blink in the open", Mage, -20.0, 20.0, vec![press(STILL, E, blink), walk(6, E, E)]),
         scenario("blink into a rock", Mage, 0.0, 0.0, vec![press(STILL, N, blink), walk(6, STILL, N)]),
         scenario("walk slowed by a swing", Knight, -30.0, 10.0, vec![press(E, E, attack), walk(14, E, E)]),

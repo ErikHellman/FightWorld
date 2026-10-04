@@ -174,8 +174,8 @@ fn a_stun_interrupts_a_windup_and_a_dash() {
     let leaper = join(&mut w, ClassId::Barbarian, 50.0, -6.0, 0.0);
     let guard = join(&mut w, ClassId::Knight, 50.0, 2.0, PI);
     act(&mut w, leaper, Action::Skill1);
-    // Timed so the bash lands while the leaper is in the air and already within reach.
-    run(&mut w, 0.1);
+    // Timed so the charge meets the leaper in the air (its fifth of six steps) and the bash lands first.
+    run(&mut w, 0.05);
     act(&mut w, guard, Action::Skill1);
     run(&mut w, 1.0);
     assert_eq!(hp(&w, guard), max_hp(ClassId::Knight));
@@ -688,4 +688,46 @@ fn kit_info_lists_attack_three_skills_and_dodge() {
     let mut w = world();
     let mage = join(&mut w, ClassId::Mage, 0.0, 0.0, 0.0);
     assert_eq!(w.info(mage).unwrap().max_hp, 90);
+}
+
+#[test]
+fn shield_bash_charges_and_stops_at_the_first_foe_in_its_way() {
+    let mut w = world();
+    // In the open it runs its full 5 m.
+    let lone = join(&mut w, ClassId::Knight, 50.0, 0.0, 0.0);
+    act(&mut w, lone, Action::Skill1);
+    run(&mut w, 0.6);
+    assert!((state(&w, lone).z - 5.0).abs() < 0.05, "charged to {}", state(&w, lone).z);
+
+    // A foe 4 m ahead stops it a body's width short, and takes the bash.
+    let knight = join(&mut w, ClassId::Knight, 0.0, 0.0, 0.0);
+    let mage = join(&mut w, ClassId::Mage, 0.0, 4.0, PI);
+    act(&mut w, knight, Action::Skill1);
+    run(&mut w, 0.4);
+    assert!((state(&w, knight).z - 3.0).abs() < 0.05, "stopped at {}", state(&w, knight).z);
+    assert!(has(&w, mage, FLAG_STUNNED));
+    assert_eq!(hp(&w, mage), 90 - 10);
+}
+
+#[test]
+fn shield_bash_hits_a_foe_already_at_arms_length() {
+    let mut w = world();
+    let knight = join(&mut w, ClassId::Knight, 0.0, 0.0, 0.0);
+    let barbarian = join(&mut w, ClassId::Barbarian, 0.0, 1.5, PI);
+    act(&mut w, knight, Action::Skill1);
+    run(&mut w, 0.4);
+    assert!(state(&w, knight).z < 0.6, "ran on to {}", state(&w, knight).z);
+    assert!(has(&w, barbarian, FLAG_STUNNED));
+    assert_eq!(hp(&w, barbarian), max_hp(ClassId::Barbarian) - 10);
+}
+
+#[test]
+fn shield_bash_passes_those_beside_its_path() {
+    let mut w = world();
+    let knight = join(&mut w, ClassId::Knight, 0.0, 0.0, 0.0);
+    let aside = join(&mut w, ClassId::Mage, 2.0, 2.5, 0.0);
+    act(&mut w, knight, Action::Skill1);
+    run(&mut w, 0.6);
+    assert!((state(&w, knight).z - 5.0).abs() < 0.05, "stopped at {}", state(&w, knight).z);
+    assert_eq!(hp(&w, aside), 90, "the arc at the end of the charge is past them");
 }

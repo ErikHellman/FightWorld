@@ -112,12 +112,13 @@ impl World {
                     self.fire(owner, shot, x + dir_x * MUZZLE, z + dir_z * MUZZLE, facing + offset, mult, blow);
                 }
             }
-            Effect::Dash { distance, duration, invulnerable, then } => {
+            Effect::Dash { distance, duration, invulnerable, stops_at_foe, then } => {
                 let Some(f) = self.fighters.get_mut(&owner) else { return };
                 if !f.alive() || f.statuses.has(StatusKind::Root) {
                     return;
                 }
-                f.dash = Some(Dash { dir_x, dir_z, speed: distance / duration, left: duration, then, blow });
+                f.dash =
+                    Some(Dash { dir_x, dir_z, speed: distance / duration, left: duration, stops_at_foe, then, blow });
                 if invulnerable {
                     f.statuses.add(StatusKind::Invulnerable, duration + 0.1);
                 }

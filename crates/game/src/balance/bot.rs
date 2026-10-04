@@ -99,6 +99,8 @@ fn fits(effect: &Effect, distance: f32, health: f32) -> bool {
         Effect::Arc { range, .. } => distance <= range,
         Effect::Nova { radius, .. } => distance <= radius,
         Effect::Shots { shot, .. } => distance <= shot.range * 0.9,
+        // A charge that stops at its foe lands from any range it reaches; another dash needs room.
+        Effect::Dash { distance: reach, stops_at_foe: true, .. } => distance <= reach + 1.0,
         Effect::Dash { distance: reach, .. } => (3.0..=reach + 1.0).contains(&distance),
         Effect::Teleport { .. } => distance < 4.0,
         Effect::SelfStatus { kind, .. } => match kind {

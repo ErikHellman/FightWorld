@@ -1,5 +1,7 @@
 //! One fighter: the state players and monsters share, and how their actions start and run.
 
+use std::collections::BTreeMap;
+
 use fightworld_protocol::{
     Action, Body, EntityId, EntityInfo, EntityState, Event, FLAG_BLOCKING, FLAG_DEAD, FLAG_ENRAGED, FLAG_PROTECTED,
     FLAG_REGEN, FLAG_ROOTED, FLAG_SLOWED, FLAG_STAGGERED, FLAG_STEALTH, FLAG_STUNNED, HIT_KNOCKBACK, HIT_STAGGER,
@@ -11,6 +13,7 @@ use crate::combat::defs::{
     BLOCK_FACTOR, BLOCK_KNOCKBACK_FACTOR, DODGE, ENRAGE_FACTOR, Effect, KNOCKBACK_SECONDS, MAX_RESOURCE,
     RESOURCE_REGEN, SKILL_UNLOCK_LEVELS, SLOT_DODGE, SkillDef, area, kit,
 };
+use crate::combat::geometry::first_contact;
 use crate::combat::poise::Poise;
 use crate::combat::status::{StatusKind, Statuses};
 use crate::map::WorldMap;
@@ -66,6 +69,8 @@ pub(super) struct Dash {
     pub dir_z: f32,
     pub speed: f32,
     pub left: f32,
+    /// Ends at the first fighter in the way.
+    pub stops_at_foe: bool,
     pub then: Option<&'static Effect>,
     pub blow: Blow,
 }
@@ -382,15 +387,39 @@ pub(super) fn carry_knock(f: &mut Fighter, map: &WorldMap) {
     }
 }
 
-/// Carries a push and a dash along and lets a finished wind-up go off.
-pub(super) fn advance_actions(f: &mut Fighter, id: EntityId, map: &WorldMap, jobs: &mut Vec<Job>) {
+/// What a charging fighter could run into: everyone else it could hit, as (x, z, radius), where
+/// they stand now. Empty unless `id` is on a dash that stops at a foe.
+pub(super) fn charge_obstacles(fighters: &BTreeMap<EntityId, Fighter>, id: EntityId) -> Vec<(f32, f32, f32)> {
+    let charging = fighters.get(&id).and_then(|f| f.dash.as_ref()).is_some_and(|d| d.stops_at_foe);
+    if !charging {
+        return Vec::new();
+    }
+    fighters.iter().filter(|(other, f)| **other != id && f.targetable()).map(|(_, f)| (f.x, f.z, f.radius)).collect()
+}
+
+/// Carries a push and a dash along and lets a finished wind-up go off. A charge ends at the first of
+/// `obstacles` in its way.
+pub(super) fn advance_actions(
+    f: &mut Fighter,
+    id: EntityId,
+    map: &WorldMap,
+    obstacles: &[(f32, f32, f32)],
+    jobs: &mut Vec<Job>,
+) {
     carry_knock(f, map);
     if let Some(dash) = f.dash.as_mut() {
-        let (x, z) = map.step_with(f.x, f.z, dash.dir_x, dash.dir_z, dash.speed, TICK_DT, f.radius);
+        let contact = if dash.stops_at_foe {
+            first_contact(f.x, f.z, dash.dir_x, dash.dir_z, dash.speed * TICK_DT, f.radius, obstacles)
+        } else {
+            None
+        };
+        // A full step keeps the dash's own arithmetic, which the client mirrors.
+        let speed = contact.map_or(dash.speed, |s| s / TICK_DT);
+        let (x, z) = map.step_with(f.x, f.z, dash.dir_x, dash.dir_z, speed, TICK_DT, f.radius);
         f.x = x;
         f.z = z;
         dash.left -= TICK_DT;
-        if dash.left <= 1e-4 {
+        if contact.is_some() || dash.left <= 1e-4 {
             let (then, blow) = (dash.then, dash.blow);
             f.dash = None;
             if let Some(effect) = then {

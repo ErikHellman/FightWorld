@@ -26,7 +26,7 @@ use crate::rng::Rng;
 use crate::weather::Weather;
 use combat::{Deployable, Projectile};
 use drops::GroundDrop;
-use fighter::{Fighter, Job, Start, advance_actions, carry_knock, start_action};
+use fighter::{Fighter, Job, Start, advance_actions, carry_knock, charge_obstacles, start_action};
 use monsters::Brain;
 use progression::DamageLog;
 
@@ -288,6 +288,7 @@ impl World {
     }
 
     fn step_player(&mut self, id: EntityId, jobs: &mut Vec<Job>) {
+        let obstacles = charge_obstacles(&self.fighters, id);
         let World { map, fighters, pilots, events, .. } = self;
         let (Some(f), Some(pilot)) = (fighters.get_mut(&id), pilots.get_mut(&id)) else { return };
 
@@ -357,7 +358,7 @@ impl World {
                 f.moving = false;
             }
         }
-        advance_actions(f, id, map, jobs);
+        advance_actions(f, id, map, &obstacles, jobs);
         inn::use_door(f);
     }
 

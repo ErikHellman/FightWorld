@@ -1,7 +1,7 @@
 use std::f32::consts::{FRAC_PI_2, PI};
 
 use fightworld_game::combat::defs::{DASH_AREA_WIDTH, DODGE, Effect, MAX_RESOURCE, SkillDef, area, kit};
-use fightworld_game::combat::geometry::in_arc;
+use fightworld_game::combat::geometry::{first_contact, in_arc};
 use fightworld_game::combat::poise::{LONG_STAGGER_SECONDS, Poise, STAGGER_IMMUNITY_SECONDS, STAGGER_SECONDS};
 use fightworld_game::combat::status::{STAGGER_SPEED, StatusKind, Statuses};
 use fightworld_game::monsters::defs::{LootTier, MONSTERS, pushed, stagger_seconds};
@@ -279,4 +279,24 @@ fn a_stagger_slows_to_a_crawl() {
     assert_eq!(s.speed_factor(), STAGGER_SPEED);
     s.add(StatusKind::Slow(0.5), 1.0);
     assert_eq!(s.speed_factor(), STAGGER_SPEED, "the stronger slow wins");
+}
+
+#[test]
+fn a_charge_meets_the_first_body_ahead_of_it() {
+    // A body 4 m ahead along +Z: two radii of 0.5 touch 1 m short of it.
+    assert_eq!(first_contact(0.0, 0.0, 0.0, 1.0, 5.0, 0.5, &[(0.0, 4.0, 0.5)]), Some(3.0));
+    // The nearer of two.
+    let two = [(0.0, 4.0, 0.5), (0.2, 2.5, 0.5)];
+    let s = first_contact(0.0, 0.0, 0.0, 1.0, 5.0, 0.5, &two).unwrap();
+    assert!((s - (2.5 - (1.0f32 - 0.04).sqrt())).abs() < 1e-5, "{s}");
+    // Already touching, ahead: it stops at once.
+    assert_eq!(first_contact(0.0, 0.0, 0.0, 1.0, 5.0, 0.5, &[(0.0, 0.8, 0.5)]), Some(0.0));
+}
+
+#[test]
+fn a_charge_passes_bodies_beside_behind_and_beyond_it() {
+    assert_eq!(first_contact(0.0, 0.0, 0.0, 1.0, 5.0, 0.5, &[(1.2, 3.0, 0.5)]), None, "beside");
+    assert_eq!(first_contact(0.0, 0.0, 0.0, 1.0, 5.0, 0.5, &[(0.0, -0.8, 0.5)]), None, "behind, even touching");
+    assert_eq!(first_contact(0.0, 0.0, 0.0, 1.0, 1.25, 0.5, &[(0.0, 4.0, 0.5)]), None, "beyond this step");
+    assert_eq!(first_contact(0.0, 0.0, 0.0, 1.0, 5.0, 0.5, &[]), None);
 }
