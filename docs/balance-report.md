@@ -81,7 +81,7 @@ Alone, and in a party of 3 of one class. Each cell: the outcome, seconds, and th
 | Class | Skeleton Golem, 12, alone | party | Skeleton Golem, 24, alone | party | Black Knight, 12, alone | party | Black Knight, 24, alone | party |
 |---|---|---|---|---|---|---|---|---|
 | Knight | lost · 30 s · 24% | won · 44 s · 0% | lost · 34 s · 15% | won · 46 s · 0% | lost · 20 s · 57% | won · 42 s · 0% | lost · 20 s · 57% | won · 46 s · 0% |
-| Barbarian | lost · 21 s · 36% | won · 34 s · 0% | lost · 23 s · 28% | lost · 34 s · 0% | lost · 13 s · 65% | lost · 27 s · 68% | lost · 15 s · 63% | lost · 27 s · 69% |
+| Barbarian | lost · 21 s · 36% | won · 34 s · 0% | lost · 23 s · 28% | lost · 34 s · <1% | lost · 13 s · 65% | lost · 27 s · 68% | lost · 15 s · 63% | lost · 27 s · 69% |
 | Rogue | lost · 19 s · 34% | lost · 27 s · 29% | lost · 21 s · 32% | lost · 27 s · 37% | lost · 13 s · 63% | lost · 23 s · 47% | lost · 14 s · 61% | lost · 26 s · 42% |
 | Ranger | won · 38 s · 0% | won · 16 s · 0% | won · 40 s · 0% | won · 17 s · 0% | won · 44 s · 0% | won · 20 s · 0% | won · 46 s · 0% | won · 21 s · 0% |
 | Engineer | won · 27 s · 0% | won · 10 s · 0% | won · 29 s · 0% | won · 11 s · 0% | won · 33 s · 0% | won · 14 s · 0% | won · 34 s · 0% | won · 14 s · 0% |

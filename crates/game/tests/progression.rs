@@ -4,7 +4,7 @@ use fightworld_game::combat::defs::kit;
 use fightworld_game::items::defs::{starter_offhand, starter_weapon};
 use fightworld_game::map::WorldMap;
 use fightworld_game::monsters::defs::MAX_LEVEL;
-use fightworld_game::progress::{LEVEL_CAP, player_max_hp};
+use fightworld_game::progress::{LEVEL_CAP, player_max_hp, xp_to_next};
 use fightworld_game::world::{MoveInput, World};
 use fightworld_protocol::{Action, Appearance, ClassId, EntityId, EntityState, Event, MonsterKind};
 
@@ -139,14 +139,19 @@ fn old_damage_is_forgotten_after_thirty_quiet_seconds() {
 
 #[test]
 fn full_health_shows_as_the_maximum_when_the_maximum_has_a_fraction() {
+    let (class, at) = ClassId::ALL
+        .into_iter()
+        .flat_map(|class| (1..=LEVEL_CAP).map(move |at| (class, at)))
+        .find(|&(class, at)| player_max_hp(class, at).fract() >= 0.5)
+        .expect("some class and level has a maximum health with a fraction of .5 or more; the case needs one");
+    let max = player_max_hp(class, at);
     let mut w = world();
-    let knight = join(&mut w, ClassId::Knight, 0.0, 0.0, 0.0);
-    w.grant_xp(knight, 100);
-    let max = player_max_hp(ClassId::Knight, 2);
-    assert!(max.fract() >= 0.5, "the case needs a maximum like {max} that rounds up");
-    let shown = w.info(knight).unwrap().max_hp;
-    assert_eq!(shown, max.round() as u16);
-    assert_eq!(state(&w, knight).hp, shown, "full health is the whole bar");
+    let fighter = join(&mut w, class, 0.0, 0.0, 0.0);
+    w.grant_xp(fighter, (1..at).map(xp_to_next).sum());
+    assert_eq!(level(&w, fighter), at);
+    let shown = w.info(fighter).unwrap().max_hp;
+    assert_eq!(shown, max.round() as u16, "{class:?} at level {at}, maximum {max}");
+    assert_eq!(state(&w, fighter).hp, shown, "full health is the whole bar");
 }
 
 #[test]

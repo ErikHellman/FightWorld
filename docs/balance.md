@@ -27,7 +27,7 @@ The first report, before any tuning, re-derived after party fighters learnt to s
 - **Elites: out, on health lost.** Every class wins at least 2 of 3 (Rogue at level 3 is the only miss). Median health lost is under 20% for Mage and Druid at every level (0–1%), for Ranger at levels 12 and 24 (19%, 18%), and for Engineer at levels 12 and 24 (18%, 17%). Knight, Barbarian and Rogue are in (32–59%); Ranger and Engineer are in at level 3 (22%, 20%).
 - **Bosses alone: in.** Four classes win alone (Ranger, Engineer, Mage, Druid) against each of Skeleton Golem 12, Skeleton Golem 24, Black Knight 12 and Black Knight 24. Knight, Barbarian and Rogue lose every one, so no melee class wins alone.
 - **Bosses in a party of 3: out, against Black Knight only.** Party members now keep apart and hold back attacks that would hit an ally. Against Skeleton Golem at 12 and at 24, 5 classes win (Knight, Ranger, Engineer, Mage, Druid): in. Against Black Knight at 12 and 24, 4 classes win (Ranger, Engineer, Mage, Druid): out, the target is at least 5. Knight (boss left with 51%) and Barbarian and Rogue lose there. Before the party fighters spread out, 4 classes won against Skeleton Golem and 3 against Black Knight, and the three melee classes fell in 2–5 s with the members killing each other.
-- **Levelling: in.** Level 6 in 0.4 h (about 25 min, band 15–45 min), level 15 in 1.8 h (band 1.5–5 h), level 30 in 5.2 h (band 5–20 h, near the floor). The report prints hours; the minutes are 0.4 h × 60.
+- **Levelling: in.** Level 6 in 0.4 h (about 24 min, band 15–45 min), level 15 in 1.8 h (band 1.5–5 h), level 30 in 5.2 h (band 5–20 h, near the floor). The report prints hours; the minutes are 0.4 h × 60.
 - **Gold: half out.** A Health Potion (20 gold) takes 3.3 kills at level 3, within 5: in. A rare class weapon (80 gold) takes 4.0 kills at level 10, under the agreed 10–40 band: out. It is cheap, not dear.
 - **Not a target, but noted.** Skeleton Warrior is the only common that takes more than 4 s over all classes (4.3 s at level 24). Necromancer is the only monster a class can lose to when hunted (a Rogue at level 3).
 
@@ -73,5 +73,16 @@ The report after the changes above, and after the full-health display fix (a fig
 - **Elites: in, against the revised target.** Every class wins 3/3 at every level (the Rogue's loss at level 3 is gone). The melee classes lose 26–36% median health: Knight 35%, 29%, 26%, Barbarian 28%, 26%, 32%, Rogue 31%, 36%, 35%. Ranged classes are not held to the floor: Ranger 25%, 21%, 20%, Engineer 20%, 18%, 24%, Mage and Druid 0%, as they kite the two melee elites.
 - **Bosses alone: in.** No melee class beats a boss alone; the nearest is the Knight leaving the Skeleton Golem at 24 with 15%. All four ranged classes still win alone.
 - **Bosses in a party of 3: in.** Skeleton Golem at 12: 6/7 (all but Rogue); at 24: 5/7 (Knight and the ranged four). Black Knight at 12 and 24: 5/7 (Knight and the ranged four).
-- **Levelling: in, unchanged.** Level 6 in 0.4 h (about 23 min), 15 in 1.8 h, 30 in 5.2 h.
+- **Levelling: in, unchanged.** Level 6 in 0.4 h (about 24 min, as before), 15 in 1.8 h, 30 in 5.2 h.
 - **Gold: in.** A Health Potion still takes 3.3 level-3 kills. A rare class weapon (300 gold) takes 15.0 level-10 kills. Epic gear is worth 300, twice rare's 150.
+
+## Known limits
+
+Effects the scripted fighters do not measure, left as they are.
+
+- **Potions favour low-health classes.** They restore fixed amounts, so with the tuned health a Health Potion (50) restores 57% of a Ranger's 88 but 26% of a Knight's 195. The fighters never drink.
+- **PvP XP and tankiness.** PvP XP depends on level only, but a Knight takes about 2.2× the damage of a Ranger to kill (195 health against 88), so player hunters may prefer ranged targets.
+- **The duel band hides hard counters.** The Knight wins 0 of 6 against every ranged class at every level; its 33% comes from its two melee match-ups.
+- **The item value ladder crosses kinds.** Epic valuables (Large Gem 100), Rare valuables (Gold Bar 60) and the Rare trinket (Lucky Coin 50) are worth less than any Rare class gear (150), and the Epic trinket (Golden Key 150) equals it. Left for a decision.
+- **Selling found gear adds gold.** Selling found class gear adds roughly a quarter to a third to the gold per common kill at levels 10–20 (23% at level 10, 32% at 15, 33% at 20). The gold target counts drops only.
+- **Party rows are slightly pessimistic for the Barbarian.** Holding fire costs it uptime, so a party Barbarian leaves the Black Knight healthier (68% and 69%) than a solo one (65% and 63%).

@@ -24,7 +24,14 @@ Open http://localhost:8080 in two browser tabs.
 1. Choose the address players will open and set it as `PUBLIC_URL` in `.env`, for example `https://fightworld.example.com`. Sign-in cookies are marked secure when it starts with `https://`.
 2. Serve that address over HTTPS from something that forwards to port 8080 and passes WebSocket upgrades through; with Caddy that is `reverse_proxy localhost:8080`.
 3. Set `DEV_LOGIN=false`, choose a new `POSTGRES_PASSWORD`, and set up at least one sign-in provider (below).
+
+   A `db-data` volume that already exists keeps the password it was created with, so a new `POSTGRES_PASSWORD` locks the server out of its database. Pick one of these:
+   - Keep the old password in `.env`.
+   - Change it inside the database first, with `docker compose exec db psql -U fightworld -c "ALTER USER fightworld PASSWORD '…'"`, then set the same value in `.env`.
+   - Start empty with `docker compose down -v`. This deletes the volume, and every character with it.
 4. Run `docker compose up --build -d`. Characters live in the `db-data` volume and survive restarts and rebuilds.
+
+A provider shows on the sign-in screen only when both of its values are set. After changing `.env`, run `docker compose up -d` again.
 
 ### Google sign-in
 
@@ -36,8 +43,6 @@ Open http://localhost:8080 in two browser tabs.
 
 1. Under **GitHub → Settings → Developer settings → OAuth Apps → New OAuth App**, set the homepage URL to `PUBLIC_URL` and the authorization callback URL to `<PUBLIC_URL>/auth/github/callback`.
 2. Generate a client secret, then put the client ID and secret in `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET`.
-
-A provider shows on the sign-in screen only when both of its values are set. After changing `.env`, run `docker compose up -d` again.
 
 ## The world
 

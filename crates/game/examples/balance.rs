@@ -27,8 +27,11 @@ fn main() {
     print_gold();
 }
 
+/// A share as a whole percent; anything above zero but under 1% reads "<1%", so a boss that
+/// survived with a sliver is not shown as dead.
 fn pct(share: f32) -> String {
-    format!("{:.0}%", share * 100.0)
+    let percent = share * 100.0;
+    if percent > 0.0 && percent < 1.0 { "<1%".to_string() } else { format!("{percent:.0}%") }
 }
 
 fn cell(record: &Record) -> String {
