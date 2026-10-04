@@ -1,0 +1,175 @@
+use fightworld_protocol::{Appearance, ClassId, EntityId, EquipSlot, Event, MonsterKind, Rarity};
+
+use super::bot::{View, decide};
+use crate::items::defs::gear;
+use crate::map::WorldMap;
+use crate::movement::TICK_DT;
+use crate::world::{MoveInput, Progress, World};
+
+/// Fights still going after this many seconds end in a draw.
+pub const FIGHT_LIMIT: f32 = 90.0;
+/// The size of the real world, so a fighter backing away meets its edge as it would there.
+const ARENA_RADIUS: f32 = 250.0;
+/// Where a raided monster starts, from the party.
+const RAID_DISTANCE: f32 = 10.0;
+
+/// A scripted player: class, level and the rarity of the class gear it wears.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Contender {
+    pub class: ClassId,
+    pub level: u32,
+    pub gear: Rarity,
+}
+
+impl Contender {
+    /// Wearing what a player of `level` usually has: starter gear, rare from level 10, epic from 20.
+    pub fn typical(class: ClassId, level: u32) -> Self {
+        let gear = match level {
+            0..=9 => Rarity::Common,
+            10..=19 => Rarity::Rare,
+            _ => Rarity::Epic,
+        };
+        Self { class, level, gear }
+    }
+}
+
+/// How a fight went, seen from the first side.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Fight {
+    /// `Some(true)` if the first side won, `Some(false)` if it lost, `None` for a draw: time ran
+    /// out, or both sides fell on the same tick.
+    pub won: Option<bool>,
+    pub seconds: f32,
+    /// Share of the first side's total health left at the end.
+    pub health_left: f32,
+    /// Share of the second side's total health left at the end.
+    pub foe_health_left: f32,
+}
+
+impl Fight {
+    /// The same fight, seen from the second side.
+    pub fn flipped(self) -> Fight {
+        Fight {
+            won: self.won.map(|won| !won),
+            seconds: self.seconds,
+            health_left: self.foe_health_left,
+            foe_health_left: self.health_left,
+        }
+    }
+}
+
+/// Two players fight, starting `distance` apart.
+pub fn duel(a: Contender, b: Contender, distance: f32) -> Fight {
+    let mut w = arena();
+    let first = enter(&mut w, a, -distance / 2.0, 0.0);
+    let second = enter(&mut w, b, distance / 2.0, 0.0);
+    play(&mut w, vec![(first, Some(a.class))], vec![(second, Some(b.class))])
+}
+
+/// A player against a monster of `kind` and `level`, starting `distance` apart.
+pub fn hunt(hunter: Contender, kind: MonsterKind, level: u32, distance: f32) -> Fight {
+    let mut w = arena();
+    let player = enter(&mut w, hunter, 0.0, 0.0);
+    let monster = w.add_monster(kind, distance, 0.0, level);
+    play(&mut w, vec![(player, Some(hunter.class))], vec![(monster, None)])
+}
+
+/// A party against one monster. Party members can hurt each other, as in the game.
+pub fn raid(party: &[Contender], kind: MonsterKind, level: u32) -> Fight {
+    let mut w = arena();
+    let spread = party.len() as f32 - 1.0;
+    let players = party
+        .iter()
+        .enumerate()
+        .map(|(i, c)| (enter(&mut w, *c, 0.0, i as f32 * 2.0 - spread), Some(c.class)))
+        .collect();
+    let monster = w.add_monster(kind, RAID_DISTANCE, 0.0, level);
+    play(&mut w, players, vec![(monster, None)])
+}
+
+fn arena() -> World {
+    let mut w = World::new(WorldMap::empty(ARENA_RADIUS));
+    w.set_spawning(false);
+    w
+}
+
+fn enter(w: &mut World, c: Contender, x: f32, z: f32) -> EntityId {
+    let mut progress = Progress::new(c.class);
+    progress.level = c.level;
+    progress.inventory.weapon = gear(c.class, EquipSlot::Weapon, c.gear);
+    progress.inventory.offhand = gear(c.class, EquipSlot::OffHand, c.gear);
+    let appearance = Appearance { class: c.class, color_scheme: 0, show_headgear: true, show_back: true };
+    let id = w.join(c.class.name(), appearance, progress);
+    w.place(id, x, z, 0.0);
+    w.end_protection(id);
+    id
+}
+
+/// A side of a fight: each member, and its class if a scripted player drives it (a monster's own
+/// AI drives it otherwise).
+type Side = Vec<(EntityId, Option<ClassId>)>;
+
+/// Runs the fight to its end. Fallen players are taken out of the world so they do not respawn.
+fn play(w: &mut World, first: Side, second: Side) -> Fight {
+    let max = [total_max(w, &first), total_max(w, &second)];
+    let mut alive = [first, second];
+    let ticks = (FIGHT_LIMIT / TICK_DT).round() as u32;
+    for tick in 1..=ticks {
+        for side in 0..2 {
+            for &(id, class) in &alive[side] {
+                if let Some(class) = class {
+                    let input = steer(w, id, class, &alive[1 - side]);
+                    w.queue_input(id, input);
+                }
+            }
+        }
+        w.tick();
+        let fallen: Vec<EntityId> = w
+            .drain_events()
+            .iter()
+            .filter_map(|e| match e {
+                Event::Died { id, .. } => Some(*id),
+                _ => None,
+            })
+            .collect();
+        for side in &mut alive {
+            side.retain(|(id, _)| !fallen.contains(id));
+        }
+        for id in fallen {
+            w.remove_player(id);
+        }
+        let seconds = tick as f32 * TICK_DT;
+        let left = |side: usize| total_hp(w, &alive[side]) / max[side];
+        match (alive[0].is_empty(), alive[1].is_empty()) {
+            (true, true) => return Fight { won: None, seconds, health_left: 0.0, foe_health_left: 0.0 },
+            (true, false) => return Fight { won: Some(false), seconds, health_left: 0.0, foe_health_left: left(1) },
+            (false, true) => return Fight { won: Some(true), seconds, health_left: left(0), foe_health_left: 0.0 },
+            (false, false) => {}
+        }
+    }
+    let left = |side: usize| total_hp(w, &alive[side]) / max[side];
+    Fight { won: None, seconds: FIGHT_LIMIT, health_left: left(0), foe_health_left: left(1) }
+}
+
+/// A scripted player's input this tick: it fights the nearest foe it can see.
+fn steer(w: &World, id: EntityId, class: ClassId, foes: &Side) -> MoveInput {
+    let visible = w.states_for(id);
+    let (Some(me), Some(you)) = (visible.iter().find(|s| s.id == id), w.self_state(id)) else {
+        return MoveInput { seq: 0, move_x: 0.0, move_z: 0.0, aim_x: 0.0, aim_z: 0.0, action: Default::default() };
+    };
+    let health = me.hp as f32 / w.info(id).map_or(1.0, |i| i.max_hp.max(1) as f32);
+    let distance = |s: &&fightworld_protocol::EntityState| (s.x - me.x).hypot(s.z - me.z);
+    let foe = visible
+        .iter()
+        .filter(|s| foes.iter().any(|(f, _)| *f == s.id))
+        .min_by(|a, b| distance(a).total_cmp(&distance(b)));
+    decide(&View { class, me, you: &you, health, foe })
+}
+
+fn total_max(w: &World, side: &Side) -> f32 {
+    side.iter().filter_map(|(id, _)| w.info(*id)).map(|i| i.max_hp as f32).sum::<f32>().max(1.0)
+}
+
+fn total_hp(w: &World, side: &Side) -> f32 {
+    side.iter().filter_map(|(id, _)| w.states_for(*id).into_iter().find(|s| s.id == *id)).map(|s| s.hp as f32).sum()
+}
