@@ -206,7 +206,8 @@ impl World {
             // Staggered, it reels where it stands; its target waits for it.
             _ if f.statuses.has(StatusKind::Stagger) => f.moving = false,
             Some((tx, tz, gap)) => {
-                if !f.statuses.has(StatusKind::Stun) && f.dash.is_none() {
+                // Once a swing is wound up its aim is fixed, so a step aside escapes it.
+                if !f.statuses.has(StatusKind::Stun) && f.dash.is_none() && f.pending.is_none() {
                     f.facing = (tx - x).atan2(tz - z);
                 }
                 let goal = (gap > def.reach).then_some((tx, tz));
