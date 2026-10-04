@@ -104,10 +104,17 @@ button, input, select { font: inherit; }
 .plate i { display: block; height: 100%; background: var(--grass); }
 .plate.monster span { color: #ffc2b3; }
 .plate.monster i { background: var(--coral); }
-.damage {
-  position: absolute; transform: translate(-50%, -50%); font-weight: 700; font-size: 20px; color: var(--sunny);
-  text-shadow: 0 1px 2px #000, 0 0 3px #000; animation: damage-rise 0.8s ease-out forwards;
+.hit {
+  position: absolute; transform: translate(-50%, -50%); font-weight: 700; font-size: 20px; pointer-events: none;
+  text-shadow: 0 1px 2px #000, 0 0 3px #000; animation: damage-rise 0.8s ease-out forwards; white-space: nowrap;
 }
+.hit.dealt { color: #fff3c4; }
+.hit.dealt-heavy { color: var(--sunny); font-size: 28px; }
+.hit.taken { color: #ff6b5e; }
+.hit.blocked { color: #c9c9c9; }
+.hit.blocked svg { width: 0.8em; height: 0.8em; margin-right: 3px; vertical-align: -0.05em; fill: currentColor; }
+.hit.other { color: #e8e1d0; font-size: 15px; opacity: 0.85; }
+.hit.heal { color: var(--grass); }
 @keyframes damage-rise { to { transform: translate(-50%, -260%); opacity: 0; } }
 .hud-panel {
   position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%);

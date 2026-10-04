@@ -8,7 +8,9 @@ import type { ItemInfo } from "../protocol/ItemInfo";
 import type { ServerMsg } from "../protocol/ServerMsg";
 import type { SkillInfo } from "../protocol/SkillInfo";
 import type { TavernData } from "../protocol/TavernData";
+import { hitFeedback, healNumber, type DamageEvent } from "../feel/hits";
 import { browserStore, loadSettings, saveSettings, type Settings } from "../feel/settings";
+import { Shake } from "../feel/shake";
 import { Drops } from "../render/drops";
 import { Effects } from "../render/effects";
 import type { EntityView, Held } from "../render/entityView";
@@ -121,6 +123,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
   /** How hard it rains on screen, easing toward what the server says. */
   let rain = 0;
   let effects: Effects | null = null;
+  const shake = new Shake();
   let drops: Drops | null = null;
   let env: MoveEnv | null = null;
   let myId = 0;
@@ -232,15 +235,34 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
   shop.setDevice(input.device);
   log.setDevice(input.device);
 
+  /** Flash, flinch, hit-stop, shake and number for one hit; anyone this client cannot see is skipped. */
+  const showHit = (event: DamageEvent) => {
+    if (!world) return;
+    const me = entities.get(myId);
+    const distance = me ? Math.hypot(event.x - me.x, event.z - me.z) : Number.POSITIVE_INFINITY;
+    const feel = hitFeedback(event, myId, settings, distance);
+    const target = entities.get(event.target);
+    target?.view.flash(feel.flash);
+    target?.view.react(feel.react);
+    if (feel.freeze) for (const id of feel.freeze.ids) entities.get(id)?.view.freeze(feel.freeze.seconds);
+    shake.add(feel.shake);
+    if (feel.number) {
+      overlay.number(feel.number, world.toScreen(event.x, world.heightAt(event.x, event.z) + DAMAGE_HEIGHT, event.z));
+    }
+  };
+
   const handleEvent = (event: Event) => {
     switch (event.type) {
       case "Action":
         entities.get(event.id)?.view.playAction(event.anim);
         break;
       case "Damage":
+        showHit(event);
+        break;
+      case "Healed":
         if (world) {
-          const y = world.heightAt(event.x, event.z) + DAMAGE_HEIGHT;
-          overlay.damage(event.amount, world.toScreen(event.x, y, event.z));
+          const n = healNumber(event, myId, settings);
+          if (n) overlay.number(n, world.toScreen(event.x, world.heightAt(event.x, event.z) + DAMAGE_HEIGHT, event.z));
         }
         break;
       case "LevelUp": {
@@ -440,7 +462,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
     me.z = p.z;
     if (!dead) me.view.object.rotation.y = Math.atan2(aim.x, aim.z);
     me.view.setMoving(!dead && predictor.speedFactor > 0 && (move.x !== 0 || move.z !== 0));
-    world.follow(p.x, p.z);
+    world.follow(p.x, p.z, shake.update(frameDt, now / 1000));
     const menuOpen = panel.open || shop.open || settingsPanel.open || chat.typing;
     // A pad plays without the mouse.
     hud?.setCaptured(input.captured || (input.device !== "keyboard" && !menuOpen), menuOpen);
