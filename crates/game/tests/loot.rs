@@ -339,3 +339,17 @@ fn the_weapon_cannot_be_taken_off() {
     assert_eq!(bag(&w, me), before);
     assert_eq!(bag(&w, me).weapon, Some(starter_weapon(ClassId::Knight)));
 }
+
+#[test]
+fn mean_gold_is_the_middle_of_the_roll() {
+    use fightworld_game::items::loot::{mean_gold, monster_loot};
+    use fightworld_game::monsters::defs::LootTier;
+    use fightworld_game::rng::Rng;
+    assert_eq!(mean_gold(LootTier::Common, 10), 20.0);
+    assert_eq!(mean_gold(LootTier::Boss, 1), 15.0);
+    let mut rng = Rng::new(9);
+    let rolls = 4000;
+    let total: u32 = (0..rolls).map(|_| monster_loot(&mut rng, LootTier::Common, 10).gold).sum();
+    let average = total as f32 / rolls as f32;
+    assert!((19.0..=21.0).contains(&average), "rolled {average} on average");
+}

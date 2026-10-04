@@ -122,3 +122,31 @@ fn a_strong_party_overwhelms_a_weak_monster() {
     // Party members can hurt each other with arcs, so not full health.
     assert!(fight.health_left > 0.5, "left {}", fight.health_left);
 }
+
+use fightworld_game::balance::{Fight, Record, kills_to_afford, kills_to_reach, median, minutes_to_reach};
+
+#[test]
+fn a_record_tallies_wins_draws_and_the_health_lost_in_wins() {
+    let mut record = Record::default();
+    record.add(Fight { won: Some(true), seconds: 4.0, health_left: 0.75, foe_health_left: 0.0 });
+    record.add(Fight { won: Some(false), seconds: 9.0, health_left: 0.0, foe_health_left: 0.5 });
+    record.add(Fight { won: None, seconds: 90.0, health_left: 0.5, foe_health_left: 0.5 });
+    assert_eq!((record.wins, record.losses, record.draws, record.fights()), (1, 1, 1, 3));
+    assert!((record.win_share() - 1.0 / 3.0).abs() < 1e-6);
+    assert_eq!(record.median_seconds(), 9.0);
+    assert_eq!(record.median_lost(), 0.25);
+    assert_eq!(Record::default().median_lost(), 1.0, "no wins counts as losing everything");
+    assert_eq!(median(&[3.0, 1.0, 2.0]), 2.0);
+}
+
+#[test]
+fn levelling_and_gold_arithmetic() {
+    // Level 1 to 2 needs 100 XP; an equal-level common monster at level 1 is worth 10.
+    assert_eq!(kills_to_reach(2), 10.0);
+    // Ten kills of 5 s each, plus travel.
+    let minutes = minutes_to_reach(2, |_| 5.0);
+    let expected = 10.0 * (5.0 + fightworld_game::balance::TRAVEL_SECONDS) / 60.0;
+    assert!((minutes - expected).abs() < 1e-4);
+    // A level-10 common drops 20 gold on average, so 80 gold takes 4 kills.
+    assert_eq!(kills_to_afford(80, 10), 4.0);
+}

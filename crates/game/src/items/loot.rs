@@ -21,6 +21,12 @@ fn tier_odds(tier: LootTier) -> ((f32, f32), u32, f32) {
     }
 }
 
+/// The gold a monster of `tier` and `level` drops on average.
+pub fn mean_gold(tier: LootTier, level: u32) -> f32 {
+    let ((low, high), _, _) = tier_odds(tier);
+    (low + high) / 2.0 * level.max(1) as f32
+}
+
 pub fn monster_loot(rng: &mut Rng, tier: LootTier, level: u32) -> Loot {
     let ((low, high), rolls, chance) = tier_odds(tier);
     let gold = (rng.range(low, high) * level.max(1) as f32).round() as u32;

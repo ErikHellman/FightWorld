@@ -4,6 +4,13 @@
 
 mod bot;
 mod fights;
+mod pace;
+mod survey;
 
 pub use bot::{View, decide, preferred_range};
 pub use fights::{Contender, FIGHT_LIMIT, Fight, duel, hunt, raid};
+pub use pace::{TRAVEL_SECONDS, kills_to_afford, kills_to_reach, minutes_to_reach};
+pub use survey::{
+    BOSSES, COMMONS, DUEL_LEVELS, DuelGrid, ELITES, HUNT_DISTANCE, HUNT_LEVELS, PARTY_SIZE, RAID_LEVELS, Record,
+    STARTS, common_kill_seconds, hunts, median, raids,
+};
