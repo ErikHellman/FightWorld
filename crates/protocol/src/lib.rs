@@ -292,6 +292,37 @@ pub enum DeployableKind {
     Trap,
 }
 
+/// Which move an action or hit came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[ts(export)]
+#[serde(tag = "type")]
+pub enum SkillRef {
+    /// `slot` is 0 for the attack, 1-3 for the skills and 4 for the dodge.
+    Class { class: ClassId, slot: u8 },
+    /// `special` is the monster's second attack.
+    Monster { kind: MonsterKind, special: bool },
+}
+
+/// The ground an action's effect covers, measured from the actor along its direction.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
+#[serde(tag = "type")]
+pub enum Area {
+    /// A cone `range` long, `half_angle` radians either side of the direction.
+    Arc {
+        range: f32,
+        half_angle: f32,
+    },
+    Circle {
+        radius: f32,
+    },
+    /// A strip `length` long and `width` wide, starting at the actor.
+    Line {
+        length: f32,
+        width: f32,
+    },
+}
+
 /// One entry of a class's kit, for the skill bar: attack, three skills, dodge.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export)]
@@ -321,27 +352,59 @@ pub struct SelfState {
     pub potion_cooldown: f32,
 }
 
-pub const FLAG_DEAD: u8 = 1;
-pub const FLAG_STUNNED: u8 = 2;
+pub const FLAG_DEAD: u16 = 1;
+pub const FLAG_STUNNED: u16 = 2;
 /// Cannot be damaged: spawn protection or mid-dodge.
-pub const FLAG_PROTECTED: u8 = 4;
-pub const FLAG_BLOCKING: u8 = 8;
-pub const FLAG_ENRAGED: u8 = 16;
-/// Rooted or slowed.
-pub const FLAG_HINDERED: u8 = 32;
+pub const FLAG_PROTECTED: u16 = 4;
+pub const FLAG_BLOCKING: u16 = 8;
+pub const FLAG_ENRAGED: u16 = 16;
+pub const FLAG_ROOTED: u16 = 32;
 /// Only ever sent to the stealthed player; others do not receive the entity at all.
-pub const FLAG_STEALTH: u8 = 64;
+pub const FLAG_STEALTH: u16 = 64;
+pub const FLAG_SLOWED: u16 = 128;
+/// Reeling from a hit that broke its poise.
+pub const FLAG_STAGGERED: u16 = 256;
+/// Healing over time.
+pub const FLAG_REGEN: u16 = 512;
+
+/// Bits of `Event::Damage::flags`.
+/// The move that landed is a heavy one.
+pub const HIT_HEAVY: u8 = 1;
+/// The target was blocking.
+pub const HIT_BLOCKED: u8 = 2;
+/// This hit broke the target's poise and staggered it.
+pub const HIT_STAGGER: u8 = 4;
+/// This hit pushed the target back.
+pub const HIT_KNOCKBACK: u8 = 8;
 
 /// Something that happened once. Events are delivered reliably and in order.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export)]
 #[serde(tag = "type")]
 pub enum Event {
+    /// A fighter started a move; its effect comes `windup` seconds later along (dir_x, dir_z).
     Action {
         id: EntityId,
         anim: Anim,
+        skill: SkillRef,
+        windup: f32,
+        area: Option<Area>,
+        dir_x: f32,
+        dir_z: f32,
     },
+    /// `attacker` and `source` are `None` for the world's own damage and for an attacker who has left the game.
     Damage {
+        target: EntityId,
+        attacker: Option<EntityId>,
+        source: Option<SkillRef>,
+        /// Bitwise OR of the `HIT_*` constants.
+        flags: u8,
+        amount: u16,
+        x: f32,
+        z: f32,
+    },
+    /// Health came back: a potion, or healing over time summed over about a second.
+    Healed {
         target: EntityId,
         amount: u16,
         x: f32,
@@ -499,7 +562,7 @@ pub struct EntityState {
     pub moving: bool,
     pub hp: u16,
     /// Bitwise OR of the `FLAG_*` constants.
-    pub flags: u8,
+    pub flags: u16,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -849,8 +912,35 @@ mod tests {
     fn events_round_trip() {
         let msg = ServerMsg::Events {
             events: vec![
-                Event::Action { id: 1, anim: Anim::Slash },
-                Event::Damage { target: 2, amount: 14, x: 1.0, z: 2.0 },
+                Event::Action {
+                    id: 1,
+                    anim: Anim::Slash,
+                    skill: SkillRef::Class { class: ClassId::Knight, slot: 0 },
+                    windup: 0.25,
+                    area: Some(Area::Arc { range: 3.0, half_angle: 0.96 }),
+                    dir_x: 0.0,
+                    dir_z: 1.0,
+                },
+                Event::Action {
+                    id: 5,
+                    anim: Anim::Spin,
+                    skill: SkillRef::Monster { kind: MonsterKind::SkeletonGolem, special: true },
+                    windup: 0.8,
+                    area: Some(Area::Circle { radius: 5.0 }),
+                    dir_x: 1.0,
+                    dir_z: 0.0,
+                },
+                Event::Damage {
+                    target: 2,
+                    attacker: Some(1),
+                    source: Some(SkillRef::Class { class: ClassId::Knight, slot: 0 }),
+                    flags: HIT_HEAVY | HIT_BLOCKED,
+                    amount: 14,
+                    x: 1.0,
+                    z: 2.0,
+                },
+                Event::Damage { target: 2, attacker: None, source: None, flags: 0, amount: 3, x: 1.0, z: 2.0 },
+                Event::Healed { target: 2, amount: 9, x: 1.0, z: 2.0 },
                 Event::Died { id: 2, killer: Some(1) },
                 Event::Died { id: 3, killer: None },
                 Event::Shot {

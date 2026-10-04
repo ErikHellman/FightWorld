@@ -3,7 +3,7 @@ use fightworld_game::map::WorldMap;
 use fightworld_game::world::{DROP_SECONDS, MoveInput, Order, POTION_COOLDOWN, World};
 use fightworld_protocol::{
     Action, Appearance, ClassId, EntityId, EntityState, EquipSlot, Event, INVENTORY_SLOTS, InventoryView, ItemStack,
-    MonsterKind, PotionKind,
+    MonsterKind, PotionKind, SkillRef,
 };
 
 fn world() -> World {
@@ -133,7 +133,15 @@ fn wearing_better_gear_shows_and_hits_harder() {
         w.tick();
     }
     // Slash does 14; a Rare weapon adds 15%.
-    assert!(w.drain_events().contains(&Event::Damage { target: dummy, amount: 16, x: 0.0, z: 2.0 }));
+    assert!(w.drain_events().contains(&Event::Damage {
+        target: dummy,
+        attacker: Some(knight),
+        source: Some(SkillRef::Class { class: ClassId::Knight, slot: 0 }),
+        flags: 0,
+        amount: 16,
+        x: 0.0,
+        z: 2.0
+    }));
     w.give(knight, id("tower_shield"), 1);
     let before = w.info(knight).unwrap().max_hp;
     w.order(knight, Order::Equip(1));

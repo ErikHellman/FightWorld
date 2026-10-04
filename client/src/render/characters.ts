@@ -2,6 +2,7 @@ import * as THREE from "three";
 import type { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { clone as cloneSkinned } from "three/addons/utils/SkeletonUtils.js";
 import type { Manifest } from "../assets/manifest";
+import type { Reaction } from "../feel/hits";
 import type { Anim } from "../protocol/Anim";
 import type { ClassId } from "../protocol/ClassId";
 import { partVisible } from "./appearance";
@@ -9,11 +10,33 @@ import { DEATH, IDLE, MEDIUM_ACTIONS, RUN } from "./clips";
 import type { EntityView, ViewFactory } from "./entityView";
 import { HANDS, HELD_ROTATION, LOADOUT } from "./loadout";
 import type { PropLibrary } from "./props";
+import type { Emissive } from "./reactions";
+import { FLASH_SECONDS, consumeFreeze, flashLevel, showEmissive, upperBodyAdditive } from "./reactions";
 
 const FADE = 0.15;
 const QUICK_FADE = 0.06;
 /** Action clips are sped up so none outlasts the server's lock by much. */
 const MAX_ACTION_SECONDS = 0.7;
+
+/** Upper-body additive versions of the hit clips, made once per clip set. */
+const additiveCache = new WeakMap<Map<string, THREE.AnimationClip>, Map<string, THREE.AnimationClip>>();
+function additive(clips: Map<string, THREE.AnimationClip>, name: string): THREE.AnimationClip | undefined {
+  let made = additiveCache.get(clips);
+  if (!made) {
+    made = new Map();
+    additiveCache.set(clips, made);
+  }
+  let clip = made.get(name);
+  if (!clip) {
+    const source = clips.get(name);
+    if (!source) return undefined;
+    clip = upperBodyAdditive(source);
+    made.set(name, clip);
+  }
+  return clip;
+}
+/** Additive reactions play this much faster than authored, so they read as a jolt. */
+const REACT_SPEED = 1.6;
 
 // GLTFLoader strips the dot from the KayKit bone names "handslot.r" / "handslot.l".
 const HAND_BONES = { right: "handslotr", left: "handslotl" } as const;
@@ -31,6 +54,11 @@ export class CharacterView implements EntityView {
   private overlay: THREE.AnimationAction | null = null;
   private moving = false;
   private dead = false;
+  /** This view's own materials, so a flash lights this character only. */
+  private materials: { material: THREE.MeshStandardMaterial; original: Emissive }[] = [];
+  private flashLeft = 0;
+  private flashColor = 0;
+  private frozen = 0;
 
   constructor(model: THREE.Object3D, clips: Map<string, THREE.AnimationClip>, actions: Record<Anim, string>) {
     this.actions = actions;
@@ -43,10 +71,24 @@ export class CharacterView implements EntityView {
     this.base = this.idle;
     this.idle.play();
     this.mixer.addEventListener("finished", (e) => {
+      if (e.action.blendMode === THREE.AdditiveAnimationBlendMode) {
+        e.action.stop();
+        return;
+      }
       if (e.action !== this.overlay || this.dead) return;
       this.overlay.fadeOut(FADE);
       this.base.reset().fadeIn(FADE).play();
       this.overlay = null;
+    });
+    model.traverse((node) => {
+      if (!(node instanceof THREE.Mesh)) return;
+      const own = (node.material as THREE.MeshStandardMaterial).clone();
+      node.material = own;
+      // Remember the material's own glow (the Epic staves have one) to restore after a flash.
+      this.materials.push({
+        material: own,
+        original: { emissive: own.emissive.clone(), emissiveIntensity: own.emissiveIntensity },
+      });
     });
   }
 
@@ -90,8 +132,45 @@ export class CharacterView implements EntityView {
     }
   }
 
+  flash(color: number): void {
+    this.flashColor = color;
+    this.flashLeft = FLASH_SECONDS;
+    this.showFlash();
+  }
+
+  freeze(seconds: number): void {
+    this.frozen = Math.max(this.frozen, seconds);
+  }
+
+  react(reaction: Reaction): void {
+    if (this.dead) return;
+    if (reaction === "stagger") {
+      this.overlayWith("Hit_A", QUICK_FADE, null);
+      return;
+    }
+    const names = reaction === "block" ? ["Melee_Block_Hit"] : this.clips.has("Hit_B") ? ["Hit_A", "Hit_B"] : ["Hit_A"];
+    const clip = additive(this.clips, names[Math.floor(Math.random() * names.length)]!);
+    if (!clip) return;
+    const action = this.mixer.clipAction(clip, undefined, THREE.AdditiveAnimationBlendMode);
+    action.setLoop(THREE.LoopOnce, 1);
+    action.timeScale = REACT_SPEED;
+    action.reset().play();
+  }
+
   update(dt: number): void {
-    this.mixer.update(dt);
+    const { frozen, play } = consumeFreeze(this.frozen, dt);
+    this.frozen = frozen;
+    this.mixer.update(play);
+    if (this.flashLeft > 0) {
+      this.flashLeft = Math.max(0, this.flashLeft - dt);
+      this.showFlash();
+    }
+  }
+
+  /** Writes the flash, or the originals once it is over; materials are untouched otherwise. */
+  private showFlash(): void {
+    const level = flashLevel(this.flashLeft);
+    for (const { material, original } of this.materials) showEmissive(material, original, this.flashColor, level);
   }
 }
 
@@ -139,7 +218,7 @@ export async function loadCharacterFactory(
     schemes.set(cls, textures[i]);
   });
 
-  // One recoloured material per (original material, scheme), shared by every character using it.
+  // One recoloured material per (original material, scheme): a template each character view clones.
   const recoloured = new Map<string, THREE.Material>();
 
   return (appearance, held) => {

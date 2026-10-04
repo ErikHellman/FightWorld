@@ -5,16 +5,22 @@ export const FLAG = {
   protected: 4,
   blocking: 8,
   enraged: 16,
-  hindered: 32,
+  rooted: 32,
   stealth: 64,
+  slowed: 128,
+  staggered: 256,
+  regen: 512,
 } as const;
 
 const LABELS: [number, string][] = [
   [FLAG.stunned, "Stunned"],
+  [FLAG.staggered, "Staggered"],
   [FLAG.protected, "Protected"],
   [FLAG.blocking, "Blocking"],
   [FLAG.enraged, "Enraged"],
-  [FLAG.hindered, "Slowed"],
+  [FLAG.rooted, "Rooted"],
+  [FLAG.slowed, "Slowed"],
+  [FLAG.regen, "Healing"],
   [FLAG.stealth, "Hidden"],
 ];
 

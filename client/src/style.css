@@ -104,10 +104,17 @@ button, input, select { font: inherit; }
 .plate i { display: block; height: 100%; background: var(--grass); }
 .plate.monster span { color: #ffc2b3; }
 .plate.monster i { background: var(--coral); }
-.damage {
-  position: absolute; transform: translate(-50%, -50%); font-weight: 700; font-size: 20px; color: var(--sunny);
-  text-shadow: 0 1px 2px #000, 0 0 3px #000; animation: damage-rise 0.8s ease-out forwards;
+.hit {
+  position: absolute; transform: translate(-50%, -50%); font-weight: 700; font-size: 20px; pointer-events: none;
+  text-shadow: 0 1px 2px #000, 0 0 3px #000; animation: damage-rise 0.8s ease-out forwards; white-space: nowrap;
 }
+.hit.dealt { color: #fff3c4; }
+.hit.dealt-heavy { color: var(--sunny); font-size: 28px; }
+.hit.taken { color: #ff6b5e; }
+.hit.blocked { color: #c9c9c9; }
+.hit.blocked svg { width: 0.8em; height: 0.8em; margin-right: 3px; vertical-align: -0.05em; fill: currentColor; }
+.hit.other { color: #e8e1d0; font-size: 15px; opacity: 0.85; }
+.hit.heal { color: var(--grass); }
 @keyframes damage-rise { to { transform: translate(-50%, -260%); opacity: 0; } }
 .hud-panel {
   position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%);
@@ -297,6 +304,15 @@ button, input, select { font: inherit; }
 .board-panel tr.offline td { color: #a08a6a; }
 .board-panel tr.me td { font-weight: 800; }
 .board-panel td.online::before { content: "●"; color: #3f8f3a; margin-right: 5px; font-size: 10px; }
+.settings-panel { position: absolute; top: 56px; left: 50%; transform: translateX(-50%); min-width: 320px; z-index: 3;
+  background: rgba(255, 248, 231, 0.97); border: 3px solid #7a5230; border-radius: 14px; padding: 12px 16px; color: #4a3520; pointer-events: auto; }
+.settings-panel[hidden] { display: none; }
+.settings-panel h2 { margin: 0 0 8px; font-size: 16px; color: #7a5230; }
+.settings-panel label { display: flex; align-items: center; gap: 8px; padding: 4px 0; font-size: 14px; cursor: pointer; }
+.settings-panel input[type="checkbox"] { width: 18px; height: 18px; margin: 0; accent-color: var(--grass-edge); }
+.settings-panel p { margin: 8px 0 0; font-size: 12px; color: #a08a6a; }
+.hud-settings { position: absolute; right: 16px; bottom: 16px; padding: 6px 12px; font: inherit; font-size: 13px; font-weight: 700;
+  color: #fff8e7; background: rgba(42, 28, 18, 0.8); border: 2px solid #7a5230; border-radius: 10px; cursor: pointer; pointer-events: auto; }
 
 @media (prefers-reduced-motion: reduce) {
   #menu, .inv-panel, .hud-died, .pad-focus, .selected { animation: none !important; }

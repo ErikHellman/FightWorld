@@ -8,6 +8,9 @@ import type { ItemInfo } from "../protocol/ItemInfo";
 import type { ServerMsg } from "../protocol/ServerMsg";
 import type { SkillInfo } from "../protocol/SkillInfo";
 import type { TavernData } from "../protocol/TavernData";
+import { hitFeedback, healNumber, strongestShake, type DamageEvent } from "../feel/hits";
+import { browserStore, loadSettings, saveSettings, type Settings } from "../feel/settings";
+import { Shake } from "../feel/shake";
 import { Drops } from "../render/drops";
 import { Effects } from "../render/effects";
 import type { EntityView, Held } from "../render/entityView";
@@ -22,6 +25,7 @@ import { createItemIcons } from "../ui/itemIcons";
 import { createLeaderboard } from "../ui/leaderboard";
 import { type Minimap, createMinimap } from "../ui/minimap";
 import { Overlay } from "../ui/overlay";
+import { createSettingsPanel } from "../ui/settings";
 import { createShopPanel } from "../ui/shop";
 import { FLAG, plateName, statusLabel } from "../ui/status";
 import { createWorldLog } from "../ui/worldLog";
@@ -79,6 +83,16 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
   const board = createLeaderboard(hudRoot, () => entities.get(myId)?.info.name ?? null);
   let minimap: Minimap | null = null;
   const log = createWorldLog(hudRoot);
+  const store = browserStore();
+  let settings: Settings = loadSettings(store, window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  const settingsPanel = createSettingsPanel(hudRoot, settings, (next) => {
+    settings = next;
+    saveSettings(store, next);
+  });
+  const settingsButton = document.createElement("button");
+  settingsButton.className = "hud-settings";
+  settingsButton.textContent = "Settings (O)";
+  hudRoot.append(settingsButton);
   let stopped = false;
   // The server closes the socket right after a rejection; keep the first reason.
   // Tear everything down so a later login starts from a clean canvas.
@@ -89,6 +103,8 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
     hud?.dispose();
     panel.dispose();
     shop.dispose();
+    settingsPanel.dispose();
+    settingsButton.remove();
     chat.dispose();
     board.dispose();
     minimap?.dispose();
@@ -107,6 +123,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
   /** How hard it rains on screen, easing toward what the server says. */
   let rain = 0;
   let effects: Effects | null = null;
+  const shake = new Shake();
   let drops: Drops | null = null;
   let env: MoveEnv | null = null;
   let myId = 0;
@@ -153,6 +170,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
   const closeMenus = () => {
     panel.close();
     shop.close();
+    settingsPanel.close();
     input.menuOpen = false;
     if (input.device === "keyboard") input.capture();
   };
@@ -160,6 +178,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
   const openMenu = (menu: { toggle(): boolean }) => {
     panel.close();
     shop.close();
+    settingsPanel.close();
     menu.toggle();
     input.menuOpen = true;
     input.release();
@@ -169,6 +188,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
     chat.close();
     panel.close();
     shop.close();
+    settingsPanel.close();
     input.menuOpen = false;
   };
   input.onCommand = (command) => {
@@ -188,15 +208,22 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
     } else if (command === "HealthPotion") conn.send({ type: "UsePotion", kind: "Health" });
     else if (command === "ResourcePotion") conn.send({ type: "UsePotion", kind: "Resource" });
     else if (command === "WorldLog") log.toggle();
+    else if (command === "Settings") {
+      if (settingsPanel.open) closeMenus();
+      else openMenu(settingsPanel);
+    }
   };
+  settingsButton.addEventListener("click", () => (settingsPanel.open ? closeMenus() : openMenu(settingsPanel)));
   input.onMenu = (command) => {
     if (command === "Close") closeMenus();
     else if (panel.open) {
       if (command === "Use") panel.use();
       else if (command === "Drop") panel.drop();
       else panel.navigate(command);
-    } else if (command === "Use") shop.use();
-    else if (command !== "Drop") shop.navigate(command);
+    } else if (shop.open) {
+      if (command === "Use") shop.use();
+      else if (command !== "Drop") shop.navigate(command);
+    }
   };
   input.onDeviceChange = (device) => {
     hud?.setDevice(device);
@@ -208,15 +235,37 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
   shop.setDevice(input.device);
   log.setDevice(input.device);
 
+  /** Flash, flinch, hit-stop and number for one hit, returning its camera shake; anyone this client cannot see is skipped. */
+  const showHit = (event: DamageEvent): number => {
+    if (!world) return 0;
+    const me = entities.get(myId);
+    const distance = me ? Math.hypot(event.x - me.x, event.z - me.z) : Number.POSITIVE_INFINITY;
+    const feel = hitFeedback(event, myId, settings, distance);
+    const target = entities.get(event.target);
+    target?.view.flash(feel.flash);
+    target?.view.react(feel.react);
+    if (feel.freeze) for (const id of feel.freeze.ids) entities.get(id)?.view.freeze(feel.freeze.seconds);
+    if (feel.number) {
+      overlay.number(feel.number, world.toScreen(event.x, world.heightAt(event.x, event.z) + DAMAGE_HEIGHT, event.z));
+    }
+    return feel.shake;
+  };
+
+  /** Camera shake asked for by the hits of the event batch being handled. */
+  let batchShakes: number[] = [];
+
   const handleEvent = (event: Event) => {
     switch (event.type) {
       case "Action":
         entities.get(event.id)?.view.playAction(event.anim);
         break;
       case "Damage":
+        batchShakes.push(showHit(event));
+        break;
+      case "Healed":
         if (world) {
-          const y = world.heightAt(event.x, event.z) + DAMAGE_HEIGHT;
-          overlay.damage(event.amount, world.toScreen(event.x, y, event.z));
+          const n = healNumber(event, myId, settings);
+          if (n) overlay.number(n, world.toScreen(event.x, world.heightAt(event.x, event.z) + DAMAGE_HEIGHT, event.z));
         }
         break;
       case "LevelUp": {
@@ -331,7 +380,9 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
         log.add(msg.entries, snapshots > 0);
         break;
       case "Events":
+        batchShakes = [];
         for (const event of msg.events) handleEvent(event);
+        shake.add(strongestShake(batchShakes));
         break;
       case "Snapshot": {
         if (!env) break;
@@ -416,8 +467,8 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
     me.z = p.z;
     if (!dead) me.view.object.rotation.y = Math.atan2(aim.x, aim.z);
     me.view.setMoving(!dead && predictor.speedFactor > 0 && (move.x !== 0 || move.z !== 0));
-    world.follow(p.x, p.z);
-    const menuOpen = panel.open || shop.open || chat.typing;
+    world.follow(p.x, p.z, shake.update(frameDt, now / 1000));
+    const menuOpen = panel.open || shop.open || settingsPanel.open || chat.typing;
     // A pad plays without the mouse.
     hud?.setCaptured(input.captured || (input.device !== "keyboard" && !menuOpen), menuOpen);
 

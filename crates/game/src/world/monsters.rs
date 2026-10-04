@@ -2,7 +2,7 @@
 
 use std::f32::consts::TAU;
 
-use fightworld_protocol::{Body, EntityId, MonsterKind};
+use fightworld_protocol::{Body, EntityId, MonsterKind, SkillRef};
 
 use super::fighter::{Fighter, Job, Start, advance_actions, begin};
 use super::{Roster, World};
@@ -206,9 +206,11 @@ impl World {
                 walk(f, map, goal, push, def.speed);
                 let facing = f.facing;
                 let special = def.special.as_ref().filter(|s| (s.min_range..=s.max_range).contains(&gap));
-                let used_special = special.is_some_and(|s| begin(f, id, 1, &s.skill, facing, events) == Start::Started);
+                let special_ref = SkillRef::Monster { kind: def.kind, special: true };
+                let used_special =
+                    special.is_some_and(|s| begin(f, id, 1, &s.skill, special_ref, facing, events) == Start::Started);
                 if !used_special && gap <= def.reach {
-                    begin(f, id, 0, &def.attack, facing, events);
+                    begin(f, id, 0, &def.attack, SkillRef::Monster { kind: def.kind, special: false }, facing, events);
                 }
             }
             None => {

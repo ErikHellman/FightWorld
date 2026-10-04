@@ -1,3 +1,5 @@
+import type { HitNumber } from "../feel/hits";
+
 export interface ScreenPoint {
   x: number;
   y: number;
@@ -55,8 +57,8 @@ export class Overlay {
   }
 
   /** Text that rises and fades over a world position: damage numbers, XP, level-ups. */
-  float(text: string, at: ScreenPoint, className: string): void {
-    if (!at.visible) return;
+  float(text: string, at: ScreenPoint, className: string): HTMLElement | null {
+    if (!at.visible) return null;
     const el = document.createElement("span");
     el.className = className;
     el.textContent = text;
@@ -64,13 +66,27 @@ export class Overlay {
     el.style.top = `${at.y}px`;
     el.addEventListener("animationend", () => el.remove());
     this.layer.append(el);
+    return el;
   }
 
-  damage(amount: number, at: ScreenPoint): void {
-    this.float(String(amount), at, "damage");
+  /** A damage or healing number, styled by who it concerns; blocked hits carry a shield. */
+  number(n: HitNumber, at: ScreenPoint): void {
+    const el = this.float(n.text, at, `hit ${n.style}`);
+    if (el && n.style === "blocked") el.prepend(shieldIcon());
   }
 
   dispose(): void {
     this.layer.remove();
   }
+}
+
+const SVG = "http://www.w3.org/2000/svg";
+function shieldIcon(): SVGSVGElement {
+  const svg = document.createElementNS(SVG, "svg");
+  svg.setAttribute("viewBox", "0 0 16 16");
+  svg.setAttribute("aria-hidden", "true");
+  const path = document.createElementNS(SVG, "path");
+  path.setAttribute("d", "M8 1 L14 3 V8 C14 11.5 11.4 14 8 15 C4.6 14 2 11.5 2 8 V3 Z");
+  svg.append(path);
+  return svg;
 }

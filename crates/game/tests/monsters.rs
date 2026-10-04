@@ -79,7 +79,7 @@ fn a_monster_attacks_the_nearest_player_it_notices() {
     assert!(hp(&w, near) < max_hp(ClassId::Knight), "and hit");
     assert_eq!(hp(&w, far), max_hp(ClassId::Knight));
     let events = w.drain_events();
-    assert!(events.iter().any(|e| matches!(e, Event::Action { id, anim: Anim::Slash } if *id == minion)));
+    assert!(events.iter().any(|e| matches!(e, Event::Action { id, anim: Anim::Slash, .. } if *id == minion)));
 }
 
 #[test]
@@ -256,7 +256,7 @@ fn ranged_monsters_keep_their_distance_and_shoot() {
     let mage = w.add_monster(MonsterKind::SkeletonMage, 0.0, 0.0, 1);
     run(&mut w, 3.0);
     let events = w.drain_events();
-    assert!(events.iter().any(|e| matches!(e, Event::Action { id, anim: Anim::Cast } if *id == mage)));
+    assert!(events.iter().any(|e| matches!(e, Event::Action { id, anim: Anim::Cast, .. } if *id == mage)));
     assert!(events.iter().any(|e| matches!(e, Event::Shot { kind: ProjectileKind::Bolt, .. })));
     let d = distance(&w, mage, player);
     assert!((11.0..13.0).contains(&d), "it stopped at casting range, {d}");

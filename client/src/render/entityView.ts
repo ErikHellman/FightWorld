@@ -1,4 +1,5 @@
 import type * as THREE from "three";
+import type { Reaction } from "../feel/hits";
 import type { Anim } from "../protocol/Anim";
 import type { Appearance } from "../protocol/Appearance";
 import type { MonsterKind } from "../protocol/MonsterKind";
@@ -10,6 +11,12 @@ export interface EntityView {
   playAction(anim: Anim): void;
   /** Falls down, or gets back up. */
   setDead(dead: boolean): void;
+  /** Lights up for a moment in `color`, as when struck. */
+  flash(color: number): void;
+  /** Holds the animation still for `seconds` (hit-stop); the longest request wins. */
+  freeze(seconds: number): void;
+  /** Shows being hit: a flinch or brace over the current animation, or a full stagger. */
+  react(reaction: Reaction): void;
   update(dt: number): void;
 }
 

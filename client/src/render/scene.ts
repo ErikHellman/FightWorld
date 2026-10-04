@@ -29,7 +29,7 @@ export interface GameScene {
   camera: THREE.PerspectiveCamera;
   heightAt(x: number, z: number): number;
   render(timeSeconds: number): void;
-  follow(x: number, z: number): void;
+  follow(x: number, z: number, shake?: { x: number; y: number }): void;
   /** Orbit the camera around the player by a mouse movement in pixels. */
   turn(dx: number, dy: number): void;
   /** The camera's heading around the player; 0 looks along -Z. */
@@ -137,7 +137,7 @@ export function createScene(
       nightLights.update(indoors ? 0 : look.night, focus.x, focus.z);
       renderer.render(scene, camera);
     },
-    follow: (x, z) => {
+    follow: (x, z, shake) => {
       const y = heightAt(x, z);
       focus.set(x, y, z);
       const look = y + LOOK_HEIGHT;
@@ -147,6 +147,11 @@ export function createScene(
       const cz = z + o.z * fit;
       camera.position.set(cx, aboveGround(look + o.y * fit, heightAt(cx, cz)), cz);
       camera.lookAt(x, look, z);
+      if (shake) {
+        // Along the camera's own right and up, so the view jolts without turning.
+        camera.translateX(shake.x);
+        camera.translateY(shake.y);
+      }
       camera.updateMatrixWorld();
       renderer.getDrawingBufferSize(bufferSize);
       updateFade(camera, bufferSize, chest.set(x, y + 1.2, z));

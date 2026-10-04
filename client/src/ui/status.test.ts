@@ -11,7 +11,10 @@ describe("statusLabel", () => {
     expect(statusLabel(FLAG.protected)).toBe("Protected");
     expect(statusLabel(FLAG.blocking)).toBe("Blocking");
     expect(statusLabel(FLAG.enraged)).toBe("Enraged");
-    expect(statusLabel(FLAG.hindered)).toBe("Slowed");
+    expect(statusLabel(FLAG.rooted)).toBe("Rooted");
+    expect(statusLabel(FLAG.slowed)).toBe("Slowed");
+    expect(statusLabel(FLAG.staggered)).toBe("Staggered");
+    expect(statusLabel(FLAG.regen)).toBe("Healing");
     expect(statusLabel(FLAG.stealth)).toBe("Hidden");
   });
 

@@ -4,8 +4,8 @@ use fightworld_game::combat::defs::{MAX_RESOURCE, kit};
 use fightworld_game::map::WorldMap;
 use fightworld_game::world::{MoveInput, RESPAWN_SECONDS, SPAWN_PROTECTION_SECONDS, World};
 use fightworld_protocol::{
-    Action, Appearance, ClassId, DeployableKind, EntityId, EntityState, Event, FLAG_BLOCKING, FLAG_DEAD, FLAG_HINDERED,
-    FLAG_PROTECTED, FLAG_STEALTH, FLAG_STUNNED,
+    Action, Appearance, ClassId, DeployableKind, EntityId, EntityState, Event, FLAG_BLOCKING, FLAG_DEAD,
+    FLAG_PROTECTED, FLAG_REGEN, FLAG_ROOTED, FLAG_SLOWED, FLAG_STEALTH, FLAG_STUNNED, SkillRef,
 };
 
 fn world() -> World {
@@ -45,7 +45,7 @@ fn hp(w: &World, id: EntityId) -> u16 {
     state(w, id).hp
 }
 
-fn has(w: &World, id: EntityId, flag: u8) -> bool {
+fn has(w: &World, id: EntityId, flag: u16) -> bool {
     state(w, id).flags & flag != 0
 }
 
@@ -67,7 +67,15 @@ fn melee_hits_what_is_in_front_after_the_windup() {
     assert_eq!(hp(&w, behind), max_hp(ClassId::Knight));
     assert_eq!(hp(&w, knight), max_hp(ClassId::Knight));
     let events = w.drain_events();
-    assert!(events.contains(&Event::Damage { target: front, amount: 14, x: 0.0, z: 2.0 }));
+    assert!(events.contains(&Event::Damage {
+        target: front,
+        attacker: Some(knight),
+        source: Some(SkillRef::Class { class: ClassId::Knight, slot: 0 }),
+        flags: 0,
+        amount: 14,
+        x: 0.0,
+        z: 2.0
+    }));
 }
 
 #[test]
@@ -429,7 +437,8 @@ fn frost_nova_slows_and_roots_hold_in_place() {
     act(&mut w, mage, Action::Skill2);
     run(&mut w, 0.3);
     assert_eq!(hp(&w, knight), max_hp(ClassId::Knight) - 12);
-    assert!(has(&w, knight, FLAG_HINDERED));
+    assert!(has(&w, knight, FLAG_SLOWED));
+    assert!(!has(&w, knight, FLAG_ROOTED));
     assert_eq!(w.self_state(knight).unwrap().speed_factor, 0.5);
     let before = state(&w, knight).x;
     w.queue_input(knight, MoveInput { seq: 1, move_x: 1.0, move_z: 0.0, aim_x: 0.0, aim_z: 0.0, action: Action::None });
@@ -442,6 +451,8 @@ fn frost_nova_slows_and_roots_hold_in_place() {
     run(&mut w, 1.0);
     assert_eq!(hp(&w, victim), max_hp(ClassId::Knight) - 6);
     assert_eq!(w.self_state(victim).unwrap().speed_factor, 0.0);
+    assert!(has(&w, victim, FLAG_ROOTED));
+    assert!(!has(&w, victim, FLAG_SLOWED));
     // Rooted players can still fight back.
     w.drain_events();
     act(&mut w, victim, Action::Attack);
@@ -474,10 +485,12 @@ fn healing_restores_health_but_never_above_the_maximum() {
     assert_eq!(hp(&w, druid), 100 - 70);
     // Healing Bloom restores 45 over 5 seconds.
     act(&mut w, druid, Action::Skill3);
+    assert!(has(&w, druid, FLAG_REGEN));
     run(&mut w, 2.0);
     let healing = hp(&w, druid);
     assert!(healing > 44 && healing < 52, "hp {healing}");
     run(&mut w, 4.0);
+    assert!(!has(&w, druid, FLAG_REGEN));
     assert_eq!(hp(&w, druid), 30 + 45);
     // A second bloom, once the cooldown allows, would reach 120 and stops at the maximum.
     run(&mut w, 10.0);

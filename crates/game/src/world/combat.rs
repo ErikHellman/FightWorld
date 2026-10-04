@@ -2,10 +2,10 @@
 
 use std::f32::consts::TAU;
 
-use fightworld_protocol::{DeployableKind, EntityId, Event};
+use fightworld_protocol::{DeployableKind, EntityId, Event, HIT_BLOCKED, HIT_HEAVY};
 
-use super::fighter::{Dash, Fighter, Job};
-use super::{CORPSE_SECONDS, RESPAWN_SECONDS, SPAWN_PROTECTION_SECONDS, SPAWN_RADIUS, World};
+use super::fighter::{Blow, Dash, Fighter, Job};
+use super::{CORPSE_SECONDS, HEAL_REPORT_SECONDS, RESPAWN_SECONDS, SPAWN_PROTECTION_SECONDS, SPAWN_RADIUS, World};
 use crate::combat::defs::{
     BLOCK_FACTOR, Effect, MAX_RESOURCE, Shot, TRAP_DAMAGE, TRAP_RADIUS, TRAP_ROOT, TRAP_SECONDS, TURRET_INTERVAL,
     TURRET_RANGE, TURRET_SECONDS, TURRET_SHOT,
@@ -39,6 +39,8 @@ pub(super) struct Projectile {
     left: f32,
     /// Damage multiplier fixed when it was fired.
     mult: f32,
+    /// The move that fired it.
+    blow: Blow,
     /// Who a piercing shot has already hit.
     hit: Vec<EntityId>,
 }
@@ -51,21 +53,42 @@ pub(super) struct Deployable {
     pub z: f32,
     pub ttl: f32,
     pub cooldown: f32,
+    /// The move that deployed it.
+    pub blow: Blow,
 }
 
 impl World {
+    /// Tells clients about health regenerated, once a second and when the regeneration ends.
+    pub(super) fn report_healing(&mut self) {
+        for (&id, f) in &mut self.fighters {
+            if f.healed <= 0.0 {
+                continue;
+            }
+            f.heal_clock += TICK_DT;
+            let regenerating = f.alive() && f.statuses.has(StatusKind::Regen(0.0));
+            if f.heal_clock + 1e-4 >= HEAL_REPORT_SECONDS || !regenerating {
+                let amount = f.healed.round();
+                if amount >= 1.0 {
+                    self.events.push(Event::Healed { target: id, amount: amount as u16, x: f.x, z: f.z });
+                }
+                f.healed = 0.0;
+                f.heal_clock = 0.0;
+            }
+        }
+    }
+
     /// Living, damageable fighters other than `owner` that satisfy `reach`.
     fn targets(&self, owner: EntityId, reach: impl Fn(&Fighter) -> bool) -> Vec<EntityId> {
         self.fighters.iter().filter(|(id, f)| **id != owner && f.targetable() && reach(f)).map(|(&id, _)| id).collect()
     }
 
     pub(super) fn apply(&mut self, job: Job) {
-        let Job { owner, x, z, facing, mult, .. } = job;
+        let Job { owner, x, z, facing, mult, blow, .. } = job;
         let (dir_x, dir_z) = direction(facing);
         match *job.effect {
             Effect::Arc { range, half_angle, damage, stun } => {
                 for target in self.targets(owner, |f| in_arc(x, z, facing, range, half_angle, f.x, f.z, f.radius)) {
-                    self.damage(Some(owner), target, damage * mult);
+                    self.damage(Some(owner), Some(blow), target, damage * mult);
                     if stun > 0.0 {
                         self.afflict(target, StatusKind::Stun, stun);
                     }
@@ -74,7 +97,7 @@ impl World {
             Effect::Nova { radius, damage, slow } => {
                 self.events.push(Event::Burst { x, z, radius });
                 for target in self.targets(owner, |f| (f.x - x).hypot(f.z - z) <= radius + f.radius) {
-                    self.damage(Some(owner), target, damage * mult);
+                    self.damage(Some(owner), Some(blow), target, damage * mult);
                     if let Some((factor, secs)) = slow {
                         self.afflict(target, StatusKind::Slow(factor), secs);
                     }
@@ -84,7 +107,7 @@ impl World {
                 for i in 0..count {
                     let offset =
                         if count > 1 { -spread + 2.0 * spread * f32::from(i) / f32::from(count - 1) } else { 0.0 };
-                    self.fire(owner, shot, x + dir_x * MUZZLE, z + dir_z * MUZZLE, facing + offset, mult);
+                    self.fire(owner, shot, x + dir_x * MUZZLE, z + dir_z * MUZZLE, facing + offset, mult, blow);
                 }
             }
             Effect::Dash { distance, duration, invulnerable, then } => {
@@ -92,7 +115,7 @@ impl World {
                 if !f.alive() || f.statuses.has(StatusKind::Root) {
                     return;
                 }
-                f.dash = Some(Dash { dir_x, dir_z, speed: distance / duration, left: duration, then });
+                f.dash = Some(Dash { dir_x, dir_z, speed: distance / duration, left: duration, then, blow });
                 if invulnerable {
                     f.statuses.add(StatusKind::Invulnerable, duration + 0.1);
                 }
@@ -129,13 +152,23 @@ impl World {
                     DeployableKind::Turret => TURRET_SECONDS,
                     DeployableKind::Trap => TRAP_SECONDS,
                 };
-                self.deployables.push(Deployable { id, owner, kind, x: dx, z: dz, ttl, cooldown: TURRET_INTERVAL });
+                self.deployables.push(Deployable {
+                    id,
+                    owner,
+                    kind,
+                    x: dx,
+                    z: dz,
+                    ttl,
+                    cooldown: TURRET_INTERVAL,
+                    blow,
+                });
                 self.events.push(Event::Deployed { id, kind, x: dx, z: dz });
             }
         }
     }
 
-    fn fire(&mut self, owner: EntityId, shot: Shot, x: f32, z: f32, facing: f32, mult: f32) {
+    #[allow(clippy::too_many_arguments)]
+    fn fire(&mut self, owner: EntityId, shot: Shot, x: f32, z: f32, facing: f32, mult: f32, blow: Blow) {
         let id = self.next_object_id;
         self.next_object_id += 1;
         let (dir_x, dir_z) = direction(facing);
@@ -149,32 +182,51 @@ impl World {
             dir_z,
             left: shot.range,
             mult,
+            blow,
             hit: Vec::new(),
         });
         self.events.push(Event::Shot { id, kind: shot.kind, x, z, dir_x, dir_z, speed: shot.speed, range: shot.range });
     }
 
     /// Takes health from a target, honouring blocks, and handles the death that may follow.
-    pub(super) fn damage(&mut self, source: Option<EntityId>, target: EntityId, amount: f32) {
+    pub(super) fn damage(&mut self, attacker_id: Option<EntityId>, blow: Option<Blow>, target: EntityId, amount: f32) {
+        // Clients are told of an attacker only while it is still in the world.
+        let attacker = attacker_id.filter(|s| self.fighters.contains_key(s));
         let Some(f) = self.fighters.get_mut(&target) else { return };
         if !f.targetable() {
             return;
         }
-        let amount = if f.statuses.has(StatusKind::Block) { amount * BLOCK_FACTOR } else { amount };
+        let blocked = f.statuses.has(StatusKind::Block);
+        let amount = if blocked { amount * BLOCK_FACTOR } else { amount };
         let amount = amount.round().max(1.0).min(f.hp.ceil());
         f.hp = (f.hp - amount).max(0.0);
         let (x, z, died) = (f.x, f.z, f.hp <= 0.0);
-        self.events.push(Event::Damage { target, amount: amount as u16, x, z });
-        self.remember(source, target, amount);
+        let mut flags = 0;
+        if blocked {
+            flags |= HIT_BLOCKED;
+        }
+        if blow.is_some_and(|b| b.heavy) {
+            flags |= HIT_HEAVY;
+        }
+        self.events.push(Event::Damage {
+            target,
+            attacker,
+            source: blow.filter(|_| attacker.is_some()).map(|b| b.skill),
+            flags,
+            amount: amount as u16,
+            x,
+            z,
+        });
+        self.remember(attacker_id, target, amount);
         if died {
-            self.kill(target, source);
-        } else if let Some(source) = source
-            && self.pilots.contains_key(&source)
+            self.kill(target, attacker_id);
+        } else if let Some(attacker_id) = attacker_id
+            && self.pilots.contains_key(&attacker_id)
             && let Some(brain) = self.brains.get_mut(&target)
             && brain.target.is_none()
         {
             // A monster hit by a player while it fights nobody turns on them, however far away they are.
-            brain.target = Some(source);
+            brain.target = Some(attacker_id);
         }
     }
 
@@ -210,9 +262,10 @@ impl World {
         }
     }
 
-    fn explode(&mut self, owner: EntityId, x: f32, z: f32, radius: f32, shot: Shot, mult: f32) {
+    #[allow(clippy::too_many_arguments)]
+    fn explode(&mut self, owner: EntityId, x: f32, z: f32, radius: f32, shot: Shot, mult: f32, blow: Blow) {
         for target in self.targets(owner, |f| (f.x - x).hypot(f.z - z) <= radius + f.radius) {
-            self.damage(Some(owner), target, shot.damage * mult);
+            self.damage(Some(owner), Some(blow), target, shot.damage * mult);
             if shot.root > 0.0 {
                 self.afflict(target, StatusKind::Root, shot.root);
             }
@@ -222,14 +275,14 @@ impl World {
     pub(super) fn step_projectiles(&mut self) {
         let mut i = 0;
         while i < self.projectiles.len() {
-            let (owner, shot, mult, ax, az, bx, bz, spent) = {
+            let (owner, shot, mult, blow, ax, az, bx, bz, spent) = {
                 let p = &mut self.projectiles[i];
                 let step = (p.shot.speed * TICK_DT).min(p.left);
                 let (ax, az) = (p.x, p.z);
                 p.x += p.dir_x * step;
                 p.z += p.dir_z * step;
                 p.left -= step;
-                (p.owner, p.shot, p.mult, ax, az, p.x, p.z, p.left <= 1e-4)
+                (p.owner, p.shot, p.mult, p.blow, ax, az, p.x, p.z, p.left <= 1e-4)
             };
 
             // Everyone the shot passed through this step, nearest first.
@@ -247,11 +300,11 @@ impl World {
             for (_, victim, vx, vz) in crossed {
                 self.projectiles[i].hit.push(victim);
                 if let Some(radius) = shot.explode {
-                    self.explode(owner, vx, vz, radius, shot, mult);
+                    self.explode(owner, vx, vz, radius, shot, mult, blow);
                     end = Some((vx, vz));
                     break;
                 }
-                self.damage(Some(owner), victim, shot.damage * mult);
+                self.damage(Some(owner), Some(blow), victim, shot.damage * mult);
                 if shot.root > 0.0 {
                     self.afflict(victim, StatusKind::Root, shot.root);
                 }
@@ -262,7 +315,7 @@ impl World {
             }
             if end.is_none() && (spent || self.map.blocked(bx, bz, shot.radius)) {
                 if let Some(radius) = shot.explode {
-                    self.explode(owner, bx, bz, radius, shot, mult);
+                    self.explode(owner, bx, bz, radius, shot, mult, blow);
                 }
                 end = Some((bx, bz));
             }
@@ -280,11 +333,11 @@ impl World {
     pub(super) fn step_deployables(&mut self) {
         let mut i = 0;
         while i < self.deployables.len() {
-            let (id, owner, kind, x, z, mut gone, ready) = {
+            let (id, owner, kind, blow, x, z, mut gone, ready) = {
                 let d = &mut self.deployables[i];
                 d.ttl -= TICK_DT;
                 d.cooldown -= TICK_DT;
-                (d.id, d.owner, d.kind, d.x, d.z, d.ttl <= 0.0, d.cooldown <= 0.0)
+                (d.id, d.owner, d.kind, d.blow, d.x, d.z, d.ttl <= 0.0, d.cooldown <= 0.0)
             };
             match kind {
                 DeployableKind::Turret if ready && !gone => {
@@ -297,7 +350,7 @@ impl World {
                         .filter(|(distance, _, _)| *distance <= TURRET_RANGE)
                         .min_by(|a, b| a.0.total_cmp(&b.0));
                     if let Some((_, tx, tz)) = target {
-                        self.fire(owner, TURRET_SHOT, x, z, (tx - x).atan2(tz - z), 1.0);
+                        self.fire(owner, TURRET_SHOT, x, z, (tx - x).atan2(tz - z), 1.0, blow);
                         self.deployables[i].cooldown = TURRET_INTERVAL;
                     }
                 }
@@ -305,7 +358,7 @@ impl World {
                     let victim =
                         self.targets(owner, |f| (f.x - x).hypot(f.z - z) <= TRAP_RADIUS + f.radius).into_iter().next();
                     if let Some(victim) = victim {
-                        self.damage(Some(owner), victim, TRAP_DAMAGE);
+                        self.damage(Some(owner), Some(blow), victim, TRAP_DAMAGE);
                         self.afflict(victim, StatusKind::Root, TRAP_ROOT);
                         self.events.push(Event::Burst { x, z, radius: TRAP_RADIUS });
                         gone = true;

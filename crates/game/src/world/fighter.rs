@@ -1,18 +1,25 @@
 //! One fighter: the state players and monsters share, and how their actions start and run.
 
 use fightworld_protocol::{
-    Action, Body, EntityId, EntityInfo, EntityState, Event, FLAG_BLOCKING, FLAG_DEAD, FLAG_ENRAGED, FLAG_HINDERED,
-    FLAG_PROTECTED, FLAG_STEALTH, FLAG_STUNNED,
+    Action, Body, EntityId, EntityInfo, EntityState, Event, FLAG_BLOCKING, FLAG_DEAD, FLAG_ENRAGED, FLAG_PROTECTED,
+    FLAG_REGEN, FLAG_ROOTED, FLAG_SLOWED, FLAG_STEALTH, FLAG_STUNNED, SkillRef,
 };
 
 use super::MoveInput;
 use crate::combat::defs::{
-    DODGE, ENRAGE_FACTOR, Effect, MAX_RESOURCE, RESOURCE_REGEN, SKILL_UNLOCK_LEVELS, SLOT_DODGE, SkillDef, kit,
+    DODGE, ENRAGE_FACTOR, Effect, MAX_RESOURCE, RESOURCE_REGEN, SKILL_UNLOCK_LEVELS, SLOT_DODGE, SkillDef, area, kit,
 };
 use crate::combat::status::{StatusKind, Statuses};
 use crate::map::WorldMap;
 use crate::movement::{TICK_DT, sanitize_dir};
 use crate::tavern::in_room;
+
+/// The move a hit comes from, carried from the press to wherever its damage lands.
+#[derive(Clone, Copy)]
+pub(super) struct Blow {
+    pub skill: SkillRef,
+    pub heavy: bool,
+}
 
 /// Forced movement in progress.
 pub(super) struct Dash {
@@ -21,12 +28,14 @@ pub(super) struct Dash {
     pub speed: f32,
     pub left: f32,
     pub then: Option<&'static Effect>,
+    pub blow: Blow,
 }
 
 /// An action whose wind-up is still running.
 pub(super) struct Pending {
     pub left: f32,
     pub effect: &'static Effect,
+    pub blow: Blow,
 }
 
 /// Anything that fights: a player or a monster.
@@ -41,6 +50,10 @@ pub(super) struct Fighter {
     pub power: f32,
     /// Resource regained per second.
     pub regen: f32,
+    /// Health regenerated and not yet reported.
+    pub healed: f32,
+    /// Seconds since that tally began.
+    pub heal_clock: f32,
     pub x: f32,
     pub z: f32,
     pub facing: f32,
@@ -74,6 +87,8 @@ impl Fighter {
             radius,
             power: 1.0,
             regen: RESOURCE_REGEN,
+            healed: 0.0,
+            heal_clock: 0.0,
             x: 0.0,
             z: 0.0,
             facing: 0.0,
@@ -114,7 +129,9 @@ impl Fighter {
             *cooldown = (*cooldown - dt).max(0.0);
         }
         self.lock = (self.lock - dt).max(0.0);
+        let before = self.hp;
         self.hp = (self.hp + self.statuses.tick(dt)).min(self.max_hp);
+        self.healed += self.hp - before;
         self.resource = (self.resource + self.regen * dt).min(MAX_RESOURCE);
     }
 
@@ -131,9 +148,12 @@ impl Fighter {
         self.statuses.clear();
         self.interrupt();
         self.moving = false;
+        // Regeneration not yet reported dies with them; clients get no heal for a corpse.
+        self.healed = 0.0;
+        self.heal_clock = 0.0;
     }
 
-    fn flags(&self) -> u8 {
+    fn flags(&self) -> u16 {
         let s = &self.statuses;
         let mut flags = 0;
         for (on, flag) in [
@@ -142,8 +162,10 @@ impl Fighter {
             (s.has(StatusKind::Invulnerable), FLAG_PROTECTED),
             (s.has(StatusKind::Block), FLAG_BLOCKING),
             (s.has(StatusKind::Enrage), FLAG_ENRAGED),
-            (s.has(StatusKind::Root) || s.has(StatusKind::Slow(0.0)), FLAG_HINDERED),
+            (s.has(StatusKind::Root), FLAG_ROOTED),
+            (s.has(StatusKind::Slow(0.0)), FLAG_SLOWED),
             (s.has(StatusKind::Stealth), FLAG_STEALTH),
+            (s.has(StatusKind::Regen(0.0)), FLAG_REGEN),
         ] {
             if on {
                 flags |= flag;
@@ -185,12 +207,13 @@ pub(super) enum Start {
     Refused,
 }
 
-/// Starts `def` in cooldown slot `slot`, going along `facing`. Refusals are silent and cost nothing.
+/// Starts `def` (the move `skill`) in cooldown slot `slot`, going along `facing`. Refusals are silent and cost nothing.
 pub(super) fn begin(
     f: &mut Fighter,
     id: EntityId,
     slot: usize,
     def: &'static SkillDef,
+    skill: SkillRef,
     facing: f32,
     events: &mut Vec<Event>,
 ) -> Start {
@@ -215,8 +238,16 @@ pub(super) fn begin(
         f.statuses.remove(StatusKind::Invulnerable);
     }
     f.action_facing = facing;
-    f.pending = Some(Pending { left: def.windup, effect: &def.effect });
-    events.push(Event::Action { id, anim: def.anim });
+    f.pending = Some(Pending { left: def.windup, effect: &def.effect, blow: Blow { skill, heavy: def.heavy } });
+    events.push(Event::Action {
+        id,
+        anim: def.anim,
+        skill,
+        windup: def.windup,
+        area: area(&def.effect),
+        dir_x: facing.sin(),
+        dir_z: facing.cos(),
+    });
     Start::Started
 }
 
@@ -244,7 +275,8 @@ pub(super) fn start_action(f: &mut Fighter, id: EntityId, input: &MoveInput, eve
     };
     let (mx, mz) = sanitize_dir(input.move_x, input.move_z);
     let facing = if slot == SLOT_DODGE && (mx != 0.0 || mz != 0.0) { mx.atan2(mz) } else { f.facing };
-    begin(f, id, slot, def, facing, events)
+    let skill = SkillRef::Class { class: appearance.class, slot: slot as u8 };
+    begin(f, id, slot, def, skill, facing, events)
 }
 
 /// An effect that has come due, applied once no fighter is borrowed.
@@ -255,11 +287,12 @@ pub(super) struct Job {
     pub z: f32,
     pub facing: f32,
     pub mult: f32,
+    pub blow: Blow,
 }
 
-pub(super) fn job(f: &Fighter, id: EntityId, effect: &'static Effect) -> Job {
+pub(super) fn job(f: &Fighter, id: EntityId, effect: &'static Effect, blow: Blow) -> Job {
     let enrage = if f.statuses.has(StatusKind::Enrage) { ENRAGE_FACTOR } else { 1.0 };
-    Job { owner: id, effect, x: f.x, z: f.z, facing: f.action_facing, mult: f.power * enrage }
+    Job { owner: id, effect, x: f.x, z: f.z, facing: f.action_facing, mult: f.power * enrage, blow }
 }
 
 /// Carries a dash along and lets a finished wind-up go off.
@@ -270,19 +303,19 @@ pub(super) fn advance_actions(f: &mut Fighter, id: EntityId, map: &WorldMap, job
         f.z = z;
         dash.left -= TICK_DT;
         if dash.left <= 1e-4 {
-            let then = dash.then;
+            let (then, blow) = (dash.then, dash.blow);
             f.dash = None;
             if let Some(effect) = then {
-                jobs.push(job(f, id, effect));
+                jobs.push(job(f, id, effect, blow));
             }
         }
     }
     if let Some(pending) = f.pending.as_mut() {
         pending.left -= TICK_DT;
         if pending.left <= 1e-4 {
-            let effect = pending.effect;
+            let (effect, blow) = (pending.effect, pending.blow);
             f.pending = None;
-            jobs.push(job(f, id, effect));
+            jobs.push(job(f, id, effect, blow));
         }
     }
 }
