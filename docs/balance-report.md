@@ -80,7 +80,7 @@ Alone, and in a party of 3 of one class. Each cell: the outcome, seconds, and th
 
 | Class | Skeleton Golem, 12, alone | party | Skeleton Golem, 24, alone | party | Black Knight, 12, alone | party | Black Knight, 24, alone | party |
 |---|---|---|---|---|---|---|---|---|
-| Knight | lost · 32 s · 22% | won · 23 s · 0% | lost · 34 s · 22% | won · 23 s · 0% | lost · 22 s · 57% | won · 23 s · 0% | lost · 24 s · 56% | won · 29 s · 0% |
+| Knight | lost · 32 s · 22% | won · 27 s · 0% | lost · 34 s · 22% | won · 28 s · 0% | lost · 22 s · 57% | won · 23 s · 0% | lost · 24 s · 56% | won · 29 s · 0% |
 | Barbarian | lost · 22 s · 38% | won · 24 s · 0% | lost · 23 s · 37% | won · 24 s · 0% | lost · 15 s · 69% | lost · 32 s · 3% | lost · 17 s · 68% | lost · 32 s · 5% |
 | Rogue | lost · 23 s · 43% | won · 14 s · 0% | lost · 24 s · 37% | won · 16 s · 0% | lost · 12 s · 77% | won · 18 s · 0% | lost · 13 s · 75% | won · 18 s · 0% |
 | Ranger | won · 38 s · 0% | won · 16 s · 0% | won · 40 s · 0% | won · 17 s · 0% | won · 46 s · 0% | won · 20 s · 0% | won · 48 s · 0% | won · 21 s · 0% |
