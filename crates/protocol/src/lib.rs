@@ -292,6 +292,37 @@ pub enum DeployableKind {
     Trap,
 }
 
+/// Which move an action or hit came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[ts(export)]
+#[serde(tag = "type")]
+pub enum SkillRef {
+    /// `slot` is 0 for the attack, 1-3 for the skills and 4 for the dodge.
+    Class { class: ClassId, slot: u8 },
+    /// `special` is the monster's second attack.
+    Monster { kind: MonsterKind, special: bool },
+}
+
+/// The ground an action's effect covers, measured from the actor along its direction.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
+#[serde(tag = "type")]
+pub enum Area {
+    /// A cone `range` long, `half_angle` radians either side of the direction.
+    Arc {
+        range: f32,
+        half_angle: f32,
+    },
+    Circle {
+        radius: f32,
+    },
+    /// A strip `length` long and `width` wide, starting at the actor.
+    Line {
+        length: f32,
+        width: f32,
+    },
+}
+
 /// One entry of a class's kit, for the skill bar: attack, three skills, dodge.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export)]
@@ -341,9 +372,15 @@ pub const FLAG_REGEN: u16 = 512;
 #[ts(export)]
 #[serde(tag = "type")]
 pub enum Event {
+    /// A fighter started a move; its effect comes `windup` seconds later along (dir_x, dir_z).
     Action {
         id: EntityId,
         anim: Anim,
+        skill: SkillRef,
+        windup: f32,
+        area: Option<Area>,
+        dir_x: f32,
+        dir_z: f32,
     },
     Damage {
         target: EntityId,
@@ -853,7 +890,24 @@ mod tests {
     fn events_round_trip() {
         let msg = ServerMsg::Events {
             events: vec![
-                Event::Action { id: 1, anim: Anim::Slash },
+                Event::Action {
+                    id: 1,
+                    anim: Anim::Slash,
+                    skill: SkillRef::Class { class: ClassId::Knight, slot: 0 },
+                    windup: 0.25,
+                    area: Some(Area::Arc { range: 3.0, half_angle: 0.96 }),
+                    dir_x: 0.0,
+                    dir_z: 1.0,
+                },
+                Event::Action {
+                    id: 5,
+                    anim: Anim::Spin,
+                    skill: SkillRef::Monster { kind: MonsterKind::SkeletonGolem, special: true },
+                    windup: 0.8,
+                    area: Some(Area::Circle { radius: 5.0 }),
+                    dir_x: 1.0,
+                    dir_z: 0.0,
+                },
                 Event::Damage { target: 2, amount: 14, x: 1.0, z: 2.0 },
                 Event::Died { id: 2, killer: Some(1) },
                 Event::Died { id: 3, killer: None },

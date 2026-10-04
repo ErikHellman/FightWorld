@@ -1,0 +1,115 @@
+//! What the game tells clients about a fight, beyond the numbers: who, with what, and how.
+
+use std::f32::consts::PI;
+
+use fightworld_game::combat::defs::{DODGE, kit};
+use fightworld_game::map::WorldMap;
+use fightworld_game::world::{MoveInput, World};
+use fightworld_protocol::{Action, Appearance, Area, ClassId, EntityId, Event, MonsterKind, SkillRef};
+
+fn world() -> World {
+    World::new(WorldMap::empty(200.0))
+}
+
+/// A level-6 player of `class` at (x, z) facing `facing` (0 is +Z), with spawn protection already over.
+fn join(w: &mut World, class: ClassId, x: f32, z: f32, facing: f32) -> EntityId {
+    let id = w.add_player("P", Appearance { class, color_scheme: 0, show_headgear: true, show_back: true });
+    w.set_level(id, 6);
+    w.place(id, x, z, facing);
+    w.end_protection(id);
+    id
+}
+
+fn act(w: &mut World, id: EntityId, action: Action) {
+    w.queue_input(id, MoveInput { seq: 0, move_x: 0.0, move_z: 0.0, aim_x: 0.0, aim_z: 0.0, action });
+    w.tick();
+}
+
+fn run(w: &mut World, secs: f32) {
+    for _ in 0..(secs * 20.0).round() as u32 {
+        w.tick();
+    }
+}
+
+/// The `Action` events `id` started, as (skill, windup, area, dir_x, dir_z).
+fn actions(events: &[Event], who: EntityId) -> Vec<(SkillRef, f32, Option<Area>, f32, f32)> {
+    events
+        .iter()
+        .filter_map(|e| match *e {
+            Event::Action { id, skill, windup, area, dir_x, dir_z, .. } if id == who => {
+                Some((skill, windup, area, dir_x, dir_z))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn an_action_names_the_class_slot_windup_area_and_direction() {
+    let mut w = world();
+    let knight = join(&mut w, ClassId::Knight, 0.0, 0.0, PI / 2.0);
+    act(&mut w, knight, Action::Attack);
+    let slash = &kit(ClassId::Knight).attack;
+    let got = actions(&w.drain_events(), knight);
+    assert_eq!(got.len(), 1);
+    let (skill, windup, area, dir_x, dir_z) = got[0];
+    assert_eq!(skill, SkillRef::Class { class: ClassId::Knight, slot: 0 });
+    assert_eq!(windup, slash.windup);
+    assert_eq!(area, Some(Area::Arc { range: 3.0, half_angle: 0.96 }));
+    // Facing +X.
+    assert!((dir_x - 1.0).abs() < 1e-5 && dir_z.abs() < 1e-5, "({dir_x}, {dir_z})");
+
+    run(&mut w, 1.0);
+    w.drain_events();
+    act(&mut w, knight, Action::Skill2);
+    let got = actions(&w.drain_events(), knight);
+    assert_eq!(got[0].0, SkillRef::Class { class: ClassId::Knight, slot: 2 });
+    assert_eq!(got[0].2, Some(Area::Circle { radius: 3.6 }));
+}
+
+#[test]
+fn a_dodge_is_slot_four_and_goes_where_the_player_heads() {
+    let mut w = world();
+    let rogue = join(&mut w, ClassId::Rogue, 0.0, 0.0, 0.0);
+    w.queue_input(
+        rogue,
+        MoveInput { seq: 1, move_x: -1.0, move_z: 0.0, aim_x: 0.0, aim_z: 0.0, action: Action::Dodge },
+    );
+    w.tick();
+    let got = actions(&w.drain_events(), rogue);
+    let (skill, windup, area, dir_x, _) = got[0];
+    assert_eq!(skill, SkillRef::Class { class: ClassId::Rogue, slot: 4 });
+    assert_eq!(windup, DODGE.windup);
+    assert!(matches!(area, Some(Area::Line { length, .. }) if length == 5.0));
+    assert!((dir_x + 1.0).abs() < 1e-5);
+}
+
+#[test]
+fn a_projectile_skill_has_no_area() {
+    let mut w = world();
+    let mage = join(&mut w, ClassId::Mage, 0.0, 0.0, 0.0);
+    act(&mut w, mage, Action::Attack);
+    let got = actions(&w.drain_events(), mage);
+    assert_eq!(got[0].0, SkillRef::Class { class: ClassId::Mage, slot: 0 });
+    assert_eq!(got[0].2, None);
+}
+
+#[test]
+fn monster_actions_name_the_kind_and_whether_it_is_the_special() {
+    let mut w = world();
+    // The golem needs someone to swing at.
+    let _target = join(&mut w, ClassId::Knight, 0.0, 0.0, 0.0);
+    // The golem's Slam is its special, used when its target is close.
+    let golem = w.add_monster(MonsterKind::SkeletonGolem, 0.0, 2.5, 5);
+    let mut seen = Vec::new();
+    for _ in 0..200 {
+        w.tick();
+        seen.extend(actions(&w.drain_events(), golem).into_iter().map(|a| a.0));
+        if seen.len() >= 2 {
+            break;
+        }
+    }
+    assert!(seen.contains(&SkillRef::Monster { kind: MonsterKind::SkeletonGolem, special: true }), "{seen:?}");
+    assert!(seen.contains(&SkillRef::Monster { kind: MonsterKind::SkeletonGolem, special: false }), "{seen:?}");
+    assert!(seen.iter().all(|s| matches!(s, SkillRef::Monster { kind: MonsterKind::SkeletonGolem, .. })));
+}

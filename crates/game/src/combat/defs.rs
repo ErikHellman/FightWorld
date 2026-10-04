@@ -1,4 +1,4 @@
-use fightworld_protocol::{Anim, ClassId, DeployableKind, ProjectileKind};
+use fightworld_protocol::{Anim, Area, ClassId, DeployableKind, ProjectileKind};
 
 use super::status::StatusKind;
 
@@ -20,6 +20,19 @@ pub const TRAP_SECONDS: f32 = 20.0;
 pub const TRAP_RADIUS: f32 = 1.6;
 pub const TRAP_DAMAGE: f32 = 8.0;
 pub const TRAP_ROOT: f32 = 2.5;
+
+/// Width of the strip a dash covers, for clients drawing it.
+pub const DASH_AREA_WIDTH: f32 = 1.5;
+
+/// The ground an effect covers, for clients to show; `None` for shots, statuses, blinks and deploys.
+pub fn area(effect: &Effect) -> Option<Area> {
+    match *effect {
+        Effect::Arc { range, half_angle, .. } => Some(Area::Arc { range, half_angle }),
+        Effect::Nova { radius, .. } => Some(Area::Circle { radius }),
+        Effect::Dash { distance, .. } => Some(Area::Line { length: distance, width: DASH_AREA_WIDTH }),
+        Effect::Shots { .. } | Effect::Teleport { .. } | Effect::SelfStatus { .. } | Effect::Deploy { .. } => None,
+    }
+}
 
 /// One projectile.
 #[derive(Debug, Clone, Copy, PartialEq)]

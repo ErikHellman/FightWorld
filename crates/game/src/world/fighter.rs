@@ -2,12 +2,12 @@
 
 use fightworld_protocol::{
     Action, Body, EntityId, EntityInfo, EntityState, Event, FLAG_BLOCKING, FLAG_DEAD, FLAG_ENRAGED, FLAG_PROTECTED,
-    FLAG_REGEN, FLAG_ROOTED, FLAG_SLOWED, FLAG_STEALTH, FLAG_STUNNED,
+    FLAG_REGEN, FLAG_ROOTED, FLAG_SLOWED, FLAG_STEALTH, FLAG_STUNNED, SkillRef,
 };
 
 use super::MoveInput;
 use crate::combat::defs::{
-    DODGE, ENRAGE_FACTOR, Effect, MAX_RESOURCE, RESOURCE_REGEN, SKILL_UNLOCK_LEVELS, SLOT_DODGE, SkillDef, kit,
+    DODGE, ENRAGE_FACTOR, Effect, MAX_RESOURCE, RESOURCE_REGEN, SKILL_UNLOCK_LEVELS, SLOT_DODGE, SkillDef, area, kit,
 };
 use crate::combat::status::{StatusKind, Statuses};
 use crate::map::WorldMap;
@@ -187,12 +187,13 @@ pub(super) enum Start {
     Refused,
 }
 
-/// Starts `def` in cooldown slot `slot`, going along `facing`. Refusals are silent and cost nothing.
+/// Starts `def` (the move `skill`) in cooldown slot `slot`, going along `facing`. Refusals are silent and cost nothing.
 pub(super) fn begin(
     f: &mut Fighter,
     id: EntityId,
     slot: usize,
     def: &'static SkillDef,
+    skill: SkillRef,
     facing: f32,
     events: &mut Vec<Event>,
 ) -> Start {
@@ -218,7 +219,15 @@ pub(super) fn begin(
     }
     f.action_facing = facing;
     f.pending = Some(Pending { left: def.windup, effect: &def.effect });
-    events.push(Event::Action { id, anim: def.anim });
+    events.push(Event::Action {
+        id,
+        anim: def.anim,
+        skill,
+        windup: def.windup,
+        area: area(&def.effect),
+        dir_x: facing.sin(),
+        dir_z: facing.cos(),
+    });
     Start::Started
 }
 
@@ -246,7 +255,8 @@ pub(super) fn start_action(f: &mut Fighter, id: EntityId, input: &MoveInput, eve
     };
     let (mx, mz) = sanitize_dir(input.move_x, input.move_z);
     let facing = if slot == SLOT_DODGE && (mx != 0.0 || mz != 0.0) { mx.atan2(mz) } else { f.facing };
-    begin(f, id, slot, def, facing, events)
+    let skill = SkillRef::Class { class: appearance.class, slot: slot as u8 };
+    begin(f, id, slot, def, skill, facing, events)
 }
 
 /// An effect that has come due, applied once no fighter is borrowed.

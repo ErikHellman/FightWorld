@@ -1,9 +1,10 @@
 use std::f32::consts::{FRAC_PI_2, PI};
 
-use fightworld_game::combat::defs::{DODGE, Effect, MAX_RESOURCE, kit};
+use fightworld_game::combat::defs::{DASH_AREA_WIDTH, DODGE, Effect, MAX_RESOURCE, SkillDef, area, kit};
 use fightworld_game::combat::geometry::in_arc;
 use fightworld_game::combat::status::{StatusKind, Statuses};
-use fightworld_protocol::ClassId;
+use fightworld_game::monsters::defs::MONSTERS;
+use fightworld_protocol::{Area, ClassId};
 
 #[test]
 fn arc_hits_in_front_and_misses_behind() {
@@ -95,4 +96,32 @@ fn every_kit_is_usable() {
         assert_eq!(names.len(), 4, "{class:?} has duplicate skill names");
     }
     assert!(matches!(DODGE.effect, Effect::Dash { invulnerable: true, .. }));
+}
+
+/// Every move in the game: each class's attack, skills and the dodge, and every monster's attacks.
+fn every_move() -> Vec<&'static SkillDef> {
+    let mut moves: Vec<&'static SkillDef> = vec![&DODGE];
+    for class in ClassId::ALL {
+        let k = kit(class);
+        moves.push(&k.attack);
+        moves.extend(k.skills.iter());
+    }
+    for m in &MONSTERS {
+        moves.push(&m.attack);
+        moves.extend(m.special.as_ref().map(|s| &s.skill));
+    }
+    moves
+}
+
+#[test]
+fn arcs_novas_and_dashes_have_an_area_and_nothing_else_does() {
+    for def in every_move() {
+        let expected = match def.effect {
+            Effect::Arc { range, half_angle, .. } => Some(Area::Arc { range, half_angle }),
+            Effect::Nova { radius, .. } => Some(Area::Circle { radius }),
+            Effect::Dash { distance, .. } => Some(Area::Line { length: distance, width: DASH_AREA_WIDTH }),
+            _ => None,
+        };
+        assert_eq!(area(&def.effect), expected, "{}", def.name);
+    }
 }
