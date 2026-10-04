@@ -1,18 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { ClassId } from "../protocol/ClassId";
 import type { MonsterKind } from "../protocol/MonsterKind";
+// Written by crates/game/tests/motion_fixture.rs: every class's kit as the server sends it.
+import motion from "../game/__fixtures__/motion.json";
+import type { SkillInfo } from "../protocol/SkillInfo";
 import { CLASS_CUES, HEAVY, LIGHT, MONSTER_CUES, SLAM, skillCue } from "./cues";
 
-// The heavy moves of crates/game (SkillDef::heavy), by class and slot. Slot 4 is the dodge.
-const HEAVY_SLOTS: Record<ClassId, number[]> = {
-  Knight: [1, 2],
-  Barbarian: [1, 2],
-  Rogue: [1],
-  Ranger: [1],
-  Engineer: [2],
-  Mage: [1, 2],
-  Druid: [],
-};
+const KITS = motion.kits as unknown as Record<ClassId, SkillInfo[]>;
 // Monsters whose basic attack is a heavy smash; every special is heavy.
 const HEAVY_ATTACKS: MonsterKind[] = ["SkeletonGolem", "OrcBrute", "BlackKnight"];
 
@@ -23,11 +17,11 @@ describe("cues", () => {
     expect(Object.keys(MONSTER_CUES)).toHaveLength(11);
   });
 
-  it("shakes for exactly the heavy moves", () => {
+  it("shakes for exactly the moves the server calls heavy", () => {
     for (const [cls, cues] of Object.entries(CLASS_CUES) as [ClassId, readonly unknown[]][]) {
       cues.forEach((_, slot) => {
         const cue = skillCue({ type: "Class", class: cls, slot });
-        expect(cue.shake > 0, `${cls} slot ${slot}`).toBe(HEAVY_SLOTS[cls].includes(slot));
+        expect(cue.shake > 0, `${cls} slot ${slot}`).toBe(KITS[cls][slot]!.heavy);
       });
     }
     for (const kind of Object.keys(MONSTER_CUES) as MonsterKind[]) {

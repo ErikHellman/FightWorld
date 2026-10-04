@@ -6,7 +6,7 @@ import type { Reaction } from "../feel/hits";
 import type { Anim } from "../protocol/Anim";
 import type { ClassId } from "../protocol/ClassId";
 import { partVisible } from "./appearance";
-import { DEATH, IDLE, MEDIUM_ACTIONS, RUN } from "./clips";
+import { CONTACT, DEATH, DEFAULT_CONTACT, IDLE, MEDIUM_ACTIONS, RUN, actionPace } from "./clips";
 import type { EntityView, ViewFactory } from "./entityView";
 import { HANDS, HELD_ROTATION, LOADOUT } from "./loadout";
 import type { PropLibrary } from "./props";
@@ -15,8 +15,7 @@ import { FLASH_SECONDS, consumeFreeze, flashLevel, showEmissive, upperBodyAdditi
 
 const FADE = 0.15;
 const QUICK_FADE = 0.06;
-/** Action clips are sped up so none outlasts the server's lock by much. */
-const MAX_ACTION_SECONDS = 0.7;
+const CANCEL_FADE = 0.1;
 
 /** Upper-body additive versions of the hit clips, made once per clip set. */
 const additiveCache = new WeakMap<Map<string, THREE.AnimationClip>, Map<string, THREE.AnimationClip>>();
@@ -52,6 +51,8 @@ export class CharacterView implements EntityView {
   private base: THREE.AnimationAction;
   /** The action or death animation playing over the base, if any. */
   private overlay: THREE.AnimationAction | null = null;
+  /** The action clip's speed after its contact frame, applied once it gets there. */
+  private pace: { action: THREE.AnimationAction; contactAt: number; after: number } | null = null;
   private moving = false;
   private dead = false;
   /** This view's own materials, so a flash lights this character only. */
@@ -103,28 +104,43 @@ export class CharacterView implements EntityView {
     this.base = next;
   }
 
-  private overlayWith(name: string, fade: number, seconds: number | null): void {
+  private overlayWith(name: string, fade: number, timeScale: number): THREE.AnimationAction | null {
     const clip = this.clips.get(name);
-    if (!clip) return;
+    if (!clip) return null;
     const action = this.mixer.clipAction(clip);
     action.setLoop(THREE.LoopOnce, 1);
     action.clampWhenFinished = true;
-    action.timeScale = seconds === null ? 1 : Math.max(1, clip.duration / seconds);
+    action.timeScale = timeScale;
     (this.overlay ?? this.base).fadeOut(fade);
     action.reset().fadeIn(fade).play();
     this.overlay = action;
+    this.pace = null;
+    return action;
   }
 
-  playAction(anim: Anim): void {
+  playAction(anim: Anim, hitAt: number, lock: number): void {
     if (this.dead) return;
-    this.overlayWith(this.actions[anim], QUICK_FADE, MAX_ACTION_SECONDS);
+    const name = this.actions[anim];
+    const clip = this.clips.get(name);
+    if (!clip) return;
+    const pace = actionPace(clip.duration, CONTACT[name] ?? DEFAULT_CONTACT, hitAt, lock);
+    const action = this.overlayWith(name, QUICK_FADE, pace.before);
+    if (action && pace.after !== pace.before) this.pace = { action, contactAt: pace.contactAt, after: pace.after };
+  }
+
+  cancelAction(): void {
+    if (this.dead || !this.overlay) return;
+    this.overlay.fadeOut(CANCEL_FADE);
+    this.base.reset().fadeIn(CANCEL_FADE).play();
+    this.overlay = null;
+    this.pace = null;
   }
 
   setDead(dead: boolean): void {
     if (dead === this.dead) return;
     this.dead = dead;
     if (dead) {
-      this.overlayWith(DEATH, FADE, null);
+      this.overlayWith(DEATH, FADE, 1);
     } else {
       this.overlay?.fadeOut(FADE);
       this.overlay = null;
@@ -145,7 +161,7 @@ export class CharacterView implements EntityView {
   react(reaction: Reaction): void {
     if (this.dead) return;
     if (reaction === "stagger") {
-      this.overlayWith("Hit_A", QUICK_FADE, null);
+      this.overlayWith("Hit_A", QUICK_FADE, 1);
       return;
     }
     const names = reaction === "block" ? ["Melee_Block_Hit"] : this.clips.has("Hit_B") ? ["Hit_A", "Hit_B"] : ["Hit_A"];
@@ -161,6 +177,10 @@ export class CharacterView implements EntityView {
     const { frozen, play } = consumeFreeze(this.frozen, dt);
     this.frozen = frozen;
     this.mixer.update(play);
+    if (this.pace && this.pace.action.time >= this.pace.contactAt) {
+      this.pace.action.timeScale = this.pace.after;
+      this.pace = null;
+    }
     if (this.flashLeft > 0) {
       this.flashLeft = Math.max(0, this.flashLeft - dt);
       this.showFlash();

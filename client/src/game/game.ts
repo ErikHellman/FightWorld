@@ -257,7 +257,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
   const handleEvent = (event: Event) => {
     switch (event.type) {
       case "Action":
-        entities.get(event.id)?.view.playAction(event.anim);
+        entities.get(event.id)?.view.playAction(event.anim, event.windup, event.lock);
         break;
       case "Damage":
         batchShakes.push(showHit(event));
