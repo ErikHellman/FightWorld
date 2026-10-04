@@ -383,7 +383,7 @@ fn dodge_moves_the_player_and_avoids_damage() {
     w.queue_input(rogue, MoveInput { seq: 1, move_x: 1.0, move_z: 0.0, aim_x: 0.0, aim_z: 0.0, action: Action::Dodge });
     w.tick();
     assert!(has(&w, rogue, FLAG_PROTECTED));
-    assert_eq!(w.self_state(rogue).unwrap().speed_factor, 0.0, "no steering during the roll");
+    assert_eq!(w.self_state(rogue).unwrap().speed_factor, 1.0, "the roll is the client's to predict, not a slow");
     run(&mut w, 0.5);
     assert_eq!(hp(&w, rogue), max_hp(ClassId::Rogue));
     let s = state(&w, rogue);

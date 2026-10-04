@@ -48,6 +48,8 @@ struct Bot {
     log: Vec<LogEntry>,
     standings: Vec<LeaderboardEntry>,
     snapshots: u32,
+    /// The latest input the server has acknowledged.
+    acked: u32,
 }
 
 impl Bot {
@@ -85,6 +87,7 @@ impl Bot {
             log: Vec::new(),
             standings: Vec::new(),
             snapshots: 0,
+            acked: 0,
         };
         bot.until("its welcome", |b| b.id != 0).await;
         bot
@@ -94,8 +97,9 @@ impl Bot {
     fn learn(&mut self, msg: ServerMsg) {
         match msg {
             ServerMsg::Welcome { your_id, .. } => self.id = your_id,
-            ServerMsg::Snapshot { you, entities, .. } => {
+            ServerMsg::Snapshot { last_input_seq, you, entities, .. } => {
                 self.snapshots += 1;
+                self.acked = last_input_seq;
                 self.you = Some(you);
                 self.seen = entities.into_iter().map(|e| (e.id, e)).collect();
             }
@@ -150,6 +154,14 @@ impl Bot {
         self.sink.send(Message::Binary(encode(msg).into())).await.unwrap();
     }
 
+    /// Presses `action` standing still and looking along +Z; returns the input's seq.
+    async fn press(&mut self, action: Action) -> u32 {
+        self.seq += 1;
+        let seq = self.seq;
+        self.send(&ClientMsg::Input { seq, move_x: 0.0, move_z: 0.0, aim_x: 0.0, aim_z: 1.0, action }).await;
+        seq
+    }
+
     /// The input that heads for (x, z) facing it, doing `action` once within `reach`; and whether
     /// it is within reach.
     fn toward(&mut self, x: f32, z: f32, reach: f32, action: Action) -> (ClientMsg, bool) {
@@ -201,6 +213,20 @@ async fn fight_to_the_death(fighters: &mut [&mut Bot], target: u32) {
             fighter.step(x, z, MELEE_REACH, Action::Attack).await;
         }
     }
+}
+
+#[tokio::test]
+async fn the_snapshot_names_the_press_that_started_the_players_move() {
+    let server = common::start(Config::for_tests()).await;
+    let mut ada = Bot::join(&server, "Ada", ClassId::Knight).await;
+    ada.until("a snapshot", |b| b.you.is_some()).await;
+    // A new character is level 1 and Skill 3 unlocks at 6: refused, yet acknowledged.
+    let refused = ada.press(Action::Skill3).await;
+    ada.until("the refused press acknowledged", |b| b.acked >= refused).await;
+    assert_ne!(ada.you.as_ref().unwrap().action_seq, refused);
+    let swing = ada.press(Action::Attack).await;
+    ada.until("the swing acknowledged", |b| b.acked >= swing).await;
+    assert_eq!(ada.you.as_ref().unwrap().action_seq, swing);
 }
 
 #[tokio::test]

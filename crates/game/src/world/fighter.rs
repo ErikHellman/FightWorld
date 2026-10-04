@@ -244,6 +244,7 @@ pub(super) fn begin(
         anim: def.anim,
         skill,
         windup: def.windup,
+        lock: def.lock,
         area: area(&def.effect),
         dir_x: facing.sin(),
         dir_z: facing.cos(),

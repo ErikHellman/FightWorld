@@ -9,7 +9,8 @@ export type SelfState = { resource: number,
  */
 cooldowns: [number, number, number, number, number], 
 /**
- * Multiplier on movement speed right now: 0 while stunned, rooted, dashing or dead.
+ * Multiplier on walking speed from statuses: 0 while stunned, rooted or dead. The lock and
+ * dash of the player's own move are left out; the client predicts those.
  */
 speed_factor: number, level: number, 
 /**
@@ -23,4 +24,8 @@ xp_next: number,
 /**
  * Seconds before another potion may be drunk.
  */
-potion_cooldown: number, };
+potion_cooldown: number, 
+/**
+ * The input `seq` that started the player's current or latest move; 0 before the first.
+ */
+action_seq: number, };

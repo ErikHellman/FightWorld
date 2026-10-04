@@ -95,7 +95,7 @@ impl World {
                 }
             }
             Effect::Nova { radius, damage, slow } => {
-                self.events.push(Event::Burst { x, z, radius });
+                self.events.push(Event::Burst { owner, x, z, radius });
                 for target in self.targets(owner, |f| (f.x - x).hypot(f.z - z) <= radius + f.radius) {
                     self.damage(Some(owner), Some(blow), target, damage * mult);
                     if let Some((factor, secs)) = slow {
@@ -185,7 +185,17 @@ impl World {
             blow,
             hit: Vec::new(),
         });
-        self.events.push(Event::Shot { id, kind: shot.kind, x, z, dir_x, dir_z, speed: shot.speed, range: shot.range });
+        self.events.push(Event::Shot {
+            id,
+            owner,
+            kind: shot.kind,
+            x,
+            z,
+            dir_x,
+            dir_z,
+            speed: shot.speed,
+            range: shot.range,
+        });
     }
 
     /// Takes health from a target, honouring blocks, and handles the death that may follow.
@@ -360,7 +370,7 @@ impl World {
                     if let Some(victim) = victim {
                         self.damage(Some(owner), Some(blow), victim, TRAP_DAMAGE);
                         self.afflict(victim, StatusKind::Root, TRAP_ROOT);
-                        self.events.push(Event::Burst { x, z, radius: TRAP_RADIUS });
+                        self.events.push(Event::Burst { owner, x, z, radius: TRAP_RADIUS });
                         gone = true;
                     }
                 }
