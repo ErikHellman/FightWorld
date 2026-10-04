@@ -12,6 +12,7 @@ const COMMANDS: Command[] = [
   "Inventory",
   "HealthPotion",
   "ResourcePotion",
+  "WorldLog",
   "Use",
   "Drop",
   "Close",
@@ -48,6 +49,9 @@ describe("label", () => {
     // The bottom button is B on a Nintendo pad.
     expect(label("Dodge", "nintendo")).toBe("B");
     expect(label("Attack", "generic")).toBe("RT");
+    expect(label("WorldLog", "keyboard")).toBe("L");
+    expect(label("WorldLog", "xbox")).toBe("View");
+    expect(label("WorldLog", "playstation")).toBe("Create");
   });
 });
 

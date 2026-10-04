@@ -48,6 +48,7 @@ TEST_DATABASE_URL=postgres://postgres:test@localhost:5433/postgres cargo test -p
 | F (at the innkeeper) | X / □ (at the innkeeper) | Trade, or leave the game safely. On a pad the D-pad picks a ware, a bag cell or the leave button, A / ✕ buys, sells or leaves, B / ○ closes |
 | I | Y / △ or Menu / Options | Inventory, which frees the mouse: click to wear or drink, right-click to drop. On a pad the D-pad picks a cell, A / ✕ wears or drinks, X / □ drops, B / ○ closes |
 | 1, 2 | D-pad ← / → | Drink a health or resource potion |
+| L, or click its header | View / Create | Collapse or open the world log, which lists who killed whom |
 
 Any controller the browser reports through the Gamepad API works. The on-screen hints follow whatever you last touched: the key names for keyboard and mouse, or the button names printed on an Xbox, PlayStation or Switch pad (other pads get Xbox names). In the lobby the D-pad moves between the buttons and A / ✕ presses one; signing in and creating a character still need a keyboard. Browsers only reveal a controller after one of its buttons is pressed while the page has focus.
 

@@ -17,6 +17,7 @@ import { createInventoryPanel } from "../ui/inventory";
 import { Overlay } from "../ui/overlay";
 import { createShopPanel } from "../ui/shop";
 import { FLAG, plateName, statusLabel } from "../ui/status";
+import { createWorldLog } from "../ui/worldLog";
 import { arrivalYaw, inRoom } from "../world/tavern";
 import { firstOnly } from "./firstOnly";
 import { consumeSteps } from "./fixedStep";
@@ -54,6 +55,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
   const conn = new Connection();
   const panel = createInventoryPanel(hudRoot, (msg) => conn.send(msg));
   const shop = createShopPanel(hudRoot, (msg) => conn.send(msg));
+  const log = createWorldLog(hudRoot);
   let stopped = false;
   // The server closes the socket right after a rejection; keep the first reason.
   // Tear everything down so a later login starts from a clean canvas.
@@ -64,6 +66,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
     hud?.dispose();
     panel.dispose();
     shop.dispose();
+    log.dispose();
     drops?.dispose();
     world?.dispose();
     onEnded(reason);
@@ -144,6 +147,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
       else openMenu(panel);
     } else if (command === "HealthPotion") conn.send({ type: "UsePotion", kind: "Health" });
     else if (command === "ResourcePotion") conn.send({ type: "UsePotion", kind: "Resource" });
+    else if (command === "WorldLog") log.toggle();
   };
   input.onMenu = (command) => {
     if (command === "Close") closeMenus();
@@ -158,9 +162,11 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
     hud?.setDevice(device);
     panel.setDevice(device);
     shop.setDevice(device);
+    log.setDevice(device);
   };
   panel.setDevice(input.device);
   shop.setDevice(input.device);
+  log.setDevice(input.device);
 
   const handleEvent = (event: Event) => {
     switch (event.type) {
@@ -265,6 +271,9 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
         entities.delete(msg.id);
         break;
       }
+      case "Log":
+        log.add(msg.entries);
+        break;
       case "Events":
         for (const event of msg.events) handleEvent(event);
         break;

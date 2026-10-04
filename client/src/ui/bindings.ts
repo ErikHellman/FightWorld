@@ -10,6 +10,7 @@ const KEYBOARD: Record<Command, string> = {
   Inventory: "I",
   HealthPotion: "1",
   ResourcePotion: "2",
+  WorldLog: "L",
   Use: "Click",
   Drop: "Right-click",
   Close: "I",
@@ -28,10 +29,13 @@ const SHOULDERS: Record<PadFamily, Record<number, string>> = {
   playstation: { [BTN.LeftBumper]: "L1", [BTN.RightBumper]: "R1", [BTN.LeftTrigger]: "L2", [BTN.RightTrigger]: "R2" },
   nintendo: { [BTN.LeftBumper]: "L", [BTN.RightBumper]: "R", [BTN.LeftTrigger]: "ZL", [BTN.RightTrigger]: "ZR" },
 };
+/** The small button left of centre. */
+const SELECT: Record<PadFamily, string> = { xbox: "View", generic: "Select", playstation: "Create", nintendo: "−" };
 const DPAD_NAMES: Record<number, string> = { [BTN.Up]: "↑", [BTN.Down]: "↓", [BTN.Left]: "←", [BTN.Right]: "→" };
 
 /** The name of a pad button as printed on that family's controller. */
 export function buttonName(button: number, family: PadFamily): string {
+  if (button === BTN.Select) return SELECT[family];
   return FACES[family][button] ?? SHOULDERS[family][button] ?? DPAD_NAMES[button] ?? `Button ${button}`;
 }
 

@@ -4,8 +4,9 @@ import type { EntityState } from "./EntityState";
 import type { Event } from "./Event";
 import type { InventoryView } from "./InventoryView";
 import type { ItemInfo } from "./ItemInfo";
+import type { LogEntry } from "./LogEntry";
 import type { SelfState } from "./SelfState";
 import type { SkillInfo } from "./SkillInfo";
 import type { WorldData } from "./WorldData";
 
-export type ServerMsg = { "type": "Welcome", your_id: number, tick_rate: number, player_speed: number, max_resource: number, kit: Array<SkillInfo>, items: Array<ItemInfo>, } | { "type": "World", world: WorldData, } | { "type": "Spawned", info: EntityInfo, } | { "type": "Despawned", id: number, } | { "type": "Snapshot", tick: number, last_input_seq: number, you: SelfState, entities: Array<EntityState>, } | { "type": "Events", events: Array<Event>, } | { "type": "Rejected", reason: string, } | { "type": "Changed", info: EntityInfo, } | { "type": "Inventory", inventory: InventoryView, };
+export type ServerMsg = { "type": "Welcome", your_id: number, tick_rate: number, player_speed: number, max_resource: number, kit: Array<SkillInfo>, items: Array<ItemInfo>, } | { "type": "World", world: WorldData, } | { "type": "Spawned", info: EntityInfo, } | { "type": "Despawned", id: number, } | { "type": "Snapshot", tick: number, last_input_seq: number, you: SelfState, entities: Array<EntityState>, } | { "type": "Events", events: Array<Event>, } | { "type": "Rejected", reason: string, } | { "type": "Changed", info: EntityInfo, } | { "type": "Inventory", inventory: InventoryView, } | { "type": "Log", entries: Array<LogEntry>, };

@@ -26,7 +26,7 @@ const KEYS: Record<string, Vec2> = {
 };
 
 /** Requests the game answers outside the input step. */
-export type GameCommand = "PickUp" | "Inventory" | "HealthPotion" | "ResourcePotion";
+export type GameCommand = "PickUp" | "Inventory" | "HealthPotion" | "ResourcePotion" | "WorldLog";
 /** Pad presses while a menu is open. */
 export type MenuCommand = Dir | "Use" | "Drop" | "Close";
 
@@ -35,6 +35,7 @@ const KEY_COMMANDS: Record<string, GameCommand> = {
   KeyI: "Inventory",
   Digit1: "HealthPotion",
   Digit2: "ResourcePotion",
+  KeyL: "WorldLog",
 };
 const PAD_ACTIONS: [number, Action][] = [
   [PAD.Skill1, "Skill1"],
@@ -48,6 +49,7 @@ const PAD_COMMANDS: [number, GameCommand][] = [
   [BTN.Start, "Inventory"],
   [PAD.HealthPotion, "HealthPotion"],
   [PAD.ResourcePotion, "ResourcePotion"],
+  [PAD.WorldLog, "WorldLog"],
 ];
 const NO_MOVE: Vec2 = { x: 0, z: 0 };
 
@@ -73,7 +75,7 @@ export class Input {
   device: Device;
   /** While a menu is open, the pad drives it instead of the character. */
   menuOpen = false;
-  /** Called once per press of F, I, 1 or 2, or the pad buttons for them. */
+  /** Called once per press of F, I, 1, 2 or L, or the pad buttons for them. */
   onCommand: (command: GameCommand) => void = () => {};
   /** Called for each pad press while a menu is open. */
   onMenu: (command: MenuCommand) => void = () => {};

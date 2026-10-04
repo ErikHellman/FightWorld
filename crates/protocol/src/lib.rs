@@ -391,6 +391,23 @@ pub enum Event {
     },
 }
 
+/// Someone the world log names. Names are kept, not ids, so a line still reads after they are gone.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct LogName {
+    pub name: String,
+    /// A player, not a monster.
+    pub player: bool,
+}
+
+/// A line in the world log: something that happened to a player, for everyone to read.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
+#[serde(tag = "type")]
+pub enum LogEntry {
+    Kill { killer: LogName, victim: LogName },
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export)]
 #[serde(tag = "type")]
@@ -579,6 +596,10 @@ pub enum ServerMsg {
     Inventory {
         inventory: InventoryView,
     },
+    /// New lines for the world log, oldest first; a joiner gets the recent ones.
+    Log {
+        entries: Vec<LogEntry>,
+    },
 }
 
 pub fn encode<T: Serialize>(msg: &T) -> Vec<u8> {
@@ -615,6 +636,14 @@ mod tests {
             },
             entities: vec![EntityState { id: 1, x: 1.5, z: -2.0, facing: 0.3, moving: true, hp: 1, flags: 0 }],
         };
+        assert_eq!(decode::<ServerMsg>(&encode(&msg)).unwrap(), msg);
+    }
+
+    #[test]
+    fn log_round_trips() {
+        let killer = LogName { name: "Ada".into(), player: true };
+        let victim = LogName { name: "Skeleton Minion".into(), player: false };
+        let msg = ServerMsg::Log { entries: vec![LogEntry::Kill { killer, victim }] };
         assert_eq!(decode::<ServerMsg>(&encode(&msg)).unwrap(), msg);
     }
 

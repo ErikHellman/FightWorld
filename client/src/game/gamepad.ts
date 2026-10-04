@@ -35,6 +35,7 @@ export type Command =
   | "Inventory"
   | "HealthPotion"
   | "ResourcePotion"
+  | "WorldLog"
   | "Use"
   | "Drop"
   | "Close";
@@ -50,6 +51,7 @@ export const PAD: Record<Command, number> = {
   Inventory: BTN.North,
   HealthPotion: BTN.Left,
   ResourcePotion: BTN.Right,
+  WorldLog: BTN.Select,
   Use: BTN.South,
   Drop: BTN.West,
   Close: BTN.East,
