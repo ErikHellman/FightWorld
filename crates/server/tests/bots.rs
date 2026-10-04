@@ -1,0 +1,275 @@
+//! Scripted players over the real socket: they sign in, fight, die, loot and crowd the server.
+
+mod common;
+
+use std::collections::HashMap;
+use std::time::Duration;
+
+use common::{TestServer, character, dev_login, save_character};
+use fightworld_game::world::PICKUP_RANGE;
+use fightworld_protocol::{
+    Action, ClassId, ClientMsg, EntityState, Event, InventoryView, LeaderboardEntry, LogEntry, SelfState, ServerMsg,
+    decode, encode,
+};
+use fightworld_server::config::Config;
+use futures_util::stream::SplitSink;
+use futures_util::{SinkExt, StreamExt};
+use tokio::net::TcpStream;
+use tokio::sync::mpsc;
+use tokio::time::{Instant, timeout};
+use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async};
+
+type Ws = WebSocketStream<MaybeTlsStream<TcpStream>>;
+
+/// How long a bot waits for anything before the test fails instead of hanging.
+const PATIENCE: Duration = Duration::from_secs(20);
+/// How long a whole fight to the death may take.
+const FIGHT_PATIENCE: Duration = Duration::from_secs(30);
+/// Centre-to-centre distance at which a Knight's slash (an arc of 3) surely lands.
+const MELEE_REACH: f32 = 2.0;
+
+/// A scripted player: its socket, and everything the server has told it.
+struct Bot {
+    name: String,
+    sink: SplitSink<Ws, Message>,
+    inbox: mpsc::UnboundedReceiver<ServerMsg>,
+    id: u32,
+    seq: u32,
+    open: bool,
+    /// The latest state of everything in view, by id.
+    seen: HashMap<u32, EntityState>,
+    you: Option<SelfState>,
+    /// Every event heard, oldest first.
+    heard: Vec<Event>,
+    inventory: Option<InventoryView>,
+    log: Vec<LogEntry>,
+    standings: Vec<LeaderboardEntry>,
+    snapshots: u32,
+}
+
+impl Bot {
+    /// Signs in with the dev login, creates a character named `name`, and joins.
+    async fn join(server: &TestServer, name: &str, class: ClassId) -> Bot {
+        let cookie = dev_login(server, name).await;
+        assert_eq!(save_character(server, &cookie, &character(name, class)).await.status(), 204);
+        let mut request = server.ws.as_str().into_client_request().unwrap();
+        request.headers_mut().insert("cookie", cookie.parse().unwrap());
+        let (ws, _) = connect_async(request).await.expect("upgrade");
+        let (sink, mut stream) = ws.split();
+        let (tx, inbox) = mpsc::unbounded_channel();
+        // Reads on its own, so a bot the test is not driving never holds the server up.
+        tokio::spawn(async move {
+            while let Some(Ok(frame)) = stream.next().await {
+                if let Message::Binary(bytes) = frame {
+                    let msg: ServerMsg = decode(&bytes).expect("the server speaks the protocol");
+                    if tx.send(msg).is_err() {
+                        break;
+                    }
+                }
+            }
+        });
+        let mut bot = Bot {
+            name: name.to_string(),
+            sink,
+            inbox,
+            id: 0,
+            seq: 0,
+            open: true,
+            seen: HashMap::new(),
+            you: None,
+            heard: Vec::new(),
+            inventory: None,
+            log: Vec::new(),
+            standings: Vec::new(),
+            snapshots: 0,
+        };
+        bot.until("its welcome", |b| b.id != 0).await;
+        bot
+    }
+
+    /// Folds one message into what the bot knows.
+    fn learn(&mut self, msg: ServerMsg) {
+        match msg {
+            ServerMsg::Welcome { your_id, .. } => self.id = your_id,
+            ServerMsg::Snapshot { you, entities, .. } => {
+                self.snapshots += 1;
+                self.you = Some(you);
+                self.seen = entities.into_iter().map(|e| (e.id, e)).collect();
+            }
+            ServerMsg::Events { events } => self.heard.extend(events),
+            ServerMsg::Inventory { inventory } => self.inventory = Some(inventory),
+            ServerMsg::Log { entries } => self.log.extend(entries),
+            ServerMsg::Leaderboard { entries } => self.standings = entries,
+            _ => {}
+        }
+    }
+
+    /// Learns from everything that has arrived, without waiting for more.
+    fn drain(&mut self) {
+        loop {
+            match self.inbox.try_recv() {
+                Ok(msg) => self.learn(msg),
+                Err(mpsc::error::TryRecvError::Empty) => break,
+                Err(mpsc::error::TryRecvError::Disconnected) => {
+                    self.open = false;
+                    break;
+                }
+            }
+        }
+    }
+
+    /// Waits for the next message and learns from it. False once the connection is closed.
+    async fn pump(&mut self) -> bool {
+        match timeout(PATIENCE, self.inbox.recv()).await {
+            Ok(Some(msg)) => {
+                self.learn(msg);
+                true
+            }
+            Ok(None) => {
+                self.open = false;
+                false
+            }
+            Err(_) => panic!("{} heard nothing for {PATIENCE:?}", self.name),
+        }
+    }
+
+    /// Reads until `done` holds; fails after `PATIENCE` or if the connection closes.
+    async fn until(&mut self, what: &str, done: impl Fn(&Bot) -> bool) {
+        let deadline = Instant::now() + PATIENCE;
+        self.drain();
+        while !done(self) {
+            assert!(Instant::now() < deadline, "{} waited too long for {what}", self.name);
+            assert!(self.pump().await, "{} was disconnected while waiting for {what}", self.name);
+        }
+    }
+
+    async fn send(&mut self, msg: &ClientMsg) {
+        self.sink.send(Message::Binary(encode(msg).into())).await.unwrap();
+    }
+
+    /// The input that heads for (x, z) facing it, doing `action` once within `reach`; and whether
+    /// it is within reach.
+    fn toward(&mut self, x: f32, z: f32, reach: f32, action: Action) -> (ClientMsg, bool) {
+        self.seq += 1;
+        let seq = self.seq;
+        let Some(me) = self.seen.get(&self.id) else {
+            let idle = ClientMsg::Input { seq, move_x: 0.0, move_z: 0.0, aim_x: 0.0, aim_z: 0.0, action: Action::None };
+            return (idle, false);
+        };
+        let (dx, dz) = (x - me.x, z - me.z);
+        let distance = dx.hypot(dz).max(1e-3);
+        let (aim_x, aim_z) = (dx / distance, dz / distance);
+        let close = distance <= reach;
+        let (move_x, move_z) = if close { (0.0, 0.0) } else { (aim_x, aim_z) };
+        let action = if close { action } else { Action::None };
+        (ClientMsg::Input { seq, move_x, move_z, aim_x, aim_z, action }, close)
+    }
+
+    /// One step toward (x, z) at the server's pace; true once within `reach`.
+    async fn step(&mut self, x: f32, z: f32, reach: f32, action: Action) -> bool {
+        let (input, close) = self.toward(x, z, reach, action);
+        self.send(&input).await;
+        let before = self.snapshots;
+        self.until("a snapshot", |b| b.snapshots > before).await;
+        close
+    }
+
+    /// Where `target` was last seen, if it is in view.
+    fn spot(&self, target: u32) -> Option<(f32, f32)> {
+        self.seen.get(&target).map(|t| (t.x, t.z))
+    }
+
+    /// Who killed `victim`, once its death was heard: `Some(None)` for a death with no killer.
+    fn death_of(&self, victim: u32) -> Option<Option<u32>> {
+        self.heard.iter().find_map(|e| match e {
+            Event::Died { id, killer } if *id == victim => Some(*killer),
+            _ => None,
+        })
+    }
+}
+
+/// Fights `target` with melee swings until someone hears it die.
+async fn fight_to_the_death(fighters: &mut [&mut Bot], target: u32) {
+    let deadline = Instant::now() + FIGHT_PATIENCE;
+    while fighters.iter().all(|f| f.death_of(target).is_none()) {
+        assert!(Instant::now() < deadline, "{target} was not slain within {FIGHT_PATIENCE:?}");
+        for fighter in fighters.iter_mut() {
+            let (x, z) = fighter.spot(target).expect("the target stays in view");
+            fighter.step(x, z, MELEE_REACH, Action::Attack).await;
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_bot_slays_another_loots_what_it_dropped_and_the_world_hears_of_it() {
+    let server = common::start(Config::for_tests()).await;
+    let mut ada = Bot::join(&server, "Ada", ClassId::Knight).await;
+    let mut bob = Bot::join(&server, "Bob", ClassId::Knight).await;
+    let bob_id = bob.id;
+    bob.until("its kit", |b| b.inventory.is_some()).await;
+    let shield = bob.inventory.as_ref().unwrap().offhand.expect("a starter shield");
+    ada.until("Bob in view", |b| b.seen.contains_key(&bob_id)).await;
+
+    // Bob stands still; Ada swings until he falls.
+    fight_to_the_death(&mut [&mut ada], bob_id).await;
+    assert_eq!(ada.death_of(bob_id), Some(Some(ada.id)), "Ada is named the killer");
+    // A lone killer of a level-1 player earns its whole worth (`player_xp_base(1)`).
+    ada.until("its XP", |b| b.you.as_ref().is_some_and(|y| y.xp == 30)).await;
+
+    // The shield was the only worn thing Bob could lose (a starter weapon never is). It lies there.
+    let find_shield = |b: &Bot| {
+        b.heard.iter().find_map(|e| match e {
+            Event::Dropped { x, z, item: Some(item), .. } if *item == shield => Some((*x, *z)),
+            _ => None,
+        })
+    };
+    ada.until("the dropped shield", |b| find_shield(b).is_some()).await;
+    let (x, z) = find_shield(&ada).unwrap();
+    let deadline = Instant::now() + PATIENCE;
+    while !ada.step(x, z, PICKUP_RANGE - 0.5, Action::None).await {
+        assert!(Instant::now() < deadline, "Ada never reached the shield");
+    }
+    ada.send(&ClientMsg::PickUp).await;
+    ada.until("the shield in its bag", |b| {
+        b.inventory.as_ref().is_some_and(|bag| bag.slots.iter().flatten().any(|s| s.item == shield))
+    })
+    .await;
+
+    // Everyone reads of it in the world log, and the leaderboard counts the kill.
+    for bot in [&mut ada, &mut bob] {
+        bot.until("the log line", |b| {
+            b.log
+                .iter()
+                .any(|e| matches!(e, LogEntry::Kill { killer, victim } if killer.name == "Ada" && victim.name == "Bob"))
+        })
+        .await;
+    }
+    ada.until("the standings", |b| b.standings.iter().any(|e| e.name == "Ada" && e.kills == 1)).await;
+
+    // Bob comes back after five seconds with full health.
+    bob.until("its respawn", |b| b.heard.iter().any(|e| matches!(e, Event::Respawned { id } if *id == bob_id))).await;
+    bob.until("full health", |b| b.seen.get(&bob_id).is_some_and(|me| me.hp == 140)).await;
+}
+
+#[tokio::test]
+async fn two_bots_that_kill_a_third_share_its_worth_by_damage() {
+    let server = common::start(Config::for_tests()).await;
+    let mut ada = Bot::join(&server, "Ada", ClassId::Knight).await;
+    let mut cy = Bot::join(&server, "Cy", ClassId::Knight).await;
+    let bob = Bot::join(&server, "Bob", ClassId::Knight).await;
+    let bob_id = bob.id;
+    for bot in [&mut ada, &mut cy] {
+        bot.until("Bob in view", |b| b.seen.contains_key(&bob_id)).await;
+    }
+
+    fight_to_the_death(&mut [&mut ada, &mut cy], bob_id).await;
+
+    // Both landed blows, so both earn a share; together the shares make Bob's worth (30),
+    // give or take one from rounding each share.
+    ada.until("its XP", |b| b.you.as_ref().is_some_and(|y| y.xp > 0)).await;
+    cy.until("its XP", |b| b.you.as_ref().is_some_and(|y| y.xp > 0)).await;
+    let (a, c) = (ada.you.as_ref().unwrap().xp, cy.you.as_ref().unwrap().xp);
+    assert!((29..=31).contains(&(a + c)), "shares {a} + {c} do not add up to Bob's worth");
+}
