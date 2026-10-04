@@ -1,24 +1,66 @@
 //! One fighter: the state players and monsters share, and how their actions start and run.
 
+use std::collections::BTreeMap;
+
 use fightworld_protocol::{
     Action, Body, EntityId, EntityInfo, EntityState, Event, FLAG_BLOCKING, FLAG_DEAD, FLAG_ENRAGED, FLAG_PROTECTED,
-    FLAG_REGEN, FLAG_ROOTED, FLAG_SLOWED, FLAG_STEALTH, FLAG_STUNNED, SkillRef,
+    FLAG_REGEN, FLAG_ROOTED, FLAG_SLOWED, FLAG_STAGGERED, FLAG_STEALTH, FLAG_STUNNED, HIT_KNOCKBACK, HIT_STAGGER,
+    SkillRef,
 };
 
 use super::MoveInput;
 use crate::combat::defs::{
-    DODGE, ENRAGE_FACTOR, Effect, MAX_RESOURCE, RESOURCE_REGEN, SKILL_UNLOCK_LEVELS, SLOT_DODGE, SkillDef, area, kit,
+    BLOCK_FACTOR, BLOCK_KNOCKBACK_FACTOR, DODGE, ENRAGE_FACTOR, Effect, KNOCKBACK_SECONDS, MAX_RESOURCE,
+    RESOURCE_REGEN, SKILL_UNLOCK_LEVELS, SLOT_DODGE, SkillDef, area, kit,
 };
+use crate::combat::geometry::first_contact;
+use crate::combat::poise::Poise;
 use crate::combat::status::{StatusKind, Statuses};
 use crate::map::WorldMap;
 use crate::movement::{TICK_DT, sanitize_dir};
-use crate::tavern::in_room;
+use crate::tavern::{in_room, passage};
 
 /// The move a hit comes from, carried from the press to wherever its damage lands.
 #[derive(Clone, Copy)]
 pub(super) struct Blow {
     pub skill: SkillRef,
     pub heavy: bool,
+    /// Poise each hit takes.
+    pub poise: f32,
+    /// Metres each hit pushes.
+    pub knockback: f32,
+}
+
+/// A blow landing, and the point it came from, for pushing its target away.
+#[derive(Clone, Copy)]
+pub(super) struct Hit {
+    pub blow: Blow,
+    pub from_x: f32,
+    pub from_z: f32,
+    /// The way to push a target standing right on that point.
+    pub dir_x: f32,
+    pub dir_z: f32,
+}
+
+impl Hit {
+    pub fn new(blow: Blow, from_x: f32, from_z: f32, dir_x: f32, dir_z: f32) -> Self {
+        Self { blow, from_x, from_z, dir_x, dir_z }
+    }
+
+    /// The direction straight away from where the hit came from.
+    fn away(&self, x: f32, z: f32) -> (f32, f32) {
+        let (dx, dz) = (x - self.from_x, z - self.from_z);
+        let distance = dx.hypot(dz);
+        if distance > 1e-3 { (dx / distance, dz / distance) } else { (self.dir_x, self.dir_z) }
+    }
+}
+
+/// Being pushed back by a hit.
+pub(super) struct Knock {
+    pub dir_x: f32,
+    pub dir_z: f32,
+    pub speed: f32,
+    pub left: f32,
 }
 
 /// Forced movement in progress.
@@ -27,6 +69,8 @@ pub(super) struct Dash {
     pub dir_z: f32,
     pub speed: f32,
     pub left: f32,
+    /// Ends at the first fighter in the way.
+    pub stops_at_foe: bool,
     pub then: Option<&'static Effect>,
     pub blow: Blow,
 }
@@ -69,7 +113,12 @@ pub(super) struct Fighter {
     /// Direction the current action goes in.
     pub action_facing: f32,
     pub statuses: Statuses,
+    pub poise: Poise,
     pub dash: Option<Dash>,
+    /// A push in progress; it does not stop the fighter doing anything else.
+    pub knock: Option<Knock>,
+    /// Whether hits push it back; bosses stand their ground.
+    pub pushable: bool,
     pub pending: Option<Pending>,
     /// A skill or dodge pressed while busy, and the seconds it stays remembered.
     pub buffered: Option<(MoveInput, f32)>,
@@ -78,7 +127,7 @@ pub(super) struct Fighter {
 }
 
 impl Fighter {
-    pub fn new(name: String, body: Body, level: u32, max_hp: f32, radius: f32) -> Self {
+    pub fn new(name: String, body: Body, level: u32, max_hp: f32, radius: f32, poise: Poise) -> Self {
         Self {
             name,
             body,
@@ -100,7 +149,10 @@ impl Fighter {
             lock_move: 1.0,
             action_facing: 0.0,
             statuses: Statuses::default(),
+            poise,
             dash: None,
+            knock: None,
+            pushable: true,
             pending: None,
             buffered: None,
             dead_for: None,
@@ -129,6 +181,7 @@ impl Fighter {
             *cooldown = (*cooldown - dt).max(0.0);
         }
         self.lock = (self.lock - dt).max(0.0);
+        self.poise.tick(dt);
         let before = self.hp;
         self.hp = (self.hp + self.statuses.tick(dt)).min(self.max_hp);
         self.healed += self.hp - before;
@@ -142,11 +195,30 @@ impl Fighter {
         self.buffered = None;
     }
 
+    /// The poise a landing blow takes and the push it gives. Returns the `HIT_*` bits for what happened.
+    pub fn batter(&mut self, hit: &Hit, blocked: bool) -> u8 {
+        let mut flags = 0;
+        let poise = if blocked { hit.blow.poise * BLOCK_FACTOR } else { hit.blow.poise };
+        if self.poise.take(poise) {
+            self.statuses.add(StatusKind::Stagger, self.poise.stagger_seconds);
+            self.interrupt();
+            flags |= HIT_STAGGER;
+        }
+        let distance = if blocked { hit.blow.knockback * BLOCK_KNOCKBACK_FACTOR } else { hit.blow.knockback };
+        if distance > 0.0 && self.pushable {
+            let (dir_x, dir_z) = hit.away(self.x, self.z);
+            self.knock = Some(Knock { dir_x, dir_z, speed: distance / KNOCKBACK_SECONDS, left: KNOCKBACK_SECONDS });
+            flags |= HIT_KNOCKBACK;
+        }
+        flags
+    }
+
     /// Falls dead for `secs` seconds.
     pub fn die(&mut self, secs: f32) {
         self.dead_for = Some(secs);
         self.statuses.clear();
         self.interrupt();
+        self.knock = None;
         self.moving = false;
         // Regeneration not yet reported dies with them; clients get no heal for a corpse.
         self.healed = 0.0;
@@ -159,6 +231,7 @@ impl Fighter {
         for (on, flag) in [
             (!self.alive(), FLAG_DEAD),
             (s.has(StatusKind::Stun), FLAG_STUNNED),
+            (s.has(StatusKind::Stagger), FLAG_STAGGERED),
             (s.has(StatusKind::Invulnerable), FLAG_PROTECTED),
             (s.has(StatusKind::Block), FLAG_BLOCKING),
             (s.has(StatusKind::Enrage), FLAG_ENRAGED),
@@ -217,7 +290,7 @@ pub(super) fn begin(
     facing: f32,
     events: &mut Vec<Event>,
 ) -> Start {
-    if f.statuses.has(StatusKind::Stun) {
+    if f.statuses.has(StatusKind::Stun) || f.statuses.has(StatusKind::Stagger) {
         return Start::Refused;
     }
     // A rooted fighter cannot roll, leap or blink, so it is not charged for trying.
@@ -238,7 +311,8 @@ pub(super) fn begin(
         f.statuses.remove(StatusKind::Invulnerable);
     }
     f.action_facing = facing;
-    f.pending = Some(Pending { left: def.windup, effect: &def.effect, blow: Blow { skill, heavy: def.heavy } });
+    let blow = Blow { skill, heavy: def.heavy, poise: def.poise, knockback: def.knockback };
+    f.pending = Some(Pending { left: def.windup, effect: &def.effect, blow });
     events.push(Event::Action {
         id,
         anim: def.anim,
@@ -296,14 +370,61 @@ pub(super) fn job(f: &Fighter, id: EntityId, effect: &'static Effect, blow: Blow
     Job { owner: id, effect, x: f.x, z: f.z, facing: f.action_facing, mult: f.power * enrage, blow }
 }
 
-/// Carries a dash along and lets a finished wind-up go off.
-pub(super) fn advance_actions(f: &mut Fighter, id: EntityId, map: &WorldMap, jobs: &mut Vec<Job>) {
+/// Carries a push one tick, through the same collision as walking. A push never takes anyone into
+/// a doorway: the step that would ends it.
+pub(super) fn carry_knock(f: &mut Fighter, map: &WorldMap) {
+    let Some(knock) = f.knock.as_mut() else { return };
+    let (x, z) = map.step_with(f.x, f.z, knock.dir_x, knock.dir_z, knock.speed, TICK_DT, f.radius);
+    knock.left -= TICK_DT;
+    let done = knock.left <= 1e-4;
+    if passage(x, z).is_some() {
+        f.knock = None;
+        return;
+    }
+    (f.x, f.z) = (x, z);
+    if done {
+        f.knock = None;
+    }
+}
+
+/// What a charging fighter could run into: everyone else it could hit, as (x, z, radius), where
+/// they stand now. Empty unless `id` is on a dash that stops at a foe.
+pub(super) fn charge_obstacles(fighters: &BTreeMap<EntityId, Fighter>, id: EntityId) -> Vec<(f32, f32, f32)> {
+    let charging = fighters.get(&id).and_then(|f| f.dash.as_ref()).is_some_and(|d| d.stops_at_foe);
+    if !charging {
+        return Vec::new();
+    }
+    fighters.iter().filter(|(other, f)| **other != id && f.targetable()).map(|(_, f)| (f.x, f.z, f.radius)).collect()
+}
+
+/// Carries a push and a dash along and lets a finished wind-up go off. A charge ends at the first of
+/// `obstacles` in its way.
+pub(super) fn advance_actions(
+    f: &mut Fighter,
+    id: EntityId,
+    map: &WorldMap,
+    obstacles: &[(f32, f32, f32)],
+    jobs: &mut Vec<Job>,
+) {
+    carry_knock(f, map);
     if let Some(dash) = f.dash.as_mut() {
-        let (x, z) = map.step_with(f.x, f.z, dash.dir_x, dash.dir_z, dash.speed, TICK_DT, f.radius);
+        let contact = if dash.stops_at_foe {
+            // Only a foe the charge's blow can reach stops it.
+            let cone = match dash.then {
+                Some(Effect::Arc { half_angle, .. }) => *half_angle,
+                _ => std::f32::consts::PI,
+            };
+            first_contact(f.x, f.z, dash.dir_x, dash.dir_z, dash.speed * TICK_DT, f.radius, cone, obstacles)
+        } else {
+            None
+        };
+        // A full step keeps the dash's own arithmetic, which the client mirrors.
+        let speed = contact.map_or(dash.speed, |s| s / TICK_DT);
+        let (x, z) = map.step_with(f.x, f.z, dash.dir_x, dash.dir_z, speed, TICK_DT, f.radius);
         f.x = x;
         f.z = z;
         dash.left -= TICK_DT;
-        if dash.left <= 1e-4 {
+        if contact.is_some() || dash.left <= 1e-4 {
             let (then, blow) = (dash.then, dash.blow);
             f.dash = None;
             if let Some(effect) = then {

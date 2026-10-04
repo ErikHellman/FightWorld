@@ -437,6 +437,7 @@ pub enum Event {
         source: Option<SkillRef>,
         /// Bitwise OR of the `HIT_*` constants.
         flags: u8,
+        /// 0 for a projectile a block stopped.
         amount: u16,
         x: f32,
         z: f32,

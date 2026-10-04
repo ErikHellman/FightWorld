@@ -60,6 +60,16 @@ The first report, before any tuning, re-derived after party fighters learnt to s
 | `items/defs.rs` | `gear_value` Epic | 187 → 233 | Epic to at least twice Rare (300); allowed past the cap. |
 | `items/defs.rs` | `gear_value` Epic | 233 → 291 | As above. |
 | `items/defs.rs` | `gear_value` Epic | 291 → 300 | As above: an epic weapon is worth exactly twice a rare one. |
+| `combat/defs.rs` | Bomb `knockback` | 3.0 → 3.75 | Plan 12 sweep: summed misses outside the bands 144 → 108. |
+| `combat/defs.rs` | Whirlwind `knockback` | 3.0 → 2.64 | Plan 12 sweep: summed misses outside the bands 108 → 106. |
+| `combat/defs.rs` | Power Shot `poise` | 80 → 100 | Plan 12 sweep: summed misses outside the bands 106 → 71. |
+| `combat/defs.rs` | Leap Chop `poise` | 90 → 100 | Plan 12 sweep: summed misses outside the bands 71 → 60. |
+| `combat/defs.rs` | Blast `poise` (per pellet) | 5 → 6 | Plan 12 sweep: summed misses outside the bands 60 → 54. |
+| `combat/defs.rs` | Shield Bash `knockback` | 2.0 → 2.24 | Plan 12 sweep: summed misses outside the bands 54 → 49. |
+| `combat/defs.rs` | Dash Stab `poise` | 70 → 78.4 | Plan 12 sweep: summed misses outside the bands 49 → 47. |
+| `combat/defs.rs` | Arcane Bolt `poise` | 25 → 20 | Plan 12 sweep: summed misses outside the bands 47 → 41. |
+| `combat/defs.rs` | Thorn `poise` | 25 → 30 | Plan 12 sweep: summed misses outside the bands 41 → 34. |
+| `combat/defs.rs` | Shoot `poise` | 20 → 25 | Plan 12 sweep: summed misses outside the bands 34 → 31. |
 
 Each change was one number by at most 25%, chosen as the best of a sweep that tried every number in the knob list at ±12% and ±25% against all the targets at once; every other candidate was put back. The Barbarian's 187 was measured as 187.5 and rounded; the report is the same but for one percentage point.
 
@@ -76,13 +86,28 @@ The report after the changes above, and after the full-health display fix (a fig
 - **Levelling: in, unchanged.** Level 6 in 0.4 h (about 24 min, as before), 15 in 1.8 h, 30 in 5.2 h.
 - **Gold: in.** A Health Potion still takes 3.3 level-3 kills. A rare class weapon (300 gold) takes 15.0 level-10 kills. Epic gear is worth 300, twice rare's 150.
 
+## Poise and stagger
+
+Plan 12 added poise, stagger, knockback, Shield Bash as a charge that stops at the first foe, a Knight's Block that stops projectiles from the front, and monsters that hold their aim while winding up. Poise and knockback per move live with each move in `combat/defs.rs` and `monsters/defs.rs`; poise timing in `combat/poise.rs`. The scripted fighters neither dodge nor block on purpose, so the frontal block shows only when a Knight's Block happens to face a shot.
+
+Before tuning, the new rules moved the duels far out of band: Knight 78%, 72%, 67% (the charge and the frontal block beat every ranged class but the Mage), Mage 69%, 94%, 92% (Fireball and Frost Nova push melee away), Druid 83%, 72%, 61%, Engineer 22%, 6%, 6%, Rogue 19%, 28%, 31%; and the Barbarian lost only 16% median health to level-3 elites. The ten Plan 12 rows in "Changes" (a sweep of every new number at ±12% and ±25%, each kept only if it shrank the summed distance outside the bands, capped at ten as agreed) leave:
+
+- **Duel win shares: out.** Knight 72%, 67%, 58%; Barbarian 33%, 28%, 28%; Rogue 25%, 22%, 31%; Ranger 50%, 56%, 61%; Engineer 39%, 39%, 42%; Mage 53%, 67%, 69%; Druid 78%, 67%, 61%. Pinned again by Plan 15; `every_class_wins_between_a_third_and_two_thirds_of_its_duels` is ignored until then.
+- **Duel length and draws: in.** Per-class medians 8.2–12.6 s; 0–2 draws per class.
+- **Commons: in.** Every class wins 6/6 at every level; median fights 1.1–4.2 s; median health lost at most 6%.
+- **Elites: out, for the Barbarian at level 3** (16% health lost, want 20%); every other melee cell is 22–29%, and every class wins 3/3. `elites_are_a_real_fight_but_a_fair_one` is ignored until Plan 15.
+- **Bosses: in.** No melee class wins alone. In a party of 3, all 7 classes beat the Skeleton Golem and 6 of 7 the Black Knight (not the Barbarian), at both levels.
+- **Levelling and gold: in, unchanged.**
+
+Only these numbers were changed, and only within the spec's ranges (heavy moves 60–100 poise and 1.5–4 m, basic attacks 20–30 poise a press); no damage, health, cooldown or item moved. Plan 15 retunes with bots that dodge telegraphs and block projectiles, against its "no hard counters" target.
+
 ## Known limits
 
 Effects the scripted fighters do not measure, left as they are.
 
 - **Potions favour low-health classes.** They restore fixed amounts, so with the tuned health a Health Potion (50) restores 57% of a Ranger's 88 but 26% of a Knight's 195. The fighters never drink.
 - **PvP XP and tankiness.** PvP XP depends on level only, but a Knight takes about 2.2× the damage of a Ranger to kill (195 health against 88), so player hunters may prefer ranged targets.
-- **The duel band hides hard counters.** The Knight wins 0 of 6 against every ranged class at every level; its 33% comes from its two melee match-ups.
+- **The duel band hides hard counters.** Before Plan 12 the Knight won 0 of 6 against every ranged class. Since Plan 12 the charge and frontal block let it win 6 of 6 against the Ranger, but new 0-of-6 match-ups appeared: the Barbarian and Rogue against the Knight, the Engineer against the Ranger and Mage, the Ranger against the Rogue. Plan 15 targets these.
 - **The item value ladder crosses kinds.** Epic valuables (Large Gem 100), Rare valuables (Gold Bar 60) and the Rare trinket (Lucky Coin 50) are worth less than any Rare class gear (150), and the Epic trinket (Golden Key 150) equals it. Left for a decision.
 - **Selling found gear adds gold.** Selling found class gear adds roughly a quarter to a third to the gold per common kill at levels 10–20 (23% at level 10, 32% at 15, 33% at 20). The gold target counts drops only.
 - **Party rows are slightly pessimistic for the Barbarian.** Holding fire costs it uptime, so a party Barbarian leaves the Black Knight healthier (68% and 69%) than a solo one (65% and 63%).

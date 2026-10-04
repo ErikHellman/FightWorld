@@ -6,6 +6,8 @@ use fightworld_protocol::{Appearance, Body, ClassId, EntityId};
 
 use super::fighter::Fighter;
 use super::{MAX_INPUTS_PER_TICK, Pilot, SPAWN_PROTECTION_SECONDS, SPAWN_RADIUS, World, sanitize_name};
+use crate::combat::defs::kit;
+use crate::combat::poise::{Poise, STAGGER_SECONDS};
 use crate::combat::status::StatusKind;
 use crate::items::inventory::Inventory;
 use crate::map::PLAYER_RADIUS;
@@ -47,6 +49,7 @@ impl World {
             level,
             player_max_hp(appearance.class, level),
             PLAYER_RADIUS,
+            Poise::new(kit(appearance.class).poise, STAGGER_SECONDS),
         );
         // Spread arrivals on a small ring so new players do not stack.
         let angle = id as f32 * 2.4;

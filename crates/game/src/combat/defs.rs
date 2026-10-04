@@ -11,6 +11,12 @@ pub const SKILL_UNLOCK_LEVELS: [u32; 3] = [1, 3, 6];
 pub const SLOT_DODGE: usize = 4;
 /// Share of damage that gets through a block.
 pub const BLOCK_FACTOR: f32 = 0.3;
+/// Share of a push that gets through a block.
+pub const BLOCK_KNOCKBACK_FACTOR: f32 = 0.5;
+/// Seconds a push takes, whatever its length.
+pub const KNOCKBACK_SECONDS: f32 = 0.15;
+/// A block covers this far either side of the blocker's facing: projectiles arriving within it are stopped.
+pub const BLOCK_FRONT_HALF_ANGLE: f32 = std::f32::consts::FRAC_PI_3;
 pub const ENRAGE_FACTOR: f32 = 1.4;
 
 pub const TURRET_RANGE: f32 = 14.0;
@@ -91,11 +97,13 @@ pub enum Effect {
         spread: f32,
         shot: Shot,
     },
-    /// Forced movement, optionally untouchable, optionally ending in another effect.
+    /// Forced movement, optionally untouchable, optionally ending early at the first fighter in the
+    /// way, optionally ending in another effect.
     Dash {
         distance: f32,
         duration: f32,
         invulnerable: bool,
+        stops_at_foe: bool,
         then: Option<&'static Effect>,
     },
     Teleport {
@@ -122,8 +130,12 @@ pub struct SkillDef {
     pub lock_move: f32,
     pub anim: Anim,
     pub effect: Effect,
-    /// Hits hard enough to show it: bigger numbers, shake, and later poise damage.
+    /// Hits hard enough to show it: bigger numbers and shake. Exactly the moves that push.
     pub heavy: bool,
+    /// Poise each hit takes from its target.
+    pub poise: f32,
+    /// Metres each hit pushes its target away.
+    pub knockback: f32,
 }
 
 impl SkillDef {
@@ -132,10 +144,19 @@ impl SkillDef {
         self.heavy = true;
         self
     }
+
+    /// The same move, taking `poise` from each target it hits and pushing it `knockback` metres.
+    pub const fn hits(mut self, poise: f32, knockback: f32) -> SkillDef {
+        self.poise = poise;
+        self.knockback = knockback;
+        self
+    }
 }
 
 pub struct ClassKit {
     pub max_hp: f32,
+    /// Poise: how much battering it takes before it staggers.
+    pub poise: f32,
     pub attack: SkillDef,
     pub skills: [SkillDef; 3],
 }
@@ -151,7 +172,7 @@ pub const fn skill(
     anim: Anim,
     effect: Effect,
 ) -> SkillDef {
-    SkillDef { name, cost, cooldown, windup, lock, lock_move, anim, effect, heavy: false }
+    SkillDef { name, cost, cooldown, windup, lock, lock_move, anim, effect, heavy: false, poise: 0.0, knockback: 0.0 }
 }
 
 pub const fn shot(kind: ProjectileKind, speed: f32, range: f32, radius: f32, damage: f32) -> Shot {
@@ -176,12 +197,13 @@ pub static DODGE: SkillDef = skill(
     0.25,
     0.0,
     Anim::Dodge,
-    Effect::Dash { distance: 5.0, duration: 0.25, invulnerable: true, then: None },
+    Effect::Dash { distance: 5.0, duration: 0.25, invulnerable: true, stops_at_foe: false, then: None },
 );
 
 static KNIGHT: ClassKit = ClassKit {
     max_hp: 195.0,
-    attack: skill("Slash", 0.0, 0.7, 0.25, 0.45, 0.4, Anim::Slash, arc(3.0, 0.96, 14.0)),
+    poise: 140.0,
+    attack: skill("Slash", 0.0, 0.7, 0.25, 0.45, 0.4, Anim::Slash, arc(3.0, 0.96, 14.0)).hits(25.0, 0.0),
     skills: [
         skill(
             "Shield Bash",
@@ -191,9 +213,16 @@ static KNIGHT: ClassKit = ClassKit {
             0.5,
             0.3,
             Anim::Stab,
-            Effect::Arc { range: 2.8, half_angle: 0.87, damage: 10.0, stun: 1.2 },
+            Effect::Dash {
+                distance: 5.0,
+                duration: 0.2,
+                invulnerable: false,
+                stops_at_foe: true,
+                then: Some(&Effect::Arc { range: 2.8, half_angle: 0.87, damage: 10.0, stun: 1.2 }),
+            },
         )
-        .heavy(),
+        .heavy()
+        .hits(80.0, 2.24),
         skill(
             "Whirlwind",
             35.0,
@@ -204,7 +233,8 @@ static KNIGHT: ClassKit = ClassKit {
             Anim::Spin,
             Effect::Nova { radius: 3.6, damage: 22.0, slow: None },
         )
-        .heavy(),
+        .heavy()
+        .hits(70.0, 2.64),
         skill(
             "Block",
             20.0,
@@ -220,7 +250,8 @@ static KNIGHT: ClassKit = ClassKit {
 
 static BARBARIAN: ClassKit = ClassKit {
     max_hp: 187.0,
-    attack: skill("Chop", 0.0, 0.9, 0.35, 0.55, 0.4, Anim::Chop, arc(3.2, 1.05, 18.0)),
+    poise: 100.0,
+    attack: skill("Chop", 0.0, 0.9, 0.35, 0.55, 0.4, Anim::Chop, arc(3.2, 1.05, 18.0)).hits(30.0, 0.0),
     skills: [
         skill(
             "Leap Chop",
@@ -234,12 +265,15 @@ static BARBARIAN: ClassKit = ClassKit {
                 distance: 7.0,
                 duration: 0.3,
                 invulnerable: false,
+                stops_at_foe: false,
                 then: Some(&Effect::Nova { radius: 3.0, damage: 26.0, slow: None }),
             },
         )
-        .heavy(),
+        .heavy()
+        .hits(100.0, 2.5),
         skill("Spin", 30.0, 7.0, 0.25, 0.7, 0.5, Anim::Spin, Effect::Nova { radius: 3.8, damage: 20.0, slow: None })
-            .heavy(),
+            .heavy()
+            .hits(70.0, 3.0),
         skill(
             "War Cry",
             25.0,
@@ -255,7 +289,8 @@ static BARBARIAN: ClassKit = ClassKit {
 
 static ROGUE: ClassKit = ClassKit {
     max_hp: 173.0,
-    attack: skill("Stab", 0.0, 0.45, 0.15, 0.3, 0.6, Anim::Stab, arc(2.6, 0.79, 11.0)),
+    poise: 100.0,
+    attack: skill("Stab", 0.0, 0.45, 0.15, 0.3, 0.6, Anim::Stab, arc(2.6, 0.79, 11.0)).hits(20.0, 0.0),
     skills: [
         skill(
             "Dash Stab",
@@ -265,9 +300,16 @@ static ROGUE: ClassKit = ClassKit {
             0.4,
             0.0,
             Anim::Stab,
-            Effect::Dash { distance: 6.0, duration: 0.2, invulnerable: false, then: Some(&arc(3.0, 0.7, 24.0)) },
+            Effect::Dash {
+                distance: 6.0,
+                duration: 0.2,
+                invulnerable: false,
+                stops_at_foe: false,
+                then: Some(&arc(3.0, 0.7, 24.0)),
+            },
         )
-        .heavy(),
+        .heavy()
+        .hits(78.4, 1.5),
         skill(
             "Smoke Bomb",
             30.0,
@@ -287,13 +329,16 @@ static ROGUE: ClassKit = ClassKit {
             0.5,
             Anim::Throw,
             Effect::Shots { count: 5, spread: 0.44, shot: shot(ProjectileKind::Knife, 24.0, 12.0, 0.3, 9.0) },
-        ),
+        )
+        .hits(8.0, 0.0),
     ],
 };
 
 static RANGER: ClassKit = ClassKit {
     max_hp: 88.0,
-    attack: skill("Shoot", 0.0, 0.8, 0.3, 0.5, 0.5, Anim::Bow, one(shot(ProjectileKind::Arrow, 30.0, 28.0, 0.3, 13.0))),
+    poise: 100.0,
+    attack: skill("Shoot", 0.0, 0.8, 0.3, 0.5, 0.5, Anim::Bow, one(shot(ProjectileKind::Arrow, 30.0, 28.0, 0.3, 13.0)))
+        .hits(25.0, 0.0),
     skills: [
         skill(
             "Power Shot",
@@ -305,7 +350,8 @@ static RANGER: ClassKit = ClassKit {
             Anim::Bow,
             one(Shot { pierce: true, ..shot(ProjectileKind::Arrow, 38.0, 34.0, 0.4, 32.0) }),
         )
-        .heavy(),
+        .heavy()
+        .hits(100.0, 2.0),
         skill(
             "Multi-shot",
             30.0,
@@ -315,13 +361,16 @@ static RANGER: ClassKit = ClassKit {
             0.4,
             Anim::Bow,
             Effect::Shots { count: 5, spread: 0.35, shot: shot(ProjectileKind::Arrow, 30.0, 24.0, 0.3, 10.0) },
-        ),
-        skill("Snare Trap", 25.0, 12.0, 0.2, 0.4, 0.5, Anim::Throw, Effect::Deploy { kind: DeployableKind::Trap }),
+        )
+        .hits(8.0, 0.0),
+        skill("Snare Trap", 25.0, 12.0, 0.2, 0.4, 0.5, Anim::Throw, Effect::Deploy { kind: DeployableKind::Trap })
+            .hits(30.0, 0.0),
     ],
 };
 
 static ENGINEER: ClassKit = ClassKit {
     max_hp: 110.0,
+    poise: 100.0,
     attack: skill(
         "Blast",
         0.0,
@@ -331,9 +380,11 @@ static ENGINEER: ClassKit = ClassKit {
         0.5,
         Anim::Gun,
         Effect::Shots { count: 5, spread: 0.21, shot: shot(ProjectileKind::Pellet, 26.0, 12.0, 0.25, 5.0) },
-    ),
+    )
+    .hits(6.0, 0.0),
     skills: [
-        skill("Deploy Turret", 40.0, 18.0, 0.3, 0.5, 0.3, Anim::Throw, Effect::Deploy { kind: DeployableKind::Turret }),
+        skill("Deploy Turret", 40.0, 18.0, 0.3, 0.5, 0.3, Anim::Throw, Effect::Deploy { kind: DeployableKind::Turret })
+            .hits(10.0, 0.0),
         skill(
             "Bomb",
             30.0,
@@ -344,7 +395,8 @@ static ENGINEER: ClassKit = ClassKit {
             Anim::Throw,
             one(Shot { explode: Some(3.5), ..shot(ProjectileKind::Bomb, 16.0, 14.0, 0.4, 24.0) }),
         )
-        .heavy(),
+        .heavy()
+        .hits(80.0, 3.75),
         skill(
             "Field Repair",
             35.0,
@@ -360,6 +412,7 @@ static ENGINEER: ClassKit = ClassKit {
 
 static MAGE: ClassKit = ClassKit {
     max_hp: 90.0,
+    poise: 100.0,
     attack: skill(
         "Arcane Bolt",
         0.0,
@@ -369,7 +422,8 @@ static MAGE: ClassKit = ClassKit {
         0.5,
         Anim::Cast,
         one(shot(ProjectileKind::Bolt, 22.0, 24.0, 0.5, 13.0)),
-    ),
+    )
+    .hits(20.0, 0.0),
     skills: [
         skill(
             "Fireball",
@@ -381,7 +435,8 @@ static MAGE: ClassKit = ClassKit {
             Anim::Cast,
             one(Shot { explode: Some(3.0), ..shot(ProjectileKind::Fireball, 18.0, 26.0, 0.5, 28.0) }),
         )
-        .heavy(),
+        .heavy()
+        .hits(90.0, 3.0),
         skill(
             "Frost Nova",
             30.0,
@@ -392,13 +447,15 @@ static MAGE: ClassKit = ClassKit {
             Anim::CastLong,
             Effect::Nova { radius: 5.0, damage: 12.0, slow: Some((0.5, 3.0)) },
         )
-        .heavy(),
+        .heavy()
+        .hits(60.0, 2.0),
         skill("Blink", 20.0, 8.0, 0.0, 0.15, 1.0, Anim::Cast, Effect::Teleport { distance: 9.0 }),
     ],
 };
 
 static DRUID: ClassKit = ClassKit {
     max_hp: 100.0,
+    poise: 100.0,
     attack: skill(
         "Thorn",
         0.0,
@@ -408,7 +465,8 @@ static DRUID: ClassKit = ClassKit {
         0.5,
         Anim::Cast,
         one(shot(ProjectileKind::Thorn, 20.0, 22.0, 0.4, 12.0)),
-    ),
+    )
+    .hits(30.0, 0.0),
     skills: [
         skill(
             "Thorn Volley",
@@ -419,7 +477,8 @@ static DRUID: ClassKit = ClassKit {
             0.4,
             Anim::Cast,
             Effect::Shots { count: 3, spread: 0.18, shot: shot(ProjectileKind::Thorn, 22.0, 22.0, 0.4, 11.0) },
-        ),
+        )
+        .hits(10.0, 0.0),
         skill(
             "Entangling Roots",
             30.0,
@@ -429,7 +488,8 @@ static DRUID: ClassKit = ClassKit {
             0.3,
             Anim::CastLong,
             one(Shot { explode: Some(2.5), root: 2.5, ..shot(ProjectileKind::Roots, 16.0, 20.0, 0.5, 6.0) }),
-        ),
+        )
+        .hits(30.0, 0.0),
         skill(
             "Healing Bloom",
             35.0,

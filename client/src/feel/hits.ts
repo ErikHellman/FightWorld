@@ -54,7 +54,7 @@ export function hitFeedback(e: DamageEvent, me: number, settings: Settings, dist
 
   const ids = [e.target, ...(e.attacker !== null ? [e.attacker] : [])];
   return {
-    number: style ? { text: String(e.amount), style } : null,
+    number: style ? { text: e.amount === 0 ? "Blocked" : String(e.amount), style } : null,
     flash: blocked ? FLASH_GREY : FLASH_WHITE,
     react: (e.flags & HIT.stagger) !== 0 ? "stagger" : blocked ? "block" : "flinch",
     freeze: involved ? { ids, seconds: cue.hitStop } : null,

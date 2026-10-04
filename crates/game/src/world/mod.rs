@@ -26,7 +26,7 @@ use crate::rng::Rng;
 use crate::weather::Weather;
 use combat::{Deployable, Projectile};
 use drops::GroundDrop;
-use fighter::{Fighter, Job, Start, advance_actions, start_action};
+use fighter::{Fighter, Job, Start, advance_actions, carry_knock, charge_obstacles, start_action};
 use monsters::Brain;
 use progression::DamageLog;
 
@@ -288,6 +288,7 @@ impl World {
     }
 
     fn step_player(&mut self, id: EntityId, jobs: &mut Vec<Job>) {
+        let obstacles = charge_obstacles(&self.fighters, id);
         let World { map, fighters, pilots, events, .. } = self;
         let (Some(f), Some(pilot)) = (fighters.get_mut(&id), pilots.get_mut(&id)) else { return };
 
@@ -302,8 +303,9 @@ impl World {
             return;
         }
         if pilot.linger.is_some() {
-            // Standing still, but slows, roots and the like still run out.
+            // Standing still, but slows, roots, pushes and the like still run out.
             f.recover(TICK_DT);
+            carry_knock(f, map);
             f.moving = false;
             return;
         }
@@ -356,7 +358,7 @@ impl World {
                 f.moving = false;
             }
         }
-        advance_actions(f, id, map, jobs);
+        advance_actions(f, id, map, &obstacles, jobs);
         inn::use_door(f);
     }
 
@@ -463,6 +465,18 @@ impl World {
     /// Damage from nowhere, as if the world itself struck.
     pub fn strike(&mut self, id: EntityId, amount: f32) {
         self.damage(None, None, id, amount);
+    }
+
+    /// Poise left. For tests.
+    pub fn poise(&self, id: EntityId) -> Option<f32> {
+        self.fighters.get(&id).map(|f| f.poise.left)
+    }
+
+    /// Wears a fighter's poise down to `left`, as if just hit. For tests.
+    pub fn set_poise(&mut self, id: EntityId, left: f32) {
+        if let Some(f) = self.fighters.get_mut(&id) {
+            f.poise.wear_to(left);
+        }
     }
 
     /// Ends spawn protection now.

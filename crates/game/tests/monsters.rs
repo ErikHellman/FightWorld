@@ -238,7 +238,8 @@ fn stunned_monsters_stand_still_and_lose_their_swing() {
     let minion = w.add_monster(MonsterKind::SkeletonMinion, 0.0, 0.0, 1);
     // The minion starts its swing at once; Shield Bash lands first and interrupts it.
     w.queue_input(knight, input(Action::Skill1));
-    run(&mut w, 0.3);
+    // The bash lands, and its push (0.15 s) is over, while the 1.2 s stun holds.
+    run(&mut w, 0.5);
     assert!(state(&w, minion).unwrap().flags & FLAG_STUNNED != 0);
     w.drain_events();
     let before = state(&w, minion).unwrap();
@@ -343,4 +344,26 @@ fn a_roaming_boss_inside_the_village_walks_back_out() {
     }
     let s = state(&w, knight).unwrap();
     assert!(s.x.hypot(s.z) >= WILDS_INNER - 1.0, "it is still in the village, {} from the centre", s.x.hypot(s.z));
+}
+
+#[test]
+fn a_monster_winding_up_holds_its_aim_so_a_step_aside_escapes() {
+    let mut w = world();
+    // The knight stands to the minion's east and walks north while the minion winds up (0.4 s).
+    let knight = join(&mut w, ClassId::Knight, 1.8, 0.0, 0.0);
+    let minion = w.add_monster(MonsterKind::SkeletonMinion, 0.0, 0.0, 1);
+    let north = MoveInput { seq: 0, move_x: 0.0, move_z: 1.0, aim_x: 0.0, aim_z: 1.0, action: Action::None };
+    let mut facings = Vec::new();
+    let mut swung = false;
+    for _ in 0..10 {
+        w.queue_input(knight, north);
+        w.tick();
+        swung |= acted(&w.drain_events(), minion);
+        facings.push(state(&w, minion).unwrap().facing);
+    }
+    assert!(swung, "the minion swung");
+    // From its first tick (the press) until the swing goes off on its eighth, it does not turn.
+    assert!(facings[..8].iter().all(|f| *f == facings[0]), "{facings:?}");
+    assert_ne!(facings[9], facings[0], "once the swing is over it turns to its target again");
+    assert_eq!(hp(&w, knight), max_hp(ClassId::Knight), "the swing went where the knight was");
 }

@@ -42,9 +42,10 @@ describe("the shared motion fixture", () => {
     });
   }
 
-  it("covers rolls, a leap, a dash, blinks, a lock, a rock, the edge and a buffered press", () => {
-    expect(fixture.scenarios.length).toBeGreaterThanOrEqual(10);
+  it("covers rolls, a leap, a dash, a charge, blinks, a lock, a rock, the edge and a buffered press", () => {
+    expect(fixture.scenarios.length).toBeGreaterThanOrEqual(11);
     expect(fixture.scenarios.map((s) => s.name)).toContain("dodge pressed during a swing");
+    expect(fixture.scenarios.map((s) => s.name)).toContain("shield bash charge");
   });
 });
 
