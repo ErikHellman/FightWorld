@@ -15,6 +15,8 @@ export interface EntityView {
   setDead(dead: boolean): void;
   /** Lights up for a moment in `color`, as when struck. */
   flash(color: number): void;
+  /** Tints the body `color` for `seconds`, fading; a flash shows over it. */
+  tint(color: number, seconds: number): void;
   /** Holds the animation still for `seconds` (hit-stop); the longest request wins. */
   freeze(seconds: number): void;
   /** Shows being hit: a flinch or brace over the current animation, or a full stagger. */

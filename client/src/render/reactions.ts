@@ -49,3 +49,22 @@ export function showEmissive(target: Emissive, original: Emissive, color: number
     target.emissiveIntensity = original.emissiveIntensity;
   }
 }
+
+/** A colour shown over a body's materials, from 0 (none) to 1. */
+export interface Glow {
+  color: number;
+  level: number;
+}
+
+/** How strongly a tint shows when it starts; it fades to nothing over its time. */
+export const TINT_LEVEL = 0.6;
+
+/** What a body's emissive shows: a hit flash over a timed tint over its statuses' glow; null for its own. */
+export function emissiveFor(flash: Glow | null, tint: Glow | null, status: Glow | null): Glow | null {
+  for (const glow of [flash, tint, status]) if (glow && glow.level > 0) return glow;
+  return null;
+}
+
+export function sameGlow(a: Glow | null, b: Glow | null): boolean {
+  return a === b || (a !== null && b !== null && a.color === b.color && a.level === b.level);
+}

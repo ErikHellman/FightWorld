@@ -1,6 +1,15 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
-import { FLASH_SECONDS, consumeFreeze, flashLevel, isUpperBody, showEmissive, upperBodyAdditive } from "./reactions";
+import {
+  FLASH_SECONDS,
+  consumeFreeze,
+  emissiveFor,
+  flashLevel,
+  isUpperBody,
+  sameGlow,
+  showEmissive,
+  upperBodyAdditive,
+} from "./reactions";
 
 describe("isUpperBody", () => {
   it("keeps the spine, arms, hands and head and drops hips and legs", () => {
@@ -84,5 +93,31 @@ describe("showEmissive", () => {
     showEmissive(out, glow, 0xff0000, 0);
     out.emissive.setHex(0x123456);
     expect(glow.emissive.getHex()).toBe(0xffffff);
+  });
+});
+
+describe("emissiveFor", () => {
+  const red = { color: 0xff0000, level: 0.5 };
+  const blue = { color: 0x0000ff, level: 0.3 };
+  const white = { color: 0xffffff, level: 1 };
+
+  it("shows a flash over a tint over a status glow", () => {
+    expect(emissiveFor(white, blue, red)).toBe(white);
+    expect(emissiveFor({ ...white, level: 0 }, blue, red)).toBe(blue);
+    expect(emissiveFor(null, { ...blue, level: 0 }, red)).toBe(red);
+  });
+
+  it("shows the material's own when nothing glows", () => {
+    expect(emissiveFor(null, null, null)).toBeNull();
+    expect(emissiveFor({ ...white, level: 0 }, null, { ...red, level: 0 })).toBeNull();
+  });
+});
+
+describe("sameGlow", () => {
+  it("compares colour and level, and nothing with nothing", () => {
+    expect(sameGlow(null, null)).toBe(true);
+    expect(sameGlow({ color: 1, level: 0.5 }, { color: 1, level: 0.5 })).toBe(true);
+    expect(sameGlow({ color: 1, level: 0.5 }, { color: 1, level: 0.4 })).toBe(false);
+    expect(sameGlow({ color: 1, level: 0.5 }, null)).toBe(false);
   });
 });

@@ -12,6 +12,7 @@ export const FLASH_GREY = 0x8a8a8a;
 
 export type DamageEvent = Extract<Event, { type: "Damage" }>;
 export type HealedEvent = Extract<Event, { type: "Healed" }>;
+export type BurstEvent = Extract<Event, { type: "Burst" }>;
 export type NumberStyle = "dealt" | "dealt-heavy" | "taken" | "blocked" | "other" | "heal";
 export interface HitNumber {
   text: string;

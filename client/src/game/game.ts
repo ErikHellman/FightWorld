@@ -14,6 +14,8 @@ import { browserStore, loadSettings, saveSettings, type Settings } from "../feel
 import { Shake } from "../feel/shake";
 import { Drops } from "../render/drops";
 import { Effects } from "../render/effects";
+import { CombatFx, type Stage } from "../render/fx/combat";
+import { FxKit } from "../render/fx/kit";
 import type { EntityView, Held } from "../render/entityView";
 import { type GameScene, createScene } from "../render/scene";
 import { skyAt } from "../render/sky";
@@ -128,6 +130,15 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
   /** How hard it rains on screen, easing toward what the server says. */
   let rain = 0;
   let effects: Effects | null = null;
+  let fx: FxKit | null = null;
+  let combat: CombatFx | null = null;
+  /** The fighters as drawn, for the effects that follow them. */
+  const stage: Stage = {
+    get me() {
+      return myId;
+    },
+    actor: (id) => entities.get(id),
+  };
   const shake = new Shake();
   let drops: Drops | null = null;
   let env: MoveEnv | null = null;
@@ -197,6 +208,8 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
     if (!skill || !actions || !me) return;
     actions.started(press, now);
     me.view.playAction(skill.anim, blowAt(skill), skill.lock);
+    const cls = myClass();
+    if (cls) combat?.action(myId, { type: "Class", class: cls, slot: press.slot }, skill.windup, skill.area, facing, now / 1000);
     if (skill.volley) launches.push({ at: now + skill.windup * 1000, seq: press.seq, slot: press.slot, facing });
     showSelf(now);
   };
@@ -303,9 +316,14 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
         // A move we predicted is already playing.
         if (event.id === myId && event.skill.type === "Class" && actions?.heard(event.skill.slot)) break;
         entities.get(event.id)?.view.playAction(event.anim, event.windup, event.lock);
+        combat?.action(event.id, event.skill, event.windup, event.area, Math.atan2(event.dir_x, event.dir_z), performance.now() / 1000);
         break;
       case "Damage":
         batchShakes.push(showHit(event));
+        combat?.hit(event);
+        break;
+      case "Burst":
+        combat?.burst(event);
         break;
       case "Healed":
         if (world) {
@@ -314,11 +332,12 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
           const at = healed ? { x: healed.x, z: healed.z } : { x: event.x, z: event.z };
           if (n) overlay.number(n, world.toScreen(at.x, world.heightAt(at.x, at.z) + DAMAGE_HEIGHT, at.z));
         }
+        combat?.healed(event);
         break;
       case "LevelUp": {
         const entity = entities.get(event.id);
         if (entity && world) {
-          effects?.ringAt(entity.x, entity.z, 2.5);
+          combat?.levelUp(event.id);
           const at = world.toScreen(entity.x, world.heightAt(entity.x, entity.z) + PLATE_HEIGHT + 0.6, entity.z);
           overlay.float(`Level ${event.level}!`, at, "level-up");
         }
@@ -363,7 +382,9 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
         dayClock = new DayClock(day.dawn + day.day + day.dusk + day.night);
         dayClock.sync(sky.seconds, sky.heardAt);
         rain = sky.raining ? 1 : 0;
+        fx = new FxKit(world.scene, world.heightAt);
         effects = new Effects(world.scene, world.heightAt, assets.props);
+        combat = new CombatFx(fx, stage);
         drops = new Drops(world.scene, world.heightAt, assets.props, () => items);
         hud = createHud(hudRoot, kit, maxResource);
         minimap = createMinimap(hudRoot, msg.world);
@@ -428,6 +449,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
         if (entity && world) world.scene.remove(entity.view.object);
         overlay.remove(msg.id);
         entities.delete(msg.id);
+        combat?.forget(msg.id);
         break;
       }
       case "Log":
@@ -465,7 +487,10 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
               predictor.cancel(refused.seq);
               launches = launches.filter((l) => l.seq !== refused.seq);
               effects?.dropOwn(refused.seq);
-              if (refused.seq === actions?.latest) entity.view.cancelAction();
+              if (refused.seq === actions?.latest) {
+                entity.view.cancelAction();
+                combat?.cancel(myId);
+              }
             }
             // A stun, stagger or death stops the move in progress, as Fighter::interrupt does.
             if ((e.flags & (FLAG.stunned | FLAG.staggered | FLAG.dead)) !== 0) {
@@ -594,6 +619,8 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
     minimap?.draw(p.x, p.z, aim.x, aim.z, dots);
 
     effects?.update(frameDt);
+    combat?.update(now / 1000);
+    fx?.update(frameDt, world.camera, window.innerHeight * Math.min(window.devicePixelRatio, 2));
     drops?.update(frameDt);
     const near = dead ? null : drops?.nearest(p.x, p.z);
     const key = label("PickUp", input.device);

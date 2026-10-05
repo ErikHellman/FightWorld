@@ -10,8 +10,17 @@ import { CONTACT, DEATH, DEFAULT_CONTACT, IDLE, MEDIUM_ACTIONS, RUN, actionPace 
 import type { EntityView, ViewFactory } from "./entityView";
 import { HANDS, HELD_ROTATION, LOADOUT } from "./loadout";
 import type { PropLibrary } from "./props";
-import type { Emissive } from "./reactions";
-import { FLASH_SECONDS, consumeFreeze, flashLevel, showEmissive, upperBodyAdditive } from "./reactions";
+import type { Emissive, Glow } from "./reactions";
+import {
+  FLASH_SECONDS,
+  TINT_LEVEL,
+  consumeFreeze,
+  emissiveFor,
+  flashLevel,
+  sameGlow,
+  showEmissive,
+  upperBodyAdditive,
+} from "./reactions";
 
 const FADE = 0.15;
 const QUICK_FADE = 0.06;
@@ -60,6 +69,11 @@ export class CharacterView implements EntityView {
   private flashLeft = 0;
   private flashColor = 0;
   private frozen = 0;
+  private tintColor = 0;
+  private tintLeft = 0;
+  private tintSeconds = 1;
+  /** The emissive last written, so materials are only touched when it changes. */
+  private shown: Glow | null = null;
 
   constructor(model: THREE.Object3D, clips: Map<string, THREE.AnimationClip>, actions: Record<Anim, string>) {
     this.actions = actions;
@@ -151,7 +165,13 @@ export class CharacterView implements EntityView {
   flash(color: number): void {
     this.flashColor = color;
     this.flashLeft = FLASH_SECONDS;
-    this.showFlash();
+    this.showGlow();
+  }
+
+  tint(color: number, seconds: number): void {
+    this.tintColor = color;
+    this.tintLeft = seconds;
+    this.tintSeconds = Math.max(seconds, 1e-3);
   }
 
   freeze(seconds: number): void {
@@ -181,17 +201,23 @@ export class CharacterView implements EntityView {
       this.pace.action.timeScale = this.pace.after;
       this.pace = null;
     }
-    if (this.flashLeft > 0) {
-      this.flashLeft = Math.max(0, this.flashLeft - dt);
-      this.showFlash();
-    }
+    this.flashLeft = Math.max(0, this.flashLeft - dt);
+    this.tintLeft = Math.max(0, this.tintLeft - dt);
+    this.showGlow();
   }
 
-  /** Writes the flash, or the originals once it is over; materials are untouched otherwise. */
-  private showFlash(): void {
-    const level = flashLevel(this.flashLeft);
-    for (const { material, original } of this.materials) showEmissive(material, original, this.flashColor, level);
+  /** Writes the strongest glow wanted now, or the materials' own once none is. */
+  private showGlow(): void {
+    const glow = emissiveFor(
+      { color: this.flashColor, level: flashLevel(this.flashLeft) },
+      { color: this.tintColor, level: TINT_LEVEL * (this.tintLeft / this.tintSeconds) },
+      null,
+    );
+    if (sameGlow(glow, this.shown)) return;
+    this.shown = glow;
+    for (const { material, original } of this.materials) showEmissive(material, original, glow?.color ?? 0, glow?.level ?? 0);
   }
+
 }
 
 /** Hangs held models on the hand bones so they follow every animation. */

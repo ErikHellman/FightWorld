@@ -182,9 +182,6 @@ export class Effects {
         if (event.burst > 0) this.ringAt(event.x, event.z, event.burst);
         break;
       }
-      case "Burst":
-        this.ringAt(event.x, event.z, event.radius);
-        break;
       case "Deployed": {
         const object = event.kind === "Turret" ? this.turret() : this.trap();
         object.position.set(event.x, this.heightAt(event.x, event.z), event.z);
@@ -218,7 +215,7 @@ export class Effects {
     return group;
   }
 
-  ringAt(x: number, z: number, radius: number): void {
+  private ringAt(x: number, z: number, radius: number): void {
     const material = new THREE.MeshBasicMaterial({ color: 0xfff2b0, transparent: true, depthWrite: false });
     const mesh = new THREE.Mesh(this.ring, material);
     mesh.position.set(x, this.heightAt(x, z) + 0.25, z);
