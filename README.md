@@ -131,7 +131,7 @@ TEST_DATABASE_URL=postgres://postgres:test@localhost:5433/postgres cargo test -p
 
 Any controller the browser reports through the Gamepad API works. The on-screen hints follow whatever you last touched: the key names for keyboard and mouse, or the button names printed on an Xbox, PlayStation or Switch pad (other pads get Xbox names). In the lobby the D-pad moves between the buttons and A / ✕ presses one; signing in and creating a character still need a keyboard. Browsers only reveal a controller after one of its buttons is pressed while the page has focus.
 
-Sound starts with your first click or key press (browsers keep a page silent until then; a controller press does not count). Fights are heard where they happen on screen and fade out by 40 m; settings are saved in the browser.
+Sound starts with your first click or key press (browsers keep a page silent until then; a controller press does not count). Fights are heard where they happen on screen and fade out by 40 m; settings are saved in the browser. Music follows where you are (village, meadow, farm, temple, graveyard, wilds, forest edge, tavern), the time of day and the rain; it builds when monsters close in and in fights, turns to the boss song near the Skeleton Golem or the Black Knight, fills the tavern as players come in, and plays only the area's tune on a music box while you are dead. The songs are written as data in `client/src/music/songs/` and played by a small synth in the browser; there are no music files.
 
 Skills cost the blue resource, which refills by itself, and unlock at levels 1, 3 and 6. Levels go to 30; XP from a kill is shared by everyone who hurt the victim, by damage dealt and by level difference. Monsters drop gold, potions, valuables and class gear; anything on the ground is free for all for two minutes. Dying costs half your gold, half your bag slots and one or two worn items (never your starter weapon); you respawn after 5 seconds with 3 seconds of protection that ends when you attack. If your connection drops, your character stands where it was for 10 seconds; come back in time and you carry on, otherwise it dies with the usual losses. Signing out outside the tavern counts as quitting. Level, XP, gold, kills and items are saved on death, every minute, when you leave and when the server stops. Numbers live in `crates/game/src/combat/defs.rs` (skills), `crates/game/src/items/` (items and loot) and `crates/game/src/progress.rs` (levels).
 
@@ -169,6 +169,8 @@ Vite serves the client with hot reload and proxies `/ws` to the server on port 8
 `http://localhost:5173/fx.html` (dev server only, not in the production build) is the effects gallery: dummy fighters play every move, projectile, status, death, respawn and level-up through the game's own effect code. `?play=Mage:2` plays one move on load and `?speed=0.25` slows time; in the browser console, `gallery.advance(0.3)` steps time by hand.
 
 The gallery plays each move's sounds too, and its Sounds section has a button for every sound (ambience beds switch on and off); click the page once first.
+
+`http://localhost:5173/music.html` (dev server only) is the jukebox: pick an area, set night, rain, intensity, boss, death and the tavern crowd, and fire the level-up fanfare or the boss's fall, to hear every song and arrangement without playing. Click the page once first. In the console, `jukebox.set({ area: 'farm', night: 1 })` turns the knobs and `jukebox.state()` says what is playing.
 
 ### Playtest alone
 

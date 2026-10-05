@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>FightWorld jukebox</title>
+    <style>
+      body { margin: 0; padding: 12px; background: #1d2a1d; color: #eee; font: 13px system-ui, sans-serif; }
+      h2 { font-size: 12px; margin: 14px 0 4px; color: #ffd166; }
+      button { margin: 2px; font-size: 12px; }
+      button[data-on="1"] { background: #ffd166; }
+      #status { white-space: pre; font-family: ui-monospace, monospace; margin-top: 16px; }
+    </style>
+  </head>
+  <body>
+    <div id="panel"></div>
+    <div id="status"></div>
+    <script type="module" src="/src/jukebox/main.ts"></script>
+  </body>
+</html>
