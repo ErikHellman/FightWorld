@@ -19,6 +19,7 @@ import { burstShake, hitFeedback, healNumber, strongestShake, type DamageEvent }
 import { browserStore, loadSettings, saveSettings, type Settings } from "../feel/settings";
 import { Shake } from "../feel/shake";
 import { MONSTER_SOUNDS } from "../feel/sounds";
+import { MusicDirector } from "../music/director";
 import { Drops } from "../render/drops";
 import { dodgeClip } from "../render/clips";
 import { Effects } from "../render/effects";
@@ -149,6 +150,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, sound: Soun
     icons.dispose();
     log.dispose();
     ambience?.stop();
+    sound.music.stop();
     drops?.dispose();
     world?.dispose();
     onEnded(reason);
@@ -168,6 +170,8 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, sound: Soun
   /** Birds, crickets, rain, and the tavern's murmur and fire. */
   let ambience: Ambience | null = null;
   let combatSound: CombatSound | null = null;
+  /** What the music follows: the area, the situation, the sky. */
+  let music: MusicDirector | null = null;
   const steps = new Footsteps();
   /** What the ground is made of, once the world has arrived. */
   let surfaces: SurfaceMap | null = null;
@@ -396,6 +400,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, sound: Soun
         batchShakes.push(showHit(event));
         combat?.hit(event);
         combatSound?.hit(event);
+        music?.hit(event, myId, here, performance.now() / 1000);
         break;
       case "Burst": {
         const me = entities.get(myId);
@@ -418,7 +423,9 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, sound: Soun
         const entity = entities.get(event.id);
         if (entity && world) {
           combat?.levelUp(event.id);
-          combatSound?.levelUp(event.id);
+          // The player's own level-up is the music's fanfare, unless the music is off.
+          if (event.id === myId && settings.volume.music > 0) sound.music.stinger("levelUp");
+          else combatSound?.levelUp(event.id);
           const at = world.toScreen(entity.x, world.heightAt(entity.x, entity.z) + PLATE_HEIGHT + 0.6, entity.z);
           overlay.float(`Level ${event.level}!`, at, "level-up");
         }
@@ -485,6 +492,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, sound: Soun
         statuses = new StatusFx(fx);
         ambience = new Ambience((id) => sound.bed(id));
         combatSound = new CombatSound(sound, stage);
+        music = new MusicDirector(sound.music, msg.world);
         drops = new Drops(world.scene, world.heightAt, assets.props, () => items);
         hud = createHud(hudRoot, kit, maxResource);
         minimap = createMinimap(hudRoot, msg.world);
@@ -767,6 +775,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, sound: Soun
       const look = skyAt(seconds, day, rain);
       world.setSky(look, rain);
       ambience?.update({ night: look.night, rain, indoors });
+      music?.update(now / 1000, myId, p, entities, look.night, rain);
       hud?.setClock(clockText(seconds, day, sky.raining));
     }
     world.render(now / 1000);
