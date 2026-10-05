@@ -55,6 +55,6 @@ export async function loadMonsterFactory(
     const model = cloneSkinned(template.model);
     attachHeld(model, MONSTER_LOADOUT[kind], props);
     const actions = template.rig === "large" ? LARGE_ACTIONS : MEDIUM_ACTIONS;
-    return new CharacterView(model, clips[template.rig], actions);
+    return new CharacterView(model, clips[template.rig], actions, "dissolve");
   };
 }

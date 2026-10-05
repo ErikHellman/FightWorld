@@ -501,6 +501,8 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
           const entity = entities.get(e.id);
           if (!entity) continue;
           const returning = entity.seen < snapshots - 1;
+          const revived = (entity.flags & FLAG_DEAD) !== 0 && (e.flags & FLAG_DEAD) === 0;
+          if (revived) combat?.respawned(e.x, e.z);
           entity.hp = e.hp;
           entity.flags = e.flags;
           entity.seen = snapshots;
@@ -536,7 +538,8 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
             lastLevel = msg.you.level;
             lastXp = msg.you.xp;
           } else {
-            if (returning) entity.buffer.clear();
+            // Someone back from the dead is drawn where they rose, not slid there from their corpse.
+            if (returning || revived) entity.buffer.clear();
             entity.buffer.push({ t: now, x: e.x, z: e.z, facing: e.facing, moving: e.moving });
           }
         }

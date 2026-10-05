@@ -9,7 +9,15 @@ import {
   sameGlow,
   showEmissive,
   upperBodyAdditive,
+  CORPSE_SECONDS,
+  DISSOLVE_AFTER,
+  DISSOLVE_SECONDS,
+  SINK_AFTER,
+  SINK_DEPTH,
+  SINK_SECONDS,
+  STANDING,
   WOBBLE,
+  afterDeath,
   wobbleAt,
 } from "./reactions";
 
@@ -133,5 +141,21 @@ describe("wobbleAt", () => {
     }
     expect(most).toBeGreaterThan(WOBBLE * 0.9);
     expect(most).toBeLessThanOrEqual(WOBBLE);
+  });
+});
+
+describe("afterDeath", () => {
+  it("leaves a fallen player lying, then sinks and fades it", () => {
+    expect(afterDeath(1, "sink")).toEqual(STANDING);
+    const half = afterDeath(SINK_AFTER + SINK_SECONDS / 2, "sink");
+    expect(half.sink).toBeCloseTo(SINK_DEPTH / 2);
+    expect(half.opacity).toBeCloseTo(0.5);
+    expect(afterDeath(10, "sink")).toEqual({ sink: SINK_DEPTH, opacity: 0, dissolve: 0 });
+  });
+
+  it("dissolves a monster's corpse before the server takes it away", () => {
+    expect(afterDeath(1, "dissolve")).toEqual(STANDING);
+    expect(afterDeath(DISSOLVE_AFTER + DISSOLVE_SECONDS / 2, "dissolve").dissolve).toBeCloseTo(0.5);
+    expect(afterDeath(CORPSE_SECONDS - 0.5, "dissolve").dissolve).toBe(1);
   });
 });

@@ -233,6 +233,17 @@ async function main(): Promise<void> {
     });
   }
 
+  const life = section("Life (the caster)");
+  button(life, "Fall", () => {
+    bodies.get(CASTER)!.flags |= FLAG.dead;
+  });
+  button(life, "Rise", () => {
+    const caster = bodies.get(CASTER)!;
+    caster.flags &= ~FLAG.dead;
+    combat.respawned(caster.x, caster.z);
+  });
+  button(life, "Level up", () => combat.levelUp(CASTER));
+
   // ?play=Mage:2 plays a move once everything has loaded; ?speed=0.25 slows time.
   const params = new URLSearchParams(window.location.search);
   speed = Number(params.get("speed") ?? 1) || 1;
@@ -256,6 +267,7 @@ async function main(): Promise<void> {
     for (const [id, body] of bodies) {
       body.view.object.position.set(body.x, 0, body.z);
       body.view.object.rotation.y = body.facing;
+      body.view.setDead((body.flags & FLAG.dead) !== 0);
       statuses.update(id, body.view, body.flags, dt, clock);
       body.view.update(dt);
     }

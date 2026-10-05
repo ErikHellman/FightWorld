@@ -6,17 +6,20 @@ import type { Reaction } from "../feel/hits";
 import type { Anim } from "../protocol/Anim";
 import type { ClassId } from "../protocol/ClassId";
 import { partVisible } from "./appearance";
-import { CONTACT, DEATH, DEFAULT_CONTACT, IDLE, MEDIUM_ACTIONS, RUN, actionPace } from "./clips";
+import { CONTACT, DEATH, DEATHS, DEFAULT_CONTACT, IDLE, MEDIUM_ACTIONS, RUN, SPAWN, actionPace } from "./clips";
+import { addDissolve } from "./dissolve";
 import type { EntityView, ViewFactory } from "./entityView";
 import { HANDS, HELD_ROTATION, LOADOUT } from "./loadout";
 import type { PropLibrary } from "./props";
-import type { Emissive, Glow } from "./reactions";
+import type { DeathStyle, Emissive, Glow } from "./reactions";
 import {
   FLASH_SECONDS,
   TINT_LEVEL,
   consumeFreeze,
   emissiveFor,
   flashLevel,
+  STANDING,
+  afterDeath,
   sameGlow,
   showEmissive,
   upperBodyAdditive,
@@ -60,6 +63,10 @@ export class CharacterView implements EntityView {
   private wobbleTime = 0;
   private statusOpacity = 1;
   private shownOpacity = 1;
+  private deathStyle: DeathStyle;
+  /** Seconds since the body fell; null while alive. */
+  private deathAge: number | null = null;
+  private dissolve = { value: 0 };
   private mixer: THREE.AnimationMixer;
   private clips: Map<string, THREE.AnimationClip>;
   private actions: Record<Anim, string>;
@@ -84,7 +91,13 @@ export class CharacterView implements EntityView {
   /** The emissive last written, so materials are only touched when it changes. */
   private shown: Glow | null = null;
 
-  constructor(model: THREE.Object3D, clips: Map<string, THREE.AnimationClip>, actions: Record<Anim, string>) {
+  constructor(
+    model: THREE.Object3D,
+    clips: Map<string, THREE.AnimationClip>,
+    actions: Record<Anim, string>,
+    death: DeathStyle = "sink",
+  ) {
+    this.deathStyle = death;
     this.actions = actions;
     this.object = new THREE.Group();
     this.body = new THREE.Group();
@@ -113,6 +126,7 @@ export class CharacterView implements EntityView {
       if (!(node instanceof THREE.Mesh)) return;
       const own = (node.material as THREE.MeshStandardMaterial).clone();
       node.material = own;
+      if (death === "dissolve") addDissolve(own, this.dissolve);
       // Remember the material's own glow (the Epic staves have one) to restore after a flash.
       this.materials.push({
         material: own,
@@ -169,13 +183,19 @@ export class CharacterView implements EntityView {
     if (dead === this.dead) return;
     this.dead = dead;
     if (dead) {
-      this.overlayWith(DEATH, FADE, 1);
-    } else {
-      this.overlay?.fadeOut(FADE);
-      this.overlay = null;
-      this.base.reset().fadeIn(FADE).play();
+      this.deathAge = 0;
+      const deaths = DEATHS.filter((name) => this.clips.has(name));
+      this.overlayWith(deaths[Math.floor(Math.random() * deaths.length)] ?? DEATH, FADE, 1);
+      return;
     }
+    this.deathAge = null;
+    this.overlay?.fadeOut(FADE);
+    this.overlay = null;
+    // Back up out of the ground where the rig can; the finished handler returns to the base.
+    if (this.clips.has(SPAWN)) this.overlayWith(SPAWN, QUICK_FADE, 1);
+    else this.base.reset().fadeIn(FADE).play();
   }
+
 
   flash(color: number): void {
     this.flashColor = color;
@@ -250,7 +270,12 @@ export class CharacterView implements EntityView {
     const sway = this.wobbling ? wobbleAt(this.wobbleTime) : { x: 0, z: 0 };
     this.body.rotation.x = sway.x;
     this.body.rotation.z = sway.z;
-    this.applyOpacity(this.statusOpacity);
+    if (this.deathAge !== null) this.deathAge += dt;
+    const remains = this.deathAge === null ? STANDING : afterDeath(this.deathAge, this.deathStyle);
+    this.body.position.y = -remains.sink;
+    this.dissolve.value = remains.dissolve;
+    this.body.visible = remains.opacity > 0 && remains.dissolve < 1;
+    this.applyOpacity(this.statusOpacity * remains.opacity);
   }
 
   /** Writes the strongest glow wanted now, or the materials' own once none is. */

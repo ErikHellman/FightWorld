@@ -8,6 +8,11 @@ export const IDLE = "Idle_A";
 export const RUN = "Running_A";
 export const DEATH = "Death_A";
 
+/** Death clips; Rig_Large has only the first. */
+export const DEATHS = ["Death_A", "Death_B"];
+/** Getting up out of the ground; Rig_Medium only. */
+export const SPAWN = "Spawn_Ground";
+
 /** Hit reactions, present on both rigs; `Hit_B` is used too where the rig has it. */
 export const HIT_CLIPS = ["Hit_A", "Melee_Block_Hit"];
 
@@ -125,7 +130,7 @@ export const DODGE_CLIPS = {
 } as const;
 
 /** Rig_Medium clips beyond its action table. */
-export const MEDIUM_EXTRAS: string[] = [DODGE_CLIPS.backward, DODGE_CLIPS.left, DODGE_CLIPS.right];
+export const MEDIUM_EXTRAS: string[] = [DODGE_CLIPS.backward, DODGE_CLIPS.left, DODGE_CLIPS.right, "Death_B", SPAWN];
 
 /** The roll clip for rolling along (dirX, dirZ) while facing `facing` (0 looks along +Z). */
 export function dodgeClip(dirX: number, dirZ: number, facing: number): string {

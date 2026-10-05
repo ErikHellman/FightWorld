@@ -76,3 +76,30 @@ export const WOBBLE = 0.12;
 export function wobbleAt(t: number): { x: number; z: number } {
   return { x: WOBBLE * 0.6 * Math.sin(t * 7 + 1), z: WOBBLE * Math.sin(t * 9) };
 }
+
+export type DeathStyle = "sink" | "dissolve";
+/** A fallen player lies still this long, then sinks out of sight over SINK_SECONDS. */
+export const SINK_AFTER = 1.8;
+export const SINK_SECONDS = 1;
+export const SINK_DEPTH = 0.8;
+/** A monster's corpse dissolves from DISSOLVE_AFTER over DISSOLVE_SECONDS: gone before the server despawns it. */
+export const DISSOLVE_AFTER = 1.4;
+export const DISSOLVE_SECONDS = 2;
+/** CORPSE_SECONDS in crates/game/src/world/mod.rs. */
+export const CORPSE_SECONDS = 4;
+
+/** How far a body has sunk, how opaque it is and how much of it has dissolved. */
+export interface Remains {
+  sink: number;
+  opacity: number;
+  dissolve: number;
+}
+
+export const STANDING: Remains = { sink: 0, opacity: 1, dissolve: 0 };
+
+/** How a body looks `t` seconds after it fell. */
+export function afterDeath(t: number, style: DeathStyle): Remains {
+  if (style === "dissolve") return { ...STANDING, dissolve: Math.max(0, Math.min(1, (t - DISSOLVE_AFTER) / DISSOLVE_SECONDS)) };
+  const k = Math.max(0, Math.min(1, (t - SINK_AFTER) / SINK_SECONDS));
+  return { sink: k * SINK_DEPTH, opacity: 1 - k, dissolve: 0 };
+}
