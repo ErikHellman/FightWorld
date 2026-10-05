@@ -15,8 +15,8 @@ use fightworld_game::balance::{View, Windup, Windups, decide};
 use fightworld_game::tavern::in_room;
 use fightworld_game::world::MoveInput;
 use fightworld_protocol::{
-    Appearance, Character, ClassId, ClientMsg, EntityInfo, EntityState, Event, FLAG_DEAD, Gender, SelfState,
-    ServerMsg, decode, encode,
+    Appearance, Character, ClassId, ClientMsg, EntityInfo, EntityState, Event, FLAG_DEAD, Gender, SelfState, ServerMsg,
+    decode, encode,
 };
 use futures_util::{SinkExt, StreamExt};
 use tokio_tungstenite::tungstenite::Message;
