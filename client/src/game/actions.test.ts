@@ -16,6 +16,7 @@ function skill(over: Partial<SkillInfo> = {}): SkillInfo {
     lock_move: 0.4,
     anim: "Slash",
     heavy: false,
+    area: null,
     motion: null,
     volley: null,
     ...over,

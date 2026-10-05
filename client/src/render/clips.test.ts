@@ -1,5 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { CONTACT, LARGE_ACTIONS, MAX_RATE, MEDIUM_ACTIONS, MIN_RATE, actionPace } from "./clips";
+import {
+  CONTACT,
+  DODGE_CLIPS,
+  LARGE_ACTIONS,
+  MAX_RATE,
+  MEDIUM_ACTIONS,
+  MEDIUM_EXTRAS,
+  MIN_RATE,
+  actionPace,
+  dodgeClip,
+  requiredClips,
+} from "./clips";
 
 describe("action pacing", () => {
   it("lands the contact frame on the blow and ends the clip with the lock", () => {
@@ -31,5 +42,26 @@ describe("action pacing", () => {
       expect(CONTACT[name], name).toBeGreaterThan(0);
       expect(CONTACT[name], name).toBeLessThan(1);
     }
+  });
+});
+
+describe("dodgeClip", () => {
+  it("rolls forward, back, left or right of where the body faces", () => {
+    expect(dodgeClip(0, 1, 0)).toBe("Dodge_Forward");
+    expect(dodgeClip(0, -1, 0)).toBe("Dodge_Backward");
+    // Facing +Z, the body's right hand is toward -X.
+    expect(dodgeClip(-1, 0, 0)).toBe("Dodge_Right");
+    expect(dodgeClip(1, 0, 0)).toBe("Dodge_Left");
+  });
+
+  it("turns with the body", () => {
+    expect(dodgeClip(1, 0, Math.PI / 2)).toBe("Dodge_Forward");
+    expect(dodgeClip(0, 1, Math.PI / 2)).toBe("Dodge_Right");
+    expect(dodgeClip(0, -1, Math.PI / 2)).toBe("Dodge_Left");
+  });
+
+  it("needs every roll in the medium rig's clips", () => {
+    const needed = [...requiredClips(MEDIUM_ACTIONS), ...MEDIUM_EXTRAS];
+    for (const clip of Object.values(DODGE_CLIPS)) expect(needed).toContain(clip);
   });
 });

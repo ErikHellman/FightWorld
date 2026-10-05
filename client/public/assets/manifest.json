@@ -101,6 +101,7 @@
     "axe_1handed": "models/adventurers/axe_1handed.gltf",
     "dagger": "models/adventurers/dagger.gltf",
     "bow_withString": "models/adventurers/bow_withString.gltf",
+    "arrow_bow": "models/adventurers/arrow_bow.gltf",
     "shotgun": "models/adventurers/shotgun.gltf",
     "staff": "models/adventurers/staff.gltf",
     "spellbook_open": "models/adventurers/spellbook_open.gltf",

@@ -96,7 +96,7 @@ impl World {
                 }
             }
             Effect::Nova { radius, damage, slow } => {
-                self.events.push(Event::Burst { owner, x, z, radius });
+                self.events.push(Event::Burst { owner, source: blow.skill, x, z, radius });
                 let hit = Hit::new(blow, x, z, dir_x, dir_z);
                 for target in self.targets(owner, |f| (f.x - x).hypot(f.z - z) <= radius + f.radius) {
                     self.damage(Some(owner), Some(hit), target, damage * mult);
@@ -412,7 +412,7 @@ impl World {
                     if let Some(victim) = victim {
                         self.damage(Some(owner), Some(Hit::new(blow, x, z, 0.0, 0.0)), victim, TRAP_DAMAGE);
                         self.afflict(victim, StatusKind::Root, TRAP_ROOT);
-                        self.events.push(Event::Burst { owner, x, z, radius: TRAP_RADIUS });
+                        self.events.push(Event::Burst { owner, source: blow.skill, x, z, radius: TRAP_RADIUS });
                         gone = true;
                     }
                 }

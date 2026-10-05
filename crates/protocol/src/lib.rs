@@ -363,6 +363,8 @@ pub struct SkillInfo {
     pub anim: Anim,
     /// Hits hard; the client's cue table must agree.
     pub heavy: bool,
+    /// The ground the move covers, as its `Action` will say; None for shots, self statuses and deploys.
+    pub area: Option<Area>,
     pub motion: Option<Motion>,
     pub volley: Option<Volley>,
 }
@@ -476,9 +478,10 @@ pub enum Event {
         z: f32,
         burst: f32,
     },
-    /// An area effect went off around (x, z); `owner` made it.
+    /// An area effect went off around (x, z); `owner` made it with `source`.
     Burst {
         owner: EntityId,
+        source: SkillRef,
         x: f32,
         z: f32,
         radius: f32,
@@ -963,6 +966,7 @@ mod tests {
             lock_move: 1.0,
             anim: Anim::Cast,
             heavy: false,
+            area: None,
             motion: Some(Motion::Teleport { distance: 9.0 }),
             volley: None,
         };
@@ -1034,7 +1038,13 @@ mod tests {
                     range: 26.0,
                 },
                 Event::ShotEnded { id: 9, x: 0.0, z: 5.0, burst: 3.0 },
-                Event::Burst { owner: 1, x: 0.0, z: 0.0, radius: 3.6 },
+                Event::Burst {
+                    owner: 1,
+                    source: SkillRef::Class { class: ClassId::Knight, slot: 2 },
+                    x: 0.0,
+                    z: 0.0,
+                    radius: 3.6,
+                },
                 Event::Deployed { id: 4, kind: DeployableKind::Turret, x: 1.0, z: 1.0 },
             ],
         };
@@ -1141,6 +1151,7 @@ mod tests {
                     lock_move: 0.4,
                     anim: Anim::Slash,
                     heavy: false,
+                    area: None,
                     motion: None,
                     volley: None,
                 }],

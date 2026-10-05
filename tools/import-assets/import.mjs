@@ -115,6 +115,7 @@ const MODEL_SOURCES = [
       "axe_1handed",
       "dagger",
       "bow_withString",
+      "arrow_bow",
       "shotgun",
       "staff",
       "spellbook_open",

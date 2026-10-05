@@ -1,6 +1,25 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
-import { FLASH_SECONDS, consumeFreeze, flashLevel, isUpperBody, showEmissive, upperBodyAdditive } from "./reactions";
+import {
+  FLASH_SECONDS,
+  consumeFreeze,
+  emissiveFor,
+  flashLevel,
+  isUpperBody,
+  sameGlow,
+  showEmissive,
+  upperBodyAdditive,
+  CORPSE_SECONDS,
+  DISSOLVE_AFTER,
+  DISSOLVE_SECONDS,
+  SINK_AFTER,
+  SINK_DEPTH,
+  SINK_SECONDS,
+  STANDING,
+  WOBBLE,
+  afterDeath,
+  wobbleAt,
+} from "./reactions";
 
 describe("isUpperBody", () => {
   it("keeps the spine, arms, hands and head and drops hips and legs", () => {
@@ -84,5 +103,59 @@ describe("showEmissive", () => {
     showEmissive(out, glow, 0xff0000, 0);
     out.emissive.setHex(0x123456);
     expect(glow.emissive.getHex()).toBe(0xffffff);
+  });
+});
+
+describe("emissiveFor", () => {
+  const red = { color: 0xff0000, level: 0.5 };
+  const blue = { color: 0x0000ff, level: 0.3 };
+  const white = { color: 0xffffff, level: 1 };
+
+  it("shows a flash over a tint over a status glow", () => {
+    expect(emissiveFor(white, blue, red)).toBe(white);
+    expect(emissiveFor({ ...white, level: 0 }, blue, red)).toBe(blue);
+    expect(emissiveFor(null, { ...blue, level: 0 }, red)).toBe(red);
+  });
+
+  it("shows the material's own when nothing glows", () => {
+    expect(emissiveFor(null, null, null)).toBeNull();
+    expect(emissiveFor({ ...white, level: 0 }, null, { ...red, level: 0 })).toBeNull();
+  });
+});
+
+describe("sameGlow", () => {
+  it("compares colour and level, and nothing with nothing", () => {
+    expect(sameGlow(null, null)).toBe(true);
+    expect(sameGlow({ color: 1, level: 0.5 }, { color: 1, level: 0.5 })).toBe(true);
+    expect(sameGlow({ color: 1, level: 0.5 }, { color: 1, level: 0.4 })).toBe(false);
+    expect(sameGlow({ color: 1, level: 0.5 }, null)).toBe(false);
+  });
+});
+
+describe("wobbleAt", () => {
+  it("sways a dazed body a little, never past WOBBLE", () => {
+    let most = 0;
+    for (let t = 0; t < 3; t += 0.01) {
+      const sway = wobbleAt(t);
+      most = Math.max(most, Math.abs(sway.x), Math.abs(sway.z));
+    }
+    expect(most).toBeGreaterThan(WOBBLE * 0.9);
+    expect(most).toBeLessThanOrEqual(WOBBLE);
+  });
+});
+
+describe("afterDeath", () => {
+  it("leaves a fallen player lying, then sinks and fades it", () => {
+    expect(afterDeath(1, "sink")).toEqual(STANDING);
+    const half = afterDeath(SINK_AFTER + SINK_SECONDS / 2, "sink");
+    expect(half.sink).toBeCloseTo(SINK_DEPTH / 2);
+    expect(half.opacity).toBeCloseTo(0.5);
+    expect(afterDeath(10, "sink")).toEqual({ sink: SINK_DEPTH, opacity: 0, dissolve: 0 });
+  });
+
+  it("dissolves a monster's corpse before the server takes it away", () => {
+    expect(afterDeath(1, "dissolve")).toEqual(STANDING);
+    expect(afterDeath(DISSOLVE_AFTER + DISSOLVE_SECONDS / 2, "dissolve").dissolve).toBeCloseTo(0.5);
+    expect(afterDeath(CORPSE_SECONDS - 0.5, "dissolve").dissolve).toBe(1);
   });
 });

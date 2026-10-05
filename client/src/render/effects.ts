@@ -1,35 +1,29 @@
 import * as THREE from "three";
+import { PROJECTILE_CUES, type ShotLook } from "../feel/projectiles";
 import type { Event } from "../protocol/Event";
 import type { ProjectileKind } from "../protocol/ProjectileKind";
 import type { Volley } from "../protocol/Volley";
+import type { FxKit } from "./fx/kit";
+import { fxTexture } from "./fx/textures";
+import type { Ribbon } from "./fx/trails";
 import { ADOPT_SECONDS, FADE_SECONDS, MUZZLE, ORPHAN_SECONDS, matchShot, volleyDirs } from "./ownShots";
 import type { PropLibrary } from "./props";
 
 /** Height above the ground at which shots fly. */
 const SHOT_HEIGHT = 1.3;
-const BURST_SECONDS = 0.35;
 
-interface Look {
-  color: number;
-  /** Width, height, length. */
-  size: [number, number, number];
-  glow?: boolean;
+/** Radians a shot spinning `spin` turns per second turns in `dt` seconds. */
+export function spinStep(spin: number, dt: number): number {
+  return spin * Math.PI * 2 * dt;
 }
 
-const LOOKS: Record<ProjectileKind, Look> = {
-  Arrow: { color: 0x8a5a2b, size: [0.08, 0.08, 1.1] },
-  Pellet: { color: 0x444444, size: [0.14, 0.14, 0.14] },
-  Bolt: { color: 0x9b6bff, size: [0.35, 0.35, 0.6], glow: true },
-  Fireball: { color: 0xff7a1a, size: [0.7, 0.7, 0.7], glow: true },
-  Thorn: { color: 0x4f9a3a, size: [0.12, 0.12, 0.7] },
-  Knife: { color: 0xcfd6dd, size: [0.06, 0.2, 0.5] },
-  Bomb: { color: 0x2b2b2b, size: [0.5, 0.5, 0.5] },
-  Roots: { color: 0x7a5230, size: [0.45, 0.45, 0.45] },
-  TurretShot: { color: 0xffd166, size: [0.16, 0.16, 0.5], glow: true },
-};
-
 interface Flying {
-  mesh: THREE.Mesh;
+  kind: ProjectileKind;
+  /** Turned along the flight. */
+  object: THREE.Group;
+  /** The look inside it, which may spin. */
+  body: THREE.Object3D;
+  trail: Ribbon | null;
   x: number;
   z: number;
   dirX: number;
@@ -45,7 +39,6 @@ interface Flying {
 /** A projectile launched for the player's predicted move, waiting for the server's. */
 interface OwnShot extends Flying {
   seq: number;
-  kind: ProjectileKind;
   travelled: number;
   age: number;
   /** Seconds of fading left, once it fades. */
@@ -55,49 +48,111 @@ interface OwnShot extends Flying {
 
 type ShotEvent = Extract<Event, { type: "Shot" }>;
 
-interface Ring {
-  mesh: THREE.Mesh;
-  age: number;
-  radius: number;
+/** Sets the opacity of everything drawn in `object`. */
+function setOpacity(object: THREE.Object3D, opacity: number): void {
+  object.traverse((node) => {
+    const material = (node as Partial<THREE.Mesh>).material as THREE.Material | undefined;
+    if (material) material.opacity = opacity;
+  });
 }
 
-/** Projectiles, bursts and deployables: everything combat adds to the scene besides characters. */
+/** Projectiles and deployables: what combat adds to the scene besides characters and effects. */
 export class Effects {
+  private fx: FxKit;
   private scene: THREE.Scene;
   private heightAt: (x: number, z: number) => number;
   private props: PropLibrary;
   private shots = new Map<number, Flying>();
   private own: OwnShot[] = [];
-  private rings: Ring[] = [];
   private deployed = new Map<number, THREE.Object3D>();
   private box = new THREE.BoxGeometry(1, 1, 1);
-  private ring = new THREE.RingGeometry(0.82, 1, 40).rotateX(-Math.PI / 2);
 
-  constructor(scene: THREE.Scene, heightAt: (x: number, z: number) => number, props: PropLibrary) {
+  constructor(fx: FxKit, scene: THREE.Scene, heightAt: (x: number, z: number) => number, props: PropLibrary) {
+    this.fx = fx;
     this.scene = scene;
     this.heightAt = heightAt;
     this.props = props;
   }
 
-  private shotMesh(kind: ProjectileKind, dirX: number, dirZ: number, fadeable: boolean): THREE.Mesh {
-    const look = LOOKS[kind];
-    const material = look.glow
-      ? new THREE.MeshBasicMaterial({ color: look.color, transparent: fadeable })
-      : new THREE.MeshLambertMaterial({ color: look.color, transparent: fadeable });
+  /** A `kind` of shot flying along (dirX, dirZ); `fadeable` ones get materials of their own. */
+  private launch(kind: ProjectileKind, dirX: number, dirZ: number, fadeable: boolean) {
+    const cue = PROJECTILE_CUES[kind];
+    const body = this.look(cue.look, fadeable);
+    const object = new THREE.Group();
+    object.add(body);
+    object.rotation.y = Math.atan2(dirX, dirZ);
+    this.scene.add(object);
+    const trail = cue.trail ? this.fx.trails.add(cue.trail.color, cue.trail.width, cue.trail.opacity) : null;
+    return { kind, object, body, trail };
+  }
+
+  private look(look: ShotLook, fadeable: boolean): THREE.Object3D {
+    if (look.type === "model") {
+      const model = this.props.get(look.name);
+      if (!model) return this.boxLook(0x8a5a2b, [0.08, 0.08, 1.1], fadeable);
+      const copy = model.clone();
+      copy.rotation.y = look.turn;
+      if (fadeable) {
+        copy.traverse((node) => {
+          if (!(node instanceof THREE.Mesh)) return;
+          const own = (node.material as THREE.Material).clone();
+          own.transparent = true;
+          own.userData.owned = true;
+          node.material = own;
+        });
+      }
+      return copy;
+    }
+    if (look.type === "glow") {
+      const group = new THREE.Group();
+      for (const [color, scale] of [
+        [look.color, look.size * 2.2],
+        [0xffffff, look.size * 0.7],
+      ] as const) {
+        const material = new THREE.SpriteMaterial({
+          map: fxTexture("glow"),
+          color,
+          transparent: true,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+        });
+        material.userData.owned = true;
+        const sprite = new THREE.Sprite(material);
+        sprite.scale.setScalar(scale);
+        group.add(sprite);
+      }
+      return group;
+    }
+    return this.boxLook(look.color, look.size, fadeable);
+  }
+
+  private boxLook(color: number, size: readonly [number, number, number], fadeable: boolean): THREE.Mesh {
+    const material = new THREE.MeshLambertMaterial({ color, transparent: fadeable });
+    material.userData.owned = true;
     const mesh = new THREE.Mesh(this.box, material);
-    mesh.scale.set(...look.size);
-    mesh.rotation.y = Math.atan2(dirX, dirZ);
-    this.scene.add(mesh);
+    mesh.scale.set(...size);
     return mesh;
+  }
+
+  /** Takes a shot out of the scene; its trail fades on its own. */
+  private end(shot: Flying): void {
+    this.scene.remove(shot.object);
+    shot.trail?.release();
+    shot.object.traverse((node) => {
+      const material = (node as Partial<THREE.Mesh>).material as THREE.Material | undefined;
+      if (material?.userData.owned) material.dispose();
+    });
   }
 
   /** Launches what a predicted move of the player fires, from (x, z) facing `facing`, before the server says so. */
   launchOwn(seq: number, volley: Volley, x: number, z: number, facing: number): void {
     const mx = x + Math.sin(facing) * MUZZLE;
     const mz = z + Math.cos(facing) * MUZZLE;
+    const cue = PROJECTILE_CUES[volley.kind];
+    if (cue.launch) this.fx.play(cue.launch, { x: mx, z: mz, facing });
     for (const dir of volleyDirs(facing, volley.count, volley.spread)) {
       const shot: OwnShot = {
-        mesh: this.shotMesh(volley.kind, dir.x, dir.z, true),
+        ...this.launch(volley.kind, dir.x, dir.z, true),
         x: mx,
         z: mz,
         dirX: dir.x,
@@ -108,7 +163,6 @@ export class Effects {
         offZ: 0,
         blend: 0,
         seq,
-        kind: volley.kind,
         travelled: 0,
         age: 0,
         fading: null,
@@ -135,10 +189,13 @@ export class Effects {
     const travelled = Math.min(shot.travelled, event.range);
     const x = event.x + event.dir_x * travelled;
     const z = event.z + event.dir_z * travelled;
-    (shot.mesh.material as THREE.Material).opacity = 1;
-    shot.mesh.rotation.y = Math.atan2(event.dir_x, event.dir_z);
+    setOpacity(shot.object, 1);
+    shot.object.rotation.y = Math.atan2(event.dir_x, event.dir_z);
     this.shots.set(event.id, {
-      mesh: shot.mesh,
+      kind: shot.kind,
+      object: shot.object,
+      body: shot.body,
+      trail: shot.trail,
       x,
       z,
       dirX: event.dir_x,
@@ -159,8 +216,11 @@ export class Effects {
           this.adopt(claimed, event);
           break;
         }
+        const facing = Math.atan2(event.dir_x, event.dir_z);
+        const launch = PROJECTILE_CUES[event.kind].launch;
+        if (launch) this.fx.play(launch, { x: event.x, z: event.z, facing });
         const shot: Flying = {
-          mesh: this.shotMesh(event.kind, event.dir_x, event.dir_z, false),
+          ...this.launch(event.kind, event.dir_x, event.dir_z, false),
           x: event.x,
           z: event.z,
           dirX: event.dir_x,
@@ -177,19 +237,24 @@ export class Effects {
       }
       case "ShotEnded": {
         const shot = this.shots.get(event.id);
-        if (shot) this.scene.remove(shot.mesh);
         this.shots.delete(event.id);
-        if (event.burst > 0) this.burst(event.x, event.z, event.burst);
+        if (shot) this.end(shot);
+        const cue = shot ? PROJECTILE_CUES[shot.kind] : null;
+        const at = { x: event.x, z: event.z, facing: shot ? Math.atan2(shot.dirX, shot.dirZ) : 0, radius: event.burst };
+        if (event.burst > 0) {
+          if (cue?.burst) this.fx.play(cue.burst, at);
+          else this.fx.fallback(at);
+        } else if (cue) {
+          this.fx.play(cue.impact, at);
+        }
         break;
       }
-      case "Burst":
-        this.burst(event.x, event.z, event.radius);
-        break;
       case "Deployed": {
         const object = event.kind === "Turret" ? this.turret() : this.trap();
         object.position.set(event.x, this.heightAt(event.x, event.z), event.z);
         this.scene.add(object);
         this.deployed.set(event.id, object);
+        this.fx.play(event.kind === "Turret" ? "turret-pop" : "trap-set", { x: event.x, z: event.z, facing: 0 });
         break;
       }
       case "Undeployed": {
@@ -218,28 +283,22 @@ export class Effects {
     return group;
   }
 
-  private burst(x: number, z: number, radius: number): void {
-    const material = new THREE.MeshBasicMaterial({ color: 0xfff2b0, transparent: true, depthWrite: false });
-    const mesh = new THREE.Mesh(this.ring, material);
-    mesh.position.set(x, this.heightAt(x, z) + 0.25, z);
-    this.scene.add(mesh);
-    this.rings.push({ mesh, age: 0, radius });
-  }
-
   private position(shot: Flying): void {
     const k = shot.blend / ADOPT_SECONDS;
     const x = shot.x + shot.offX * k;
     const z = shot.z + shot.offZ * k;
-    shot.mesh.position.set(x, this.heightAt(x, z) + SHOT_HEIGHT, z);
+    shot.object.position.set(x, this.heightAt(x, z) + SHOT_HEIGHT, z);
+    shot.trail?.push(shot.object.position);
   }
 
-  /** Moves a shot along its path; returns how far. */
+  /** Moves a shot along its path and spins it; returns how far it went. */
   private fly(shot: Flying, dt: number): number {
     const step = Math.min(shot.speed * dt, shot.left);
     shot.x += shot.dirX * step;
     shot.z += shot.dirZ * step;
     shot.left -= step;
     shot.blend = Math.max(0, shot.blend - dt);
+    shot.body.rotation.x += spinStep(PROJECTILE_CUES[shot.kind].spin, dt);
     this.position(shot);
     return step;
   }
@@ -249,7 +308,7 @@ export class Effects {
       this.fly(shot, dt);
       // The server ends every shot; this only covers an end we never heard about.
       if (shot.left <= 0) {
-        this.scene.remove(shot.mesh);
+        this.end(shot);
         this.shots.delete(id);
       }
     }
@@ -259,20 +318,11 @@ export class Effects {
       if (shot.fading === null && shot.age >= ORPHAN_SECONDS) shot.fading = FADE_SECONDS;
       if (shot.fading !== null) {
         shot.fading -= dt;
-        (shot.mesh.material as THREE.Material).opacity = Math.max(0, shot.fading / FADE_SECONDS);
+        setOpacity(shot.object, Math.max(0, shot.fading / FADE_SECONDS));
       }
       const gone = shot.left <= 0 || (shot.fading !== null && shot.fading <= 0);
-      if (gone) this.scene.remove(shot.mesh);
+      if (gone) this.end(shot);
       return !gone;
-    });
-    this.rings = this.rings.filter((ring) => {
-      ring.age += dt;
-      const t = Math.min(1, ring.age / BURST_SECONDS);
-      ring.mesh.scale.setScalar(ring.radius * (0.3 + 0.7 * t));
-      (ring.mesh.material as THREE.MeshBasicMaterial).opacity = 1 - t;
-      if (t < 1) return true;
-      this.scene.remove(ring.mesh);
-      return false;
     });
   }
 }

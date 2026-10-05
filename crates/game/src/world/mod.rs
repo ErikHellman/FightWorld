@@ -16,7 +16,7 @@ use fightworld_protocol::{
 };
 
 use crate::clock::{Clock, START_SECONDS};
-use crate::combat::defs::{DODGE, SKILL_UNLOCK_LEVELS, kit, motion, volley};
+use crate::combat::defs::{DODGE, SKILL_UNLOCK_LEVELS, area, kit, motion, volley};
 use crate::combat::status::StatusKind;
 use crate::items::inventory::Inventory;
 use crate::map::WorldMap;
@@ -431,6 +431,7 @@ impl World {
                 lock_move: s.lock_move,
                 anim: s.anim,
                 heavy: s.heavy,
+                area: area(&s.effect),
                 motion: motion(&s.effect),
                 volley: volley(&s.effect),
             })
