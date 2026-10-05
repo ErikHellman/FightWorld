@@ -73,6 +73,7 @@ The first report, before any tuning, re-derived after party fighters learnt to s
 | `combat/defs.rs` | Arcane Bolt `poise` | 25 → 20 | Plan 12 sweep: summed misses outside the bands 47 → 41. |
 | `combat/defs.rs` | Thorn `poise` | 25 → 30 | Plan 12 sweep: summed misses outside the bands 41 → 34. |
 | `combat/defs.rs` | Shoot `poise` | 20 → 25 | Plan 12 sweep: summed misses outside the bands 34 → 31. |
+| `combat/defs.rs` | Spin `cooldown` | 7 → 6.16 | Plan 15 sweep: score 840.7 → 651.3. Hard counters 42 → 31: the Barbarian now beats the Knight and the Druid at every level and the Ranger at 15 and 25, and the Rogue beats the Barbarian. |
 
 Each change was one number by at most 25%, chosen as the best of a sweep that tried every number in the knob list at ±12% and ±25% against all the targets at once; every other candidate was put back. The Barbarian's 187 was measured as 187.5 and rounded; the report is the same but for one percentage point.
 
