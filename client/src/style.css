@@ -315,6 +315,8 @@ button, input, select { font: inherit; }
 .settings-panel input[type="range"] { width: 100%; margin: 0; accent-color: var(--grass-edge); }
 .hud-settings { position: absolute; right: 16px; bottom: 16px; padding: 6px 12px; font: inherit; font-size: 13px; font-weight: 700;
   color: #fff8e7; background: rgba(42, 28, 18, 0.8); border: 2px solid #7a5230; border-radius: 10px; cursor: pointer; pointer-events: auto; }
+.hud-stats { position: absolute; right: 16px; bottom: 160px; padding: 4px 10px; background: rgba(42, 28, 18, 0.8); color: #fff8e7;
+  border-radius: 10px; font-size: 12px; font-variant-numeric: tabular-nums; white-space: pre; text-align: right; }
 
 @media (prefers-reduced-motion: reduce) {
   #menu, .inv-panel, .hud-died, .pad-focus, .selected { animation: none !important; }

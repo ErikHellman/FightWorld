@@ -180,6 +180,7 @@ cargo run -p fightworld-server --example crowd -- --url http://localhost:8080 --
 
 They play every class in turn as `Crowd1`, `Crowd2`, …, fight whoever is nearest (you too), roll out of telegraphed heavy moves and, as Knights, block shots. `--near <name>` gathers them round that player instead of the plaza. New characters start at level 1, so the crowd uses each class's attack, first skill and dodge until it levels. Ctrl-C stops them; their characters stand for the 10-second reconnect grace, then fall.
 
+Add `?stats` to the game's address (`http://localhost:8080/?stats`) for a corner readout: frames a second, the slowest and 95th-percentile frame of the last 5 seconds, frames over 50 ms since joining, and what the renderer draws. `fightworldStats()` in the browser console returns the same numbers.
 
 ## Test
 

@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import type { DrawReading } from "../game/frameStats";
 import { DISTANCE, LOOK_HEIGHT, Orbit, aboveGround, orbitOffset, roomFit } from "../game/orbit";
 import type { WorldData } from "../protocol/WorldData";
 import { deckHeight } from "../world/bridges";
@@ -42,6 +43,8 @@ export interface GameScene {
   setSky(look: SkyLook, rain: number): void;
   /** Where a world point appears on screen, in CSS pixels. */
   toScreen(x: number, y: number, z: number): { x: number; y: number; visible: boolean };
+  /** What the renderer drew in its last frame, and what it holds. */
+  drawStats(): DrawReading;
   dispose(): void;
 }
 
@@ -180,6 +183,13 @@ export function createScene(
         visible: projected.z < 1 && Math.abs(projected.x) < 1.2 && Math.abs(projected.y) < 1.2,
       };
     },
+    drawStats: () => ({
+      calls: renderer.info.render.calls,
+      triangles: renderer.info.render.triangles,
+      programs: renderer.info.programs?.length ?? 0,
+      geometries: renderer.info.memory.geometries,
+      textures: renderer.info.memory.textures,
+    }),
     dispose: () => {
       window.removeEventListener("resize", resize);
       canvas.removeEventListener("wheel", onWheel);

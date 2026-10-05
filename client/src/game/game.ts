@@ -39,10 +39,12 @@ import { type Minimap, createMinimap } from "../ui/minimap";
 import { Overlay } from "../ui/overlay";
 import { createSettingsPanel } from "../ui/settings";
 import { createShopPanel } from "../ui/shop";
+import { createStatsOverlay } from "../ui/stats";
 import { FLAG, plateName, statusLabel } from "../ui/status";
 import { createWorldLog } from "../ui/worldLog";
 import { arrivalYaw, inRoom } from "../world/tavern";
 import { firstOnly } from "./firstOnly";
+import { FrameStats, statsText, statsWanted } from "./frameStats";
 import type { Device } from "./gamepad";
 import { DayClock } from "./dayClock";
 import { consumeSteps } from "./fixedStep";
@@ -118,6 +120,16 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, sound: Soun
     settingsPanel.setDevice(device);
   };
   nameSettings(input.device);
+  // `?stats` in the address: frame times and draw counts in a corner, and from the console.
+  const frameStats = statsWanted(location.search) ? new FrameStats() : null;
+  const statsOverlay = frameStats ? createStatsOverlay(hudRoot) : null;
+  let statsShownAt = 0;
+  if (frameStats) {
+    (window as unknown as { fightworldStats?: () => unknown }).fightworldStats = () => ({
+      ...frameStats.read(),
+      ...world?.drawStats(),
+    });
+  }
   let stopped = false;
   // The server closes the socket right after a rejection; keep the first reason.
   // Tear everything down so a later login starts from a clean canvas.
@@ -130,6 +142,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, sound: Soun
     shop.dispose();
     settingsPanel.dispose();
     settingsButton.remove();
+    statsOverlay?.dispose();
     chat.dispose();
     board.dispose();
     minimap?.dispose();
@@ -757,6 +770,13 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, sound: Soun
       hud?.setClock(clockText(seconds, day, sky.raining));
     }
     world.render(now / 1000);
+    if (frameStats && statsOverlay) {
+      frameStats.add(now, frameDt * 1000);
+      if (now - statsShownAt >= 500) {
+        statsShownAt = now;
+        statsOverlay.show(statsText(frameStats.read(), world.drawStats()));
+      }
+    }
   };
   requestAnimationFrame(frame);
 }
