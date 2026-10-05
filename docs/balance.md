@@ -4,6 +4,7 @@ The numbers are tuned against the targets below, measured by scripted fighters t
 
 - Measured tables: `balance-report.md`, regenerated with `cargo run --release -p fightworld-game --example balance > docs/balance-report.md`.
 - The targets as tests: `crates/game/tests/balance_bands.rs`.
+- What misses each target, and by how much: `cargo run --release -p fightworld-game --example balance -- --score`.
 
 ## Targets
 
@@ -11,9 +12,11 @@ The numbers are tuned against the targets below, measured by scripted fighters t
 |---|---|
 | Duels, each class's share of wins against all others, at levels 6, 15 and 25 | 30–70% |
 | Duels, median length / share ending in a draw | 6–30 s / at most 10% |
+| No hard counters: duels between each pair of classes at levels 6, 15 and 25 | every class wins at least 1 of its 6 duels against every other |
 | Equal-level common monsters, per class at levels 3, 12 and 24 | wins at least 90%, median fight 1–10 s, median health lost at most 50% |
 | Equal-level elites, per class at those levels | wins at least half; melee classes (Knight, Barbarian, Rogue) lose at least 20% median health |
 | Bosses at levels 12 and 24 (plus their bonus) | alone: no melee class (Knight, Barbarian, Rogue) wins; in a party of 3: at least 5 of 7 classes win |
+| Telegraphs: every class hunting each elite (levels 3, 12, 24) and boss (12, 24) alone | rolling cuts the damage each heavy move does by at least 25% |
 | Levelling, equal-level commons only, 15 s between fights | level 6 in 15–45 min, level 15 in 1.5–5 h, level 30 in 5–20 h |
 | Gold, equal-level common kills | a Health Potion within 5 kills at level 3; a rare class weapon in 10–40 kills at level 10; an epic class weapon worth at least twice a rare one |
 
@@ -100,6 +103,19 @@ Before tuning, the new rules moved the duels far out of band: Knight 78%, 72%, 6
 - **Levelling and gold: in, unchanged.**
 
 Only these numbers were changed, and only within the spec's ranges (heavy moves 60–100 poise and 1.5–4 m, basic attacks 20–30 poise a press); no damage, health, cooldown or item moved. Plan 15 retunes with bots that dodge telegraphs and block projectiles, against its "no hard counters" target.
+
+## Plan 15: fighters that roll and block
+
+Plan 15 taught the scripted fighters to roll out of telegraphed heavy moves, block shots and hold fire into a shield (see the top of this page), and added the hard-counter and telegraph targets. A fighter still held by its own move does not press a roll (the server would only buffer it); it rolls on its first free tick. Measured before any tuning (score 840.7 points: duel shares 53.9, hard counters 700.0, elites 4.7, bosses 57.1, telegraphs 25.0):
+
+- **Duel win shares: out.** Knight 28%, 33%, 31%; Barbarian 28%, 22%, 22%; Rogue 36%, 33%, 42%; Ranger 61%, 67%, 72%; Engineer 44% at all three; Mage 69%, 78%, 81%; Druid 83%, 67%, 58%. Out: Knight and Barbarian at 6, Barbarian at 15 and 25, Druid at 6, Mage at 15 and 25, Ranger at 25.
+- **Hard counters: out.** 13, 15 and 14 match-ups at levels 6, 15 and 25 that one class never wins. At every level: the Knight never beats the Engineer or the Mage; the Barbarian never beats the Knight, the Mage or the Druid; the Rogue never beats the Barbarian or the Engineer; the Ranger never beats the Rogue; the Engineer never beats the Ranger, the Mage or the Druid; the Mage never beats the Ranger. Also the Knight against the Druid at 6, the Barbarian against the Ranger at 15 and 25, the Rogue against the Mage at 15, the Druid against the Mage at 15 and 25.
+- **Duel length and draws: in.** Per-class medians 8.2–14.5 s; 0–2 draws per class.
+- **Commons: in.** Every class wins 6/6 at every level; median fights 1.1–4.2 s; median health lost at most 4%.
+- **Elites: out, for the Barbarian at level 3** (15% health lost, want 20%); every class wins 3/3 everywhere, and the other melee cells lose 21–29%.
+- **Bosses: out.** Rolling lets melee classes beat the Skeleton Golem alone: the Knight at 12 and 24, the Barbarian at 12, the Rogue at 24. Nobody melee beats the Black Knight alone (it keeps 42–65%). In a party of 3, all 7 classes win against both bosses at both levels.
+- **Telegraphs: out, for the Werewolf.** Rolling cuts the damage per heavy move by 36% (Necromancer), 81% (Orc Brute), 55% (Skeleton Golem), 38% (Black Knight), but 0% for the Werewolf, whose Pounce lands 0.4 s after it begins and so catches fighters still busy with their own moves.
+- **Levelling and gold: in, unchanged.**
 
 ## Known limits
 

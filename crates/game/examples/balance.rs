@@ -5,8 +5,8 @@
 
 use fightworld_game::balance::{
     BOSSES, COMMONS, DUEL_LEVELS, DuelGrid, ELITES, HUNT_DISTANCE, HUNT_LEVELS, PARTY_SIZE, RAID_LEVELS, Record,
-    STARTS, TRAVEL_SECONDS, common_kill_seconds, hunts, kills_to_afford, kills_to_reach, minutes_to_reach, raids,
-    targets,
+    STARTS, TRAVEL_SECONDS, common_kill_seconds, heavy_pressure, hunts, kills_to_afford, kills_to_reach,
+    minutes_to_reach, raids, targets, telegraph_trials,
 };
 use fightworld_game::items::defs::{find, gear, item, starter_weapon};
 use fightworld_game::monsters::defs::monster;
@@ -29,6 +29,7 @@ fn main() {
     print_hunts();
     print_monsters();
     print_bosses();
+    print_telegraphs();
     print_pace();
     print_gold();
 }
@@ -63,7 +64,8 @@ fn cell(record: &Record) -> String {
 fn print_duels(grid: &DuelGrid) {
     println!("## Duels at level {}\n", grid.level);
     println!(
-        "Wins out of {} against each class: {} starts, each side on the left once. Typical gear for the level.\n",
+        "Wins out of {} against each class: {} starts, each side on the left once. Typical gear for the level. \
+         The fighters roll out of telegraphed heavy moves, and Knights block shots.\n",
         2 * STARTS.len(),
         STARTS.len()
     );
@@ -162,6 +164,30 @@ fn print_bosses() {
             }
         }
         println!();
+    }
+    println!();
+}
+
+fn print_telegraphs() {
+    println!("## Telegraphs\n");
+    println!(
+        "Every class hunting each elite (at levels {HUNT_LEVELS:?}) and boss (at {RAID_LEVELS:?}) alone, plus the \
+         monster's own bonus: the heavy moves it faced and the damage each did, steady and rolling.\n"
+    );
+    println!("| Monster | Heavy moves, steady | Damage a move | Heavy moves, rolling | Damage a move | Cut |");
+    println!("|---|---|---|---|---|---|");
+    for (kind, levels) in telegraph_trials() {
+        let (steady, rolling) = (heavy_pressure(kind, levels, false), heavy_pressure(kind, levels, true));
+        let cut =
+            if steady.per_move() > 0.0 { pct(1.0 - rolling.per_move() / steady.per_move()) } else { "–".to_string() };
+        println!(
+            "| {} | {} | {:.1} | {} | {:.1} | {cut} |",
+            monster(kind).name,
+            steady.faced,
+            steady.per_move(),
+            rolling.faced,
+            rolling.per_move()
+        );
     }
     println!();
 }
