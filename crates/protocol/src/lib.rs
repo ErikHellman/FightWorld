@@ -458,6 +458,11 @@ pub enum Event {
     Respawned {
         id: EntityId,
     },
+    /// A monster picked `target` to fight: its first, or someone new after the last one was gone.
+    Aggro {
+        id: EntityId,
+        target: EntityId,
+    },
     /// A projectile left (x, z) in a straight line; clients move it themselves. `owner` fired it,
     /// or deployed the turret that did.
     Shot {
@@ -1196,6 +1201,7 @@ mod tests {
             ServerMsg::Events {
                 events: vec![
                     Event::LevelUp { id: 5, level: 7 },
+                    Event::Aggro { id: 9, target: 5 },
                     Event::Dropped { id: 9, x: 1.0, z: 2.0, gold: 37, item: None, count: 0 },
                     Event::Dropped { id: 10, x: 1.5, z: 2.0, gold: 0, item: Some(12), count: 2 },
                     Event::DropGone { id: 9 },

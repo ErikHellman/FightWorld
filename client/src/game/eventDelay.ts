@@ -37,6 +37,12 @@ export class EventDelay {
     this.queue.push({ due: now + this.delayMs, event });
   }
 
+  /** How many milliseconds overdue the oldest waiting event is at `now`: more than a frame or two only after a stall, such as a hidden tab. */
+  lateness(now: number): number {
+    const first = this.queue[0];
+    return first && first.due <= now ? now - first.due : 0;
+  }
+
   /** The events whose time has come, oldest first. */
   take(now: number): Event[] {
     let n = 0;

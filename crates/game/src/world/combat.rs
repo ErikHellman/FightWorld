@@ -247,6 +247,7 @@ impl World {
         {
             // A monster hit by a player while it fights nobody turns on them, however far away they are.
             brain.target = Some(attacker_id);
+            self.events.push(Event::Aggro { id: target, target: attacker_id });
         }
     }
 

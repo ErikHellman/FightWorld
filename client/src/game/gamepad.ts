@@ -38,9 +38,10 @@ export type Command =
   | "WorldLog"
   | "Use"
   | "Drop"
-  | "Close";
+  | "Close"
+  | "Settings";
 
-/** The pad button for each command. Start also opens and closes the bags, and the top button closes them. */
+/** The pad button for each command. Start opens and closes the settings; the top button opens and closes the bags. */
 export const PAD: Record<Command, number> = {
   Attack: BTN.RightTrigger,
   Skill1: BTN.LeftTrigger,
@@ -55,6 +56,7 @@ export const PAD: Record<Command, number> = {
   Use: BTN.South,
   Drop: BTN.West,
   Close: BTN.East,
+  Settings: BTN.Start,
 };
 
 /** A stick tilted less than this counts as resting. */

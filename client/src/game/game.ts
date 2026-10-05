@@ -1,9 +1,15 @@
 import type { Assets } from "../assets/load";
+import { Ambience } from "../audio/ambience";
+import { CombatSound, LATE_SECONDS } from "../audio/combat";
+import { BIG_STEP_RATE, BIG_STEP_SECONDS, Footsteps, STEP_RANGE, STEP_SECONDS, type SurfaceMap, stepSound } from "../audio/footsteps";
+import { drank, inventorySounds } from "../audio/interface";
+import type { Sound } from "../audio/sound";
 import { Connection } from "../net/connection";
 import type { DayLengths } from "../protocol/DayLengths";
 import type { EntityInfo } from "../protocol/EntityInfo";
 import type { Event } from "../protocol/Event";
 import type { InventoryView } from "../protocol/InventoryView";
+import type { MonsterKind } from "../protocol/MonsterKind";
 import type { ItemInfo } from "../protocol/ItemInfo";
 import type { ServerMsg } from "../protocol/ServerMsg";
 import type { SelfState } from "../protocol/SelfState";
@@ -12,6 +18,7 @@ import type { TavernData } from "../protocol/TavernData";
 import { burstShake, hitFeedback, healNumber, strongestShake, type DamageEvent } from "../feel/hits";
 import { browserStore, loadSettings, saveSettings, type Settings } from "../feel/settings";
 import { Shake } from "../feel/shake";
+import { MONSTER_SOUNDS } from "../feel/sounds";
 import { Drops } from "../render/drops";
 import { dodgeClip } from "../render/clips";
 import { Effects } from "../render/effects";
@@ -36,6 +43,7 @@ import { FLAG, plateName, statusLabel } from "../ui/status";
 import { createWorldLog } from "../ui/worldLog";
 import { arrivalYaw, inRoom } from "../world/tavern";
 import { firstOnly } from "./firstOnly";
+import type { Device } from "./gamepad";
 import { DayClock } from "./dayClock";
 import { consumeSteps } from "./fixedStep";
 import { Input } from "./input";
@@ -68,7 +76,7 @@ interface Entity {
   z: number;
 }
 
-export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (reason: string) => void): void {
+export function startGame(canvas: HTMLCanvasElement, assets: Assets, sound: Sound, onEnded: (reason: string) => void): void {
   const hudRoot = document.getElementById("hud") as HTMLElement;
   const input = new Input(canvas);
   // The Play click may still count as a gesture; if not, the hint asks for a click.
@@ -95,13 +103,21 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
   const store = browserStore();
   let settings: Settings = loadSettings(store, window.matchMedia("(prefers-reduced-motion: reduce)").matches);
   const settingsPanel = createSettingsPanel(hudRoot, settings, (next) => {
+    const ticked = next.shake !== settings.shake || next.allNumbers !== settings.allNumbers || next.muteHidden !== settings.muteHidden;
     settings = next;
     saveSettings(store, next);
+    sound.apply(next);
+    if (ticked) sound.play("ui.toggle");
   });
   const settingsButton = document.createElement("button");
   settingsButton.className = "hud-settings";
-  settingsButton.textContent = "Settings (O)";
   hudRoot.append(settingsButton);
+  /** The button and the panel name the key or pad button of the device last used. */
+  const nameSettings = (device: Device) => {
+    settingsButton.textContent = `Settings (${label("Settings", device)})`;
+    settingsPanel.setDevice(device);
+  };
+  nameSettings(input.device);
   let stopped = false;
   // The server closes the socket right after a rejection; keep the first reason.
   // Tear everything down so a later login starts from a clean canvas.
@@ -119,6 +135,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
     minimap?.dispose();
     icons.dispose();
     log.dispose();
+    ambience?.stop();
     drops?.dispose();
     world?.dispose();
     onEnded(reason);
@@ -135,6 +152,12 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
   let fx: FxKit | null = null;
   let combat: CombatFx | null = null;
   let statuses: StatusFx | null = null;
+  /** Birds, crickets, rain, and the tavern's murmur and fire. */
+  let ambience: Ambience | null = null;
+  let combatSound: CombatSound | null = null;
+  const steps = new Footsteps();
+  /** What the ground is made of, once the world has arrived. */
+  let surfaces: SurfaceMap | null = null;
   /** The fighters as drawn, for the effects that follow them. */
   const stage: Stage = {
     get me() {
@@ -160,6 +183,8 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
   let items: ItemInfo[] = [];
   let inventory: InventoryView | null = null;
   let lastLevel = 0;
+  /** The player died: the next bags the server sends are what dying cost, not anything they did. */
+  let lossesDue = false;
   let lastXp = 0;
   let predictor: Predictor | null = null;
   let actions: ActionPredictor | null = null;
@@ -182,6 +207,12 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
     weapon: info.weapon === null ? undefined : items[info.weapon]?.model,
     offhand: info.offhand === null ? undefined : items[info.offhand]?.model,
   });
+
+  /** The kind of monster `id` is; null for a player or someone gone. */
+  const kindOf = (id: number): MonsterKind | null => {
+    const body = entities.get(id)?.info.body;
+    return body?.type === "Monster" ? body.kind : null;
+  };
 
   /** Our own class, once our character has spawned. */
   const myClass = () => {
@@ -227,7 +258,11 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
         : undefined;
     me.view.playAction(skill.anim, blowAt(skill), skill.lock, clip);
     const cls = myClass();
-    if (cls) combat?.action(myId, { type: "Class", class: cls, slot: press.slot }, skill.windup, skill.area, facing, now / 1000);
+    if (cls) {
+      const ref = { type: "Class", class: cls, slot: press.slot } as const;
+      combat?.action(myId, ref, skill.windup, skill.area, facing, now / 1000);
+      combatSound?.action(myId, ref, skill.windup, now / 1000);
+    }
     if (skill.volley) launches.push({ at: now + skill.windup * 1000, seq: press.seq, slot: press.slot, facing });
     showSelf(now);
   };
@@ -241,6 +276,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
 
   /** Close the bags and the shop; with the mouse, the game takes it back. */
   const closeMenus = () => {
+    if (panel.open || shop.open || settingsPanel.open) sound.play("ui.close");
     panel.close();
     shop.close();
     settingsPanel.close();
@@ -253,6 +289,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
     shop.close();
     settingsPanel.close();
     menu.toggle();
+    sound.play("ui.open");
     input.menuOpen = true;
     input.release();
   };
@@ -296,9 +333,13 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
     } else if (shop.open) {
       if (command === "Use") shop.use();
       else if (command !== "Drop") shop.navigate(command);
+    } else if (settingsPanel.open) {
+      if (command === "Use") settingsPanel.use();
+      else if (command !== "Drop") settingsPanel.navigate(command);
     }
   };
   input.onDeviceChange = (device) => {
+    nameSettings(device);
     hud?.setDevice(device);
     panel.setDevice(device);
     shop.setDevice(device);
@@ -336,16 +377,19 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
         const clip = roll && actor ? dodgeClip(event.dir_x, event.dir_z, actor.view.object.rotation.y) : undefined;
         actor?.view.playAction(event.anim, event.windup, event.lock, clip);
         combat?.action(event.id, event.skill, event.windup, event.area, Math.atan2(event.dir_x, event.dir_z), performance.now() / 1000);
+        combatSound?.action(event.id, event.skill, event.windup, performance.now() / 1000);
         break;
       case "Damage":
         batchShakes.push(showHit(event));
         combat?.hit(event);
+        combatSound?.hit(event);
         break;
       case "Burst": {
         const me = entities.get(myId);
         const distance = me ? Math.hypot(event.x - me.x, event.z - me.z) : Number.POSITIVE_INFINITY;
         batchShakes.push(burstShake(event, settings, distance));
         combat?.burst(event);
+        combatSound?.burst(event);
         break;
       }
       case "Healed":
@@ -361,6 +405,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
         const entity = entities.get(event.id);
         if (entity && world) {
           combat?.levelUp(event.id);
+          combatSound?.levelUp(event.id);
           const at = world.toScreen(entity.x, world.heightAt(entity.x, entity.z) + PLATE_HEIGHT + 0.6, entity.z);
           overlay.float(`Level ${event.level}!`, at, "level-up");
         }
@@ -371,18 +416,33 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
         drops?.handle(event);
         break;
       case "Died":
-      case "Respawned":
-        // Snapshots carry the dead flag, and the world log tells who fell to whom.
+        // Snapshots carry the dead flag, and the world log tells who fell to whom; this is only the sound.
+        combatSound?.died(event.id, kindOf(event.id));
+        if (event.id === myId) lossesDue = true;
         break;
+      case "Respawned":
+        // The snapshot that shows them alive again plays the rising.
+        break;
+      case "Aggro": {
+        const kind = kindOf(event.id);
+        if (kind) combatSound?.aggro(event.id, kind);
+        break;
+      }
       default:
         effects?.handle(event, myId);
+        combatSound?.projectile(event);
     }
   };
 
-  /** Handles events that play together, with one camera shake for the strongest hit among them. */
-  const handleBatch = (events: Event[]) => {
+  /**
+   * Handles events that play together, with one camera shake for the strongest hit among them. A
+   * `late` batch (held back while the tab was hidden) is shown but not heard.
+   */
+  const handleBatch = (events: Event[], late = false) => {
     batchShakes = [];
+    combatSound?.hush(late);
     for (const event of events) handleEvent(event);
+    combatSound?.hush(false);
     shake.addBatch(strongestShake(batchShakes), performance.now() / 1000, BATCH_SHAKE_WINDOW);
   };
 
@@ -401,6 +461,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
         env = moveEnvFromWorld(msg.world);
         world = createScene(canvas, msg.world, assets.props, assets.npc("Innkeeper"));
         tavern = msg.world.tavern;
+        surfaces = msg.world;
         day = msg.world.day;
         dayClock = new DayClock(day.dawn + day.day + day.dusk + day.night);
         dayClock.sync(sky.seconds, sky.heardAt);
@@ -409,6 +470,8 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
         effects = new Effects(fx, world.scene, world.heightAt, assets.props);
         combat = new CombatFx(fx, stage);
         statuses = new StatusFx(fx);
+        ambience = new Ambience((id) => sound.bed(id));
+        combatSound = new CombatSound(sound, stage);
         drops = new Drops(world.scene, world.heightAt, assets.props, () => items);
         hud = createHud(hudRoot, kit, maxResource);
         minimap = createMinimap(hudRoot, msg.world);
@@ -420,6 +483,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
         break;
       case "Chat":
         chat.add(msg.from, msg.text);
+        if (msg.from !== entities.get(myId)?.info.name) sound.play("ui.chat");
         break;
       case "Leaderboard":
         board.render(msg.entries);
@@ -464,6 +528,8 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
         break;
       }
       case "Inventory":
+        for (const id of inventorySounds(inventory, msg.inventory, items, { bags: panel.open, shop: shop.open, died: lossesDue })) sound.play(id);
+        lossesDue = false;
         hud?.setInventory(msg.inventory, items);
         inventory = msg.inventory;
         renderPanel();
@@ -474,6 +540,8 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
         overlay.remove(msg.id);
         entities.delete(msg.id);
         combat?.forget(msg.id);
+        combatSound?.forget(msg.id);
+        steps.forget(msg.id);
         statuses?.remove(msg.id);
         break;
       }
@@ -502,12 +570,17 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
           if (!entity) continue;
           const returning = entity.seen < snapshots - 1;
           const revived = (entity.flags & FLAG_DEAD) !== 0 && (e.flags & FLAG_DEAD) === 0;
-          if (revived) combat?.respawned(e.x, e.z);
+          if (revived) {
+            combat?.respawned(e.x, e.z);
+            combatSound?.respawned(e.x, e.z, e.id === myId);
+          }
+          if (entity.flags !== e.flags) combatSound?.statuses(e.id, entity.flags, e.flags);
           entity.hp = e.hp;
           entity.flags = e.flags;
           entity.seen = snapshots;
           if (e.id === myId) {
             if (!predictor) predictor = new Predictor(env, speed, dt, { x: e.x, z: e.z }, e.facing);
+            if (drank(you, msg.you)) sound.play("ui.drink");
             you = msg.you;
             youAt = now;
             selfTruth.push({ t: now, x: e.x, z: e.z, facing: e.facing, moving: e.moving });
@@ -518,6 +591,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
               if (refused.seq === actions?.latest) {
                 entity.view.cancelAction();
                 combat?.cancel(myId);
+                combatSound?.cancel(myId);
               }
             }
             // A stun, stagger or death stops the move in progress, as Fighter::interrupt does.
@@ -608,13 +682,16 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
     me.x = p.x;
     me.z = p.z;
     if (!dead) me.view.object.rotation.y = Math.atan2(aim.x, aim.z);
-    me.view.setMoving(!dead && predictor.speedFactor > 0 && (move.x !== 0 || move.z !== 0));
+    const meMoving = !dead && predictor.speedFactor > 0 && (move.x !== 0 || move.z !== 0);
+    me.view.setMoving(meMoving);
     world.follow(p.x, p.z, shake.update(frameDt, now / 1000));
+    sound.listen(p.x, p.z, world.yaw);
     const menuOpen = panel.open || shop.open || settingsPanel.open || chat.typing;
     // A pad plays without the mouse.
     hud?.setCaptured(input.captured || (input.device !== "keyboard" && !menuOpen), menuOpen);
 
     for (const [id, entity] of entities) {
+      let walking = id === myId && meMoving;
       if (id !== myId) {
         const s = entity.buffer.sample(now - INTERP_DELAY_MS);
         // Not in the latest snapshot means hidden from us (stealth).
@@ -624,11 +701,21 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
           entity.z = s.z;
           entity.view.object.rotation.y = s.facing;
           entity.view.setMoving(s.moving);
+          walking = s.moving;
         }
       }
       const y = world.heightAt(entity.x, entity.z);
       entity.view.object.position.set(entity.x, y, entity.z);
       entity.view.setDead((entity.flags & FLAG_DEAD) !== 0);
+      const big = entity.info.body.type === "Monster" && MONSTER_SOUNDS[entity.info.body.kind].big;
+      const stepping = walking && entity.view.object.visible && (entity.flags & FLAG_DEAD) === 0;
+      if (steps.step(id, stepping, frameDt, big ? BIG_STEP_SECONDS : STEP_SECONDS) && surfaces && Math.hypot(entity.x - p.x, entity.z - p.z) <= STEP_RANGE) {
+        sound.play(stepSound(surfaces, entity.x, entity.z), {
+          at: { x: entity.x, z: entity.z },
+          mine: id === myId,
+          rate: big ? BIG_STEP_RATE : 1,
+        });
+      }
       statuses?.update(id, entity.view, entity.flags, frameDt, now / 1000);
       if (entity.view.object.visible) entity.view.update(frameDt);
       const plateAt = world.toScreen(entity.x, y + PLATE_HEIGHT, entity.z);
@@ -636,8 +723,10 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
       overlay.place(id, plateAt, entity.hp / Math.max(1, entity.info.max_hp), statusLabel(entity.flags));
     }
 
+    // Events held back while the tab was hidden come due all at once: seen, but not heard in a pile.
+    const late = delayed.lateness(now) > LATE_SECONDS * 1000;
     const due = delayed.take(now);
-    if (due.length > 0) handleBatch(due);
+    if (due.length > 0) handleBatch(due, late);
 
     const dots = [];
     for (const [id, entity] of entities) {
@@ -650,6 +739,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
 
     effects?.update(frameDt);
     combat?.update(now / 1000, frameDt);
+    combatSound?.update(now / 1000);
     fx?.update(frameDt, world.camera, window.innerHeight * Math.min(window.devicePixelRatio, 2));
     drops?.update(frameDt);
     const near = dead ? null : drops?.nearest(p.x, p.z);
@@ -661,7 +751,9 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
       rain += Math.max(-1, Math.min(1, (target - rain) * RAIN_FADE_SECONDS)) * (frameDt / RAIN_FADE_SECONDS);
       rain = Math.max(0, Math.min(1, rain));
       const seconds = dayClock.at(now);
-      world.setSky(skyAt(seconds, day, rain), rain);
+      const look = skyAt(seconds, day, rain);
+      world.setSky(look, rain);
+      ambience?.update({ night: look.night, rain, indoors });
       hud?.setClock(clockText(seconds, day, sky.raining));
     }
     world.render(now / 1000);

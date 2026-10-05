@@ -92,7 +92,7 @@ button, input, select { font: inherit; }
 #error:empty { display: none; }
 
 /* The pad's selection, in the menu and in the panels. */
-#menu button.pad-focus, .inv-cell.selected, .shop-ware.selected, .shop-leave.selected {
+#menu button.pad-focus, .inv-cell.selected, .shop-ware.selected, .shop-leave.selected, .settings-panel label.pad-focus {
   outline: 4px solid var(--sunny); outline-offset: 2px; animation: kk-bounce 0.8s ease-in-out infinite;
 }
 
@@ -311,6 +311,8 @@ button, input, select { font: inherit; }
 .settings-panel label { display: flex; align-items: center; gap: 8px; padding: 4px 0; font-size: 14px; cursor: pointer; }
 .settings-panel input[type="checkbox"] { width: 18px; height: 18px; margin: 0; accent-color: var(--grass-edge); }
 .settings-panel p { margin: 8px 0 0; font-size: 12px; color: #a08a6a; }
+.settings-panel .settings-volume { display: grid; grid-template-columns: 6.5em 1fr; }
+.settings-panel input[type="range"] { width: 100%; margin: 0; accent-color: var(--grass-edge); }
 .hud-settings { position: absolute; right: 16px; bottom: 16px; padding: 6px 12px; font: inherit; font-size: 13px; font-weight: 700;
   color: #fff8e7; background: rgba(42, 28, 18, 0.8); border: 2px solid #7a5230; border-radius: 10px; cursor: pointer; pointer-events: auto; }
 

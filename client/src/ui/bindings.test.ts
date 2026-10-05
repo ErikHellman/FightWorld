@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Command, Device } from "../game/gamepad";
-import { captureHint, inventoryHelp, label, shopHelp } from "./bindings";
+import { captureHint, inventoryHelp, label, settingsHelp, shopHelp } from "./bindings";
 
 const COMMANDS: Command[] = [
   "Attack",
@@ -16,6 +16,7 @@ const COMMANDS: Command[] = [
   "Use",
   "Drop",
   "Close",
+  "Settings",
 ];
 const DEVICES: Device[] = ["keyboard", "xbox", "playstation", "nintendo", "generic"];
 
@@ -52,9 +53,20 @@ describe("label", () => {
     expect(label("WorldLog", "keyboard")).toBe("L");
     expect(label("WorldLog", "xbox")).toBe("↓");
   });
+  it("names the button that opens the settings as each pad prints it", () => {
+    expect(label("Settings", "keyboard")).toBe("O");
+    expect(label("Settings", "xbox")).toBe("Menu");
+    expect(label("Settings", "playstation")).toBe("Options");
+    expect(label("Settings", "nintendo")).toBe("+");
+    expect(label("Settings", "generic")).toBe("Start");
+  });
 });
 
 describe("hints", () => {
+  it("explains the settings with the pad's buttons", () => {
+    expect(settingsHelp("keyboard")).toBe("O or click the world: close");
+    expect(settingsHelp("playstation")).toBe("D-pad: choose · ←/→: volume · ✕: tick · ○: close");
+  });
   it("asks for a click only with the mouse", () => {
     expect(captureHint("keyboard")).toContain("Click");
     expect(captureHint("xbox")).toBe("");

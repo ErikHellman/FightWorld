@@ -1,6 +1,10 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { loadAssets } from "../assets/load";
+import type { BedLike } from "../audio/ambience";
+import { CombatSound } from "../audio/combat";
+import { SOUND_IDS, type SoundId } from "../audio/ids";
+import { createSound } from "../audio/sound";
 import { HIT, hitFeedback } from "../feel/hits";
 import { defaultSettings } from "../feel/settings";
 import motion from "../game/__fixtures__/motion.json";
@@ -83,6 +87,13 @@ async function main(): Promise<void> {
   const stage = { me: NOBODY, actor: (id: number) => bodies.get(id), ids: () => bodies.keys(), truth: (id: number) => bodies.get(id) ?? null };
   const combat = new CombatFx(fx, stage);
   const statuses = new StatusFx(fx);
+  // Sound starts with the first click anywhere on the page.
+  const sound = createSound(settings);
+  const combatSound = new CombatSound(sound, stage);
+  /** Ambience beds switched on in the Sounds section. */
+  const beds = new Map<SoundId, BedLike>();
+  /** What the caster is, for its death cry; null for a player. */
+  let casterKind: MonsterKind | null = null;
   const knight = () => assets.characters({ class: "Knight", color_scheme: 0, show_headgear: true, show_back: true });
 
   const place = (id: number, view: EntityView, x: number, z: number, facing: number) => {
@@ -114,9 +125,10 @@ async function main(): Promise<void> {
     glides = [];
   };
 
-  const play = (spec: MoveSpec, view: EntityView, toward = { x: 0, z: 1 }) => {
+  const play = (spec: MoveSpec, view: EntityView, toward = { x: 0, z: 1 }, kind: MonsterKind | null = null) => {
     reset();
     place(CASTER, view, 0, 0, 0);
+    casterKind = kind;
     move = spec;
     dir = toward;
     timeline = moveEvents(spec, CASTER, TARGET, GAP, ids, toward);
@@ -132,6 +144,7 @@ async function main(): Promise<void> {
         const roll = event.skill.type === "Class" && event.skill.slot === 4;
         body.view.playAction(event.anim, event.windup, event.lock, roll ? dodgeClip(event.dir_x, event.dir_z, body.facing) : undefined);
         combat.action(event.id, event.skill, event.windup, event.area, Math.atan2(event.dir_x, event.dir_z), clock);
+        combatSound.action(event.id, event.skill, event.windup, clock);
         if (move?.dash) {
           const to = landing(move, GAP, dir);
           glides.push({ body, from: { x: body.x, z: body.z }, to, start: clock + move.windup, end: clock + move.windup + move.dash.duration });
@@ -151,6 +164,7 @@ async function main(): Promise<void> {
         target.view.flash(feel.flash);
         target.view.react(feel.react);
         combat.hit(event);
+        combatSound.hit(event);
         if ((event.flags & HIT.knockback) !== 0) {
           glides.push({ body: target, from: { x: target.x, z: target.z }, to: { x: target.x, z: target.z + 2 }, start: clock, end: clock + 0.15 });
         }
@@ -158,12 +172,14 @@ async function main(): Promise<void> {
       }
       case "Burst":
         combat.burst(event);
+        combatSound.burst(event);
         break;
       case "Healed":
         combat.healed(event);
         break;
       default:
         effects.handle(event, stage.me);
+        combatSound.projectile(event);
     }
   };
 
@@ -207,7 +223,7 @@ async function main(): Promise<void> {
     const moves = MONSTER_MOVES[kind];
     for (const [key, spec] of [["attack", moves.attack], ["special", moves.special]] as const) {
       if (!spec) continue;
-      const go = () => play(spec, assets.monsters(kind));
+      const go = () => play(spec, assets.monsters(kind), undefined, kind);
       plays.set(`${kind}:${key}`, go);
       button(row, spec.name, go);
     }
@@ -229,20 +245,47 @@ async function main(): Promise<void> {
   const worn = section("Statuses on the target");
   for (const name of Object.keys(STATUS_CUES) as StatusName[]) {
     button(worn, name, () => {
-      bodies.get(TARGET)!.flags ^= FLAG[name];
+      const target = bodies.get(TARGET)!;
+      const before = target.flags;
+      target.flags ^= FLAG[name];
+      combatSound.statuses(TARGET, before, target.flags);
     });
   }
 
   const life = section("Life (the caster)");
   button(life, "Fall", () => {
     bodies.get(CASTER)!.flags |= FLAG.dead;
+    combatSound.died(CASTER, casterKind);
   });
   button(life, "Rise", () => {
     const caster = bodies.get(CASTER)!;
     caster.flags &= ~FLAG.dead;
     combat.respawned(caster.x, caster.z);
+    combatSound.respawned(caster.x, caster.z, false);
   });
-  button(life, "Level up", () => combat.levelUp(CASTER));
+  button(life, "Level up", () => {
+    combat.levelUp(CASTER);
+    combatSound.levelUp(CASTER);
+  });
+
+  const board = section("Sounds (click anywhere first)");
+  for (const id of SOUND_IDS) {
+    button(board, id, (b) => {
+      if (!id.startsWith("amb.")) {
+        sound.play(id, { mine: true });
+        return;
+      }
+      let bed = beds.get(id);
+      if (!bed) {
+        bed = sound.bed(id);
+        beds.set(id, bed);
+      }
+      const on = b.dataset.on !== "1";
+      b.dataset.on = on ? "1" : "0";
+      b.textContent = on ? `${id} ■` : id;
+      bed.setLevel(on ? 1 : 0);
+    });
+  }
 
   // ?play=Mage:2 plays a move once everything has loaded; ?speed=0.25 slows time.
   const params = new URLSearchParams(window.location.search);
@@ -272,6 +315,9 @@ async function main(): Promise<void> {
       body.view.update(dt);
     }
     combat.update(clock, dt);
+    combatSound.update(clock);
+    for (const bed of beds.values()) bed.update();
+    sound.listen(controls.target.x, controls.target.z, Math.atan2(camera.position.x - controls.target.x, camera.position.z - controls.target.z));
     effects.update(dt);
     fx.update(dt, camera, canvas.clientHeight * renderer.getPixelRatio());
   };
