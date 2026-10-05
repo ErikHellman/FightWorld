@@ -1,5 +1,6 @@
 import type { Assets } from "../assets/load";
 import { Ambience } from "../audio/ambience";
+import { CombatSound } from "../audio/combat";
 import { drank, inventorySounds } from "../audio/interface";
 import type { Sound } from "../audio/sound";
 import { Connection } from "../net/connection";
@@ -7,6 +8,7 @@ import type { DayLengths } from "../protocol/DayLengths";
 import type { EntityInfo } from "../protocol/EntityInfo";
 import type { Event } from "../protocol/Event";
 import type { InventoryView } from "../protocol/InventoryView";
+import type { MonsterKind } from "../protocol/MonsterKind";
 import type { ItemInfo } from "../protocol/ItemInfo";
 import type { ServerMsg } from "../protocol/ServerMsg";
 import type { SelfState } from "../protocol/SelfState";
@@ -150,6 +152,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, sound: Soun
   let statuses: StatusFx | null = null;
   /** Birds, crickets, rain, and the tavern's murmur and fire. */
   let ambience: Ambience | null = null;
+  let combatSound: CombatSound | null = null;
   /** The fighters as drawn, for the effects that follow them. */
   const stage: Stage = {
     get me() {
@@ -198,6 +201,12 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, sound: Soun
     offhand: info.offhand === null ? undefined : items[info.offhand]?.model,
   });
 
+  /** The kind of monster `id` is; null for a player or someone gone. */
+  const kindOf = (id: number): MonsterKind | null => {
+    const body = entities.get(id)?.info.body;
+    return body?.type === "Monster" ? body.kind : null;
+  };
+
   /** Our own class, once our character has spawned. */
   const myClass = () => {
     const body = entities.get(myId)?.info.body;
@@ -242,7 +251,11 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, sound: Soun
         : undefined;
     me.view.playAction(skill.anim, blowAt(skill), skill.lock, clip);
     const cls = myClass();
-    if (cls) combat?.action(myId, { type: "Class", class: cls, slot: press.slot }, skill.windup, skill.area, facing, now / 1000);
+    if (cls) {
+      const ref = { type: "Class", class: cls, slot: press.slot } as const;
+      combat?.action(myId, ref, skill.windup, skill.area, facing, now / 1000);
+      combatSound?.action(myId, ref, skill.windup, now / 1000);
+    }
     if (skill.volley) launches.push({ at: now + skill.windup * 1000, seq: press.seq, slot: press.slot, facing });
     showSelf(now);
   };
@@ -357,16 +370,19 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, sound: Soun
         const clip = roll && actor ? dodgeClip(event.dir_x, event.dir_z, actor.view.object.rotation.y) : undefined;
         actor?.view.playAction(event.anim, event.windup, event.lock, clip);
         combat?.action(event.id, event.skill, event.windup, event.area, Math.atan2(event.dir_x, event.dir_z), performance.now() / 1000);
+        combatSound?.action(event.id, event.skill, event.windup, performance.now() / 1000);
         break;
       case "Damage":
         batchShakes.push(showHit(event));
         combat?.hit(event);
+        combatSound?.hit(event);
         break;
       case "Burst": {
         const me = entities.get(myId);
         const distance = me ? Math.hypot(event.x - me.x, event.z - me.z) : Number.POSITIVE_INFINITY;
         batchShakes.push(burstShake(event, settings, distance));
         combat?.burst(event);
+        combatSound?.burst(event);
         break;
       }
       case "Healed":
@@ -382,6 +398,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, sound: Soun
         const entity = entities.get(event.id);
         if (entity && world) {
           combat?.levelUp(event.id);
+          combatSound?.levelUp(event.id);
           const at = world.toScreen(entity.x, world.heightAt(entity.x, entity.z) + PLATE_HEIGHT + 0.6, entity.z);
           overlay.float(`Level ${event.level}!`, at, "level-up");
         }
@@ -392,11 +409,20 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, sound: Soun
         drops?.handle(event);
         break;
       case "Died":
-      case "Respawned":
-        // Snapshots carry the dead flag, and the world log tells who fell to whom.
+        // Snapshots carry the dead flag, and the world log tells who fell to whom; this is only the sound.
+        combatSound?.died(event.id, kindOf(event.id));
         break;
+      case "Respawned":
+        // The snapshot that shows them alive again plays the rising.
+        break;
+      case "Aggro": {
+        const kind = kindOf(event.id);
+        if (kind) combatSound?.aggro(event.id, kind);
+        break;
+      }
       default:
         effects?.handle(event, myId);
+        combatSound?.projectile(event);
     }
   };
 
@@ -431,6 +457,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, sound: Soun
         combat = new CombatFx(fx, stage);
         statuses = new StatusFx(fx);
         ambience = new Ambience((id) => sound.bed(id));
+        combatSound = new CombatSound(sound, stage);
         drops = new Drops(world.scene, world.heightAt, assets.props, () => items);
         hud = createHud(hudRoot, kit, maxResource);
         minimap = createMinimap(hudRoot, msg.world);
@@ -498,6 +525,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, sound: Soun
         overlay.remove(msg.id);
         entities.delete(msg.id);
         combat?.forget(msg.id);
+        combatSound?.forget(msg.id);
         statuses?.remove(msg.id);
         break;
       }
@@ -526,7 +554,11 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, sound: Soun
           if (!entity) continue;
           const returning = entity.seen < snapshots - 1;
           const revived = (entity.flags & FLAG_DEAD) !== 0 && (e.flags & FLAG_DEAD) === 0;
-          if (revived) combat?.respawned(e.x, e.z);
+          if (revived) {
+            combat?.respawned(e.x, e.z);
+            combatSound?.respawned(e.x, e.z, e.id === myId);
+          }
+          if (entity.flags !== e.flags) combatSound?.statuses(e.id, entity.flags, e.flags);
           entity.hp = e.hp;
           entity.flags = e.flags;
           entity.seen = snapshots;
@@ -543,6 +575,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, sound: Soun
               if (refused.seq === actions?.latest) {
                 entity.view.cancelAction();
                 combat?.cancel(myId);
+                combatSound?.cancel(myId);
               }
             }
             // A stun, stagger or death stops the move in progress, as Fighter::interrupt does.
@@ -676,6 +709,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, sound: Soun
 
     effects?.update(frameDt);
     combat?.update(now / 1000, frameDt);
+    combatSound?.update(now / 1000);
     fx?.update(frameDt, world.camera, window.innerHeight * Math.min(window.devicePixelRatio, 2));
     drops?.update(frameDt);
     const near = dead ? null : drops?.nearest(p.x, p.z);
