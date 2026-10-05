@@ -3,7 +3,7 @@ mod common;
 use std::time::Duration;
 
 use common::{TestServer, character, dev_login, save_character};
-use fightworld_game::combat::defs::kit;
+use fightworld_game::combat::defs::{Effect, kit};
 use fightworld_game::tavern::TAVERN;
 use fightworld_protocol::{
     Action, Body, ClassId, ClientMsg, EntityState, Event, FLAG_DEAD, InventoryView, ServerMsg, SkillRef, decode, encode,
@@ -388,6 +388,8 @@ async fn a_shot_hurts_another_player_and_everyone_hears_about_it() {
     let (me, them) = (find(&entities, mage_id).clone(), find(&entities, knight_id).clone());
     let full = kit(ClassId::Knight).max_hp as u16;
     assert_eq!(them.hp, full);
+    let Effect::Shots { shot, .. } = kit(ClassId::Mage).attack.effect else { panic!("the mage's attack is a bolt") };
+    let bolt = shot.damage.round() as u16;
 
     // Keep casting at the knight; the first bolts are absorbed by spawn protection.
     let mut seq = 0;
@@ -408,8 +410,9 @@ async fn a_shot_hurts_another_player_and_everyone_hears_about_it() {
         match recv(&mut mage).await {
             Some(ServerMsg::Events { events }) => {
                 heard_damage = events.iter().any(|e| {
-                    matches!(e, Event::Damage { target, attacker, source, amount: 13, .. }
-                        if *target == knight_id
+                    matches!(e, Event::Damage { target, attacker, source, amount, .. }
+                        if *amount == bolt
+                            && *target == knight_id
                             && *attacker == Some(mage_id)
                             && *source == Some(SkillRef::Class { class: ClassId::Mage, slot: 0 }))
                 });
@@ -420,7 +423,7 @@ async fn a_shot_hurts_another_player_and_everyone_hears_about_it() {
     }
     // The victim sees its own health drop and hears the same event.
     let (_, seen) = snapshot_where(&mut knight, |_, e| find(e, knight_id).hp < full).await;
-    assert_eq!(find(&seen, knight_id).hp % 13, full % 13);
+    assert_eq!(find(&seen, knight_id).hp % bolt, full % bolt);
 }
 
 #[tokio::test]

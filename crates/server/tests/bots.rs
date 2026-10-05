@@ -246,14 +246,17 @@ async fn a_heavy_hit_names_its_maker_and_tells_of_the_stagger_and_the_push() {
             .count()
     };
 
-    // Three slashes take 75 of a knight's 140 poise, each within 2 s of the last.
+    // Slashes, each within 2 s of the last, until one Shield Bash more breaks a knight's poise.
+    let knight = kit(ClassId::Knight);
+    let slashes = ((knight.poise - knight.skills[0].poise) / knight.attack.poise).ceil().max(0.0) as usize;
+    assert!(slashes as f32 * knight.attack.poise < knight.poise, "the slashes alone would stagger him");
     let deadline = Instant::now() + PATIENCE;
-    while landed(&ada, slash) < 3 {
+    while landed(&ada, slash) < slashes {
         assert!(Instant::now() < deadline, "the slashes never landed");
         let (x, z) = ada.spot(bob_id).expect("Bob stays in view");
         ada.step(x, z, MELEE_REACH, Action::Attack).await;
     }
-    // Shield Bash takes 80 more: it breaks his poise and pushes him back.
+    // The bash breaks his poise and pushes him back.
     while landed(&ada, bash) < 1 {
         assert!(Instant::now() < deadline, "the bash never landed");
         let (x, z) = ada.spot(bob_id).expect("Bob stays in view");

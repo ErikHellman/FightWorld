@@ -2,7 +2,7 @@
 
 use fightworld_protocol::{ClassId, MonsterKind};
 
-use super::fights::{Contender, Fight, duel, hunt, raid};
+use super::fights::{Contender, Fight, Heavy, duel, hunt, raid};
 use crate::monsters::defs::monster;
 
 /// Distances every pairing starts from: in melee, mid range, long range.
@@ -148,4 +148,26 @@ pub fn common_kill_seconds(level: u32) -> f32 {
         all.merge(&hunts(class, &COMMONS, level));
     }
     all.median_seconds()
+}
+
+/// The monsters whose heavy moves the "telegraphs work" target measures, with the levels each is
+/// met at: the elites where they are hunted, the bosses where they are raided.
+pub fn telegraph_trials() -> Vec<(MonsterKind, &'static [u32])> {
+    let elites = ELITES.into_iter().map(|kind| (kind, &HUNT_LEVELS as &'static [u32]));
+    let bosses = BOSSES.into_iter().map(|kind| (kind, &RAID_LEVELS as &'static [u32]));
+    elites.chain(bosses).collect()
+}
+
+/// Every class hunting `kind` alone at each of `levels` (plus its level bonus), rolling or steady:
+/// the heavy moves it faced and the damage they did, summed.
+pub fn heavy_pressure(kind: MonsterKind, levels: &[u32], dodging: bool) -> Heavy {
+    let mut total = Heavy::default();
+    for class in ClassId::ALL {
+        for &level in levels {
+            let typical = Contender::typical(class, level);
+            let hunter = if dodging { typical } else { typical.steady() };
+            total.merge(hunt(hunter, kind, level + monster(kind).level_bonus, HUNT_DISTANCE).heavy);
+        }
+    }
+    total
 }

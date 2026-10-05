@@ -271,7 +271,7 @@ static BARBARIAN: ClassKit = ClassKit {
         )
         .heavy()
         .hits(100.0, 2.5),
-        skill("Spin", 30.0, 7.0, 0.25, 0.7, 0.5, Anim::Spin, Effect::Nova { radius: 3.8, damage: 20.0, slow: None })
+        skill("Spin", 30.0, 6.16, 0.25, 0.7, 0.5, Anim::Spin, Effect::Nova { radius: 3.8, damage: 20.0, slow: None })
             .heavy()
             .hits(70.0, 3.0),
         skill(
