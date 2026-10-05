@@ -512,3 +512,17 @@ fn every_elite_and_boss_is_tried() {
         assert!(kinds.contains(&kind), "{kind:?}");
     }
 }
+
+#[test]
+fn a_fighter_still_held_by_its_own_move_rolls_only_once_free() {
+    let smash = windup(2, GOLEM_SMASH, 0.0, 2.5, (0.0, -1.0), REACTION);
+    let golem = at(2, 0.0, 2.5);
+    let slash = &fightworld_game::combat::defs::kit(ClassId::Knight).attack;
+    // A slash begun a tenth of a second ago still holds the knight: a roll pressed now would only wait.
+    let mut swinging = ready(6);
+    swinging.cooldowns[0] = slash.cooldown - 0.1;
+    assert_ne!(react(ClassId::Knight, &swinging, 0, golem.clone(), &[smash]).action, Action::Dodge);
+    // Once the slash's lock is over, it rolls.
+    swinging.cooldowns[0] = slash.cooldown - slash.lock - 0.05;
+    assert_eq!(react(ClassId::Knight, &swinging, 0, golem, &[smash]).action, Action::Dodge);
+}

@@ -1,7 +1,9 @@
 use fightworld_protocol::{Action, ClassId, DeployableKind, EntityState, FLAG_BLOCKING, FLAG_ROOTED, SelfState};
 
 use super::threats::{REACTION, Windup};
-use crate::combat::defs::{BLOCK_FRONT_HALF_ANGLE, DODGE, Effect, SKILL_UNLOCK_LEVELS, SLOT_DODGE, TURRET_RANGE, kit};
+use crate::combat::defs::{
+    BLOCK_FRONT_HALF_ANGLE, ClassKit, DODGE, Effect, SKILL_UNLOCK_LEVELS, SLOT_DODGE, TURRET_RANGE, kit,
+};
 use crate::combat::geometry::in_arc;
 use crate::combat::status::StatusKind;
 use crate::map::PLAYER_RADIUS;
@@ -79,9 +81,11 @@ pub fn decide(view: &View) -> MoveInput {
 
     let kit = kit(view.class);
     let rooted = view.me.flags & FLAG_ROOTED != 0;
-    // A telegraphed heavy move about to catch it: roll clear, if the roll is ready.
+    // A telegraphed heavy move about to catch it: roll clear, if the roll is ready and its own last
+    // move no longer holds it (a roll pressed then would only wait, and steer it aside meanwhile).
     if view.dodges
         && !rooted
+        && !held(kit, view.you)
         && view.you.cooldowns[SLOT_DODGE] <= 0.0
         && view.you.resource >= DODGE.cost
         && let Some(threat) = view.threats.iter().find(|t| dodgeable(t, view.me))
@@ -145,6 +149,12 @@ pub fn decide(view: &View) -> MoveInput {
 /// Whether `threat` is a telegraphed heavy move, seen long enough to react to, that would catch `me`.
 fn dodgeable(threat: &Windup, me: &EntityState) -> bool {
     threat.heavy && threat.area.is_some() && threat.age >= REACTION && threat.covers(me.x, me.z, PLAYER_RADIUS)
+}
+
+/// Whether its own last move still holds it: a slot whose cooldown began less than its move's lock ago.
+fn held(kit: &ClassKit, you: &SelfState) -> bool {
+    let moves = [&kit.attack, &kit.skills[0], &kit.skills[1], &kit.skills[2], &DODGE];
+    moves.iter().zip(you.cooldowns).any(|(def, left)| left > 0.0 && def.cooldown - left < def.lock)
 }
 
 /// Whether `me` stands inside the front a block covers, as `foe` faces.
