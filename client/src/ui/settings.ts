@@ -19,6 +19,7 @@ export interface SettingsPanel {
 
 const VOLUMES: [keyof Volumes, string][] = [
   ["master", "Volume"],
+  ["music", "Music"],
   ["effects", "Effects"],
   ["ambience", "Ambience"],
   ["interface", "Interface"],

@@ -7,9 +7,10 @@ export interface Volumes {
   effects: number;
   ambience: number;
   interface: number;
+  music: number;
 }
 
-export const DEFAULT_VOLUMES: Volumes = { master: 0.8, effects: 1, ambience: 0.6, interface: 0.7 };
+export const DEFAULT_VOLUMES: Volumes = { master: 0.8, effects: 1, ambience: 0.6, interface: 0.7, music: 0.5 };
 
 // The parts of Web Audio the mixer uses, so tests can stand in for the browser. A real AudioContext fits.
 export interface ParamLike {
@@ -17,6 +18,7 @@ export interface ParamLike {
   setValueAtTime(value: number, time: number): unknown;
   linearRampToValueAtTime(value: number, time: number): unknown;
   setTargetAtTime(target: number, time: number, timeConstant: number): unknown;
+  cancelScheduledValues(cancelTime: number): unknown;
 }
 export interface NodeLike {
   connect(destination: NodeLike): unknown;
@@ -125,6 +127,8 @@ export class Mixer {
   private random: () => number;
   private master: GainLike;
   private buses: Record<Bus, GainLike>;
+  /** Where the music plays: its own bus under the master. */
+  readonly musicBus: GainLike;
   /** Oldest first. */
   private playing: Playing[] = [];
   private listener = { x: 0, z: 0, yaw: 0 };
@@ -139,6 +143,8 @@ export class Mixer {
     this.master.connect(ctx.destination);
     this.buses = { effects: ctx.createGain(), ambience: ctx.createGain(), interface: ctx.createGain() };
     for (const bus of BUSES) this.buses[bus].connect(this.master);
+    this.musicBus = ctx.createGain();
+    this.musicBus.connect(this.master);
     this.applyVolumes();
   }
 
@@ -251,5 +257,6 @@ export class Mixer {
     const t = this.ctx.currentTime;
     this.master.gain.setTargetAtTime(this.muted ? 0 : this.volume.master, t, VOLUME_GLIDE);
     for (const bus of BUSES) this.buses[bus].gain.setTargetAtTime(this.volume[bus], t, VOLUME_GLIDE);
+    this.musicBus.gain.setTargetAtTime(this.volume.music, t, VOLUME_GLIDE);
   }
 }

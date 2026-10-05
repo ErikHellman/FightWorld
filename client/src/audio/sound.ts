@@ -3,6 +3,7 @@ import type { BedLike } from "./ambience";
 import { SoundBank, type SoundManifest } from "./bank";
 import type { SoundId } from "./ids";
 import { Mixer, type PlayOptions, type Voice } from "./mixer";
+import { type Music, SILENT_MUSIC, createMusic } from "../music/music";
 
 /** What the game asks of sound. Everything is silent until the browser lets audio start. */
 export interface Sound {
@@ -14,16 +15,18 @@ export interface Sound {
   listen(x: number, z: number, yaw: number): void;
   /** Volumes and mute-when-hidden from the settings. */
   apply(settings: Settings): void;
+  /** The music, on its own bus under the master. */
+  readonly music: Music;
 }
 
 const QUIET_BED: BedLike = { setLevel() {}, update() {}, stop() {} };
 
 /** For a browser without Web Audio. */
-export const SILENT: Sound = { play: () => null, stop() {}, bed: () => QUIET_BED, listen() {}, apply() {} };
+export const SILENT: Sound = { play: () => null, stop() {}, bed: () => QUIET_BED, listen() {}, apply() {}, music: SILENT_MUSIC };
 
 /**
  * The game's sound: an audio context that the first click or key press starts (browsers keep a page
- * silent until then), the sounds in /assets/sounds, and the mixer, set by `settings`.
+ * silent until then), the sounds in /assets/sounds, the mixer and the music, set by `settings`.
  */
 export function createSound(settings: Settings): Sound {
   const Context = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
@@ -42,6 +45,7 @@ export function createSound(settings: Settings): Sound {
     .then((manifest) => bank.load(manifest))
     .catch(() => bank.fail());
   const mixer = new Mixer(ctx, bank);
+  const music = createMusic(ctx, mixer.musicBus);
   // Any click or key press may start audio; it takes the first that the browser counts.
   const unlock = () => {
     if (ctx.state !== "running" && ctx.state !== "closed") void ctx.resume();
@@ -58,9 +62,12 @@ export function createSound(settings: Settings): Sound {
     listen: (x, z, yaw) => mixer.listen(x, z, yaw),
     apply: (next) => {
       mixer.setVolumes(next.volume);
+      // No volume, no music: it costs nothing while it cannot be heard.
+      music.setEnabled(next.volume.music > 0 && next.volume.master > 0);
       muteHidden = next.muteHidden;
       hide();
     },
+    music,
   };
   sound.apply(settings);
   return sound;

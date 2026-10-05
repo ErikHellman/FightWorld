@@ -1,4 +1,4 @@
-use fightworld_protocol::{Bridge, ModelDef, Placement, WorldData};
+use fightworld_protocol::{Bridge, ModelDef, Placement, WorldData, ZoneInfo};
 
 use crate::bridges::{self, on_bridge};
 use crate::clock::DAY_LENGTHS;
@@ -111,6 +111,7 @@ impl WorldMap {
             tavern: TAVERN,
             bridges: self.bridges.clone(),
             day: DAY_LENGTHS,
+            zones: ZONES.iter().map(|z| ZoneInfo { kind: z.kind, x: z.x, z: z.z, radius: z.radius }).collect(),
         }
     }
 
