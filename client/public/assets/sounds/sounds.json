@@ -1,0 +1,388 @@
+{
+  "license": "CC0, see CREDITS.md",
+  "sounds": {
+    "swing.blade": [
+      "sounds/swing.blade.1.mp3",
+      "sounds/swing.blade.2.mp3",
+      "sounds/swing.blade.3.mp3",
+      "sounds/swing.blade.4.mp3"
+    ],
+    "swing.light": [
+      "sounds/swing.light.1.mp3",
+      "sounds/swing.light.2.mp3",
+      "sounds/swing.light.3.mp3",
+      "sounds/swing.light.4.mp3"
+    ],
+    "swing.heavy": [
+      "sounds/swing.heavy.1.mp3",
+      "sounds/swing.heavy.2.mp3",
+      "sounds/swing.heavy.3.mp3",
+      "sounds/swing.heavy.4.mp3"
+    ],
+    "swing.whirl": [
+      "sounds/swing.whirl.1.mp3",
+      "sounds/swing.whirl.2.mp3",
+      "sounds/swing.whirl.3.mp3"
+    ],
+    "dash": [
+      "sounds/dash.1.mp3",
+      "sounds/dash.2.mp3",
+      "sounds/dash.3.mp3"
+    ],
+    "throw": [
+      "sounds/throw.1.mp3",
+      "sounds/throw.2.mp3",
+      "sounds/throw.3.mp3"
+    ],
+    "dodge": [
+      "sounds/dodge.1.mp3",
+      "sounds/dodge.2.mp3",
+      "sounds/dodge.3.mp3",
+      "sounds/dodge.4.mp3"
+    ],
+    "bow.draw": [
+      "sounds/bow.draw.1.mp3",
+      "sounds/bow.draw.2.mp3",
+      "sounds/bow.draw.3.mp3"
+    ],
+    "bow.shoot": [
+      "sounds/bow.shoot.1.mp3",
+      "sounds/bow.shoot.2.mp3",
+      "sounds/bow.shoot.3.mp3",
+      "sounds/bow.shoot.4.mp3"
+    ],
+    "gun.shoot": [
+      "sounds/gun.shoot.1.mp3",
+      "sounds/gun.shoot.2.mp3",
+      "sounds/gun.shoot.3.mp3"
+    ],
+    "turret.shoot": [
+      "sounds/turret.shoot.1.mp3",
+      "sounds/turret.shoot.2.mp3",
+      "sounds/turret.shoot.3.mp3",
+      "sounds/turret.shoot.4.mp3"
+    ],
+    "cast.arcane": [
+      "sounds/cast.arcane.1.mp3",
+      "sounds/cast.arcane.2.mp3",
+      "sounds/cast.arcane.3.mp3"
+    ],
+    "cast.fire": [
+      "sounds/cast.fire.1.mp3",
+      "sounds/cast.fire.2.mp3",
+      "sounds/cast.fire.3.mp3"
+    ],
+    "cast.thorn": [
+      "sounds/cast.thorn.1.mp3",
+      "sounds/cast.thorn.2.mp3",
+      "sounds/cast.thorn.3.mp3"
+    ],
+    "cast.charge": [
+      "sounds/cast.charge.1.mp3",
+      "sounds/cast.charge.2.mp3"
+    ],
+    "blink": [
+      "sounds/blink.1.mp3"
+    ],
+    "heal": [
+      "sounds/heal.1.mp3"
+    ],
+    "repair": [
+      "sounds/repair.1.mp3",
+      "sounds/repair.2.mp3",
+      "sounds/repair.3.mp3"
+    ],
+    "block.raise": [
+      "sounds/block.raise.1.mp3",
+      "sounds/block.raise.2.mp3"
+    ],
+    "warcry": [
+      "sounds/warcry.1.mp3",
+      "sounds/warcry.2.mp3",
+      "sounds/warcry.3.mp3"
+    ],
+    "puff": [
+      "sounds/puff.1.mp3",
+      "sounds/puff.2.mp3"
+    ],
+    "deploy.turret": [
+      "sounds/deploy.turret.1.mp3",
+      "sounds/deploy.turret.2.mp3"
+    ],
+    "deploy.trap": [
+      "sounds/deploy.trap.1.mp3",
+      "sounds/deploy.trap.2.mp3"
+    ],
+    "hit.blade": [
+      "sounds/hit.blade.1.mp3",
+      "sounds/hit.blade.2.mp3",
+      "sounds/hit.blade.3.mp3",
+      "sounds/hit.blade.4.mp3"
+    ],
+    "hit.blunt": [
+      "sounds/hit.blunt.1.mp3",
+      "sounds/hit.blunt.2.mp3",
+      "sounds/hit.blunt.3.mp3",
+      "sounds/hit.blunt.4.mp3"
+    ],
+    "hit.heavy": [
+      "sounds/hit.heavy.1.mp3",
+      "sounds/hit.heavy.2.mp3",
+      "sounds/hit.heavy.3.mp3",
+      "sounds/hit.heavy.4.mp3"
+    ],
+    "hit.arrow": [
+      "sounds/hit.arrow.1.mp3",
+      "sounds/hit.arrow.2.mp3",
+      "sounds/hit.arrow.3.mp3",
+      "sounds/hit.arrow.4.mp3"
+    ],
+    "hit.magic": [
+      "sounds/hit.magic.1.mp3",
+      "sounds/hit.magic.2.mp3",
+      "sounds/hit.magic.3.mp3",
+      "sounds/hit.magic.4.mp3"
+    ],
+    "hit.fire": [
+      "sounds/hit.fire.1.mp3",
+      "sounds/hit.fire.2.mp3"
+    ],
+    "hit.frost": [
+      "sounds/hit.frost.1.mp3",
+      "sounds/hit.frost.2.mp3",
+      "sounds/hit.frost.3.mp3"
+    ],
+    "hit.blocked": [
+      "sounds/hit.blocked.1.mp3",
+      "sounds/hit.blocked.2.mp3",
+      "sounds/hit.blocked.3.mp3",
+      "sounds/hit.blocked.4.mp3"
+    ],
+    "land.thunk": [
+      "sounds/land.thunk.1.mp3",
+      "sounds/land.thunk.2.mp3",
+      "sounds/land.thunk.3.mp3"
+    ],
+    "land.pellet": [
+      "sounds/land.pellet.1.mp3",
+      "sounds/land.pellet.2.mp3",
+      "sounds/land.pellet.3.mp3"
+    ],
+    "explode": [
+      "sounds/explode.1.mp3",
+      "sounds/explode.2.mp3",
+      "sounds/explode.3.mp3",
+      "sounds/explode.4.mp3"
+    ],
+    "slam": [
+      "sounds/slam.1.mp3",
+      "sounds/slam.2.mp3",
+      "sounds/slam.3.mp3"
+    ],
+    "frost.burst": [
+      "sounds/frost.burst.1.mp3",
+      "sounds/frost.burst.2.mp3",
+      "sounds/frost.burst.3.mp3",
+      "sounds/frost.burst.4.mp3"
+    ],
+    "roots": [
+      "sounds/roots.1.mp3",
+      "sounds/roots.2.mp3",
+      "sounds/roots.3.mp3"
+    ],
+    "trap.snap": [
+      "sounds/trap.snap.1.mp3",
+      "sounds/trap.snap.2.mp3",
+      "sounds/trap.snap.3.mp3"
+    ],
+    "daze": [
+      "sounds/daze.1.mp3",
+      "sounds/daze.2.mp3",
+      "sounds/daze.3.mp3"
+    ],
+    "fall": [
+      "sounds/fall.1.mp3",
+      "sounds/fall.2.mp3",
+      "sounds/fall.3.mp3"
+    ],
+    "respawn": [
+      "sounds/respawn.1.mp3"
+    ],
+    "levelup": [
+      "sounds/levelup.1.mp3",
+      "sounds/levelup.2.mp3"
+    ],
+    "voice.skeleton.aggro": [
+      "sounds/voice.skeleton.aggro.1.mp3",
+      "sounds/voice.skeleton.aggro.2.mp3",
+      "sounds/voice.skeleton.aggro.3.mp3"
+    ],
+    "voice.skeleton.attack": [
+      "sounds/voice.skeleton.attack.1.mp3",
+      "sounds/voice.skeleton.attack.2.mp3",
+      "sounds/voice.skeleton.attack.3.mp3"
+    ],
+    "voice.skeleton.death": [
+      "sounds/voice.skeleton.death.1.mp3",
+      "sounds/voice.skeleton.death.2.mp3"
+    ],
+    "voice.necro.aggro": [
+      "sounds/voice.necro.aggro.1.mp3",
+      "sounds/voice.necro.aggro.2.mp3"
+    ],
+    "voice.necro.attack": [
+      "sounds/voice.necro.attack.1.mp3",
+      "sounds/voice.necro.attack.2.mp3"
+    ],
+    "voice.necro.death": [
+      "sounds/voice.necro.death.1.mp3",
+      "sounds/voice.necro.death.2.mp3"
+    ],
+    "voice.golem.aggro": [
+      "sounds/voice.golem.aggro.1.mp3",
+      "sounds/voice.golem.aggro.2.mp3"
+    ],
+    "voice.golem.attack": [
+      "sounds/voice.golem.attack.1.mp3",
+      "sounds/voice.golem.attack.2.mp3",
+      "sounds/voice.golem.attack.3.mp3"
+    ],
+    "voice.golem.death": [
+      "sounds/voice.golem.death.1.mp3",
+      "sounds/voice.golem.death.2.mp3"
+    ],
+    "voice.orc.aggro": [
+      "sounds/voice.orc.aggro.1.mp3",
+      "sounds/voice.orc.aggro.2.mp3"
+    ],
+    "voice.orc.attack": [
+      "sounds/voice.orc.attack.1.mp3",
+      "sounds/voice.orc.attack.2.mp3",
+      "sounds/voice.orc.attack.3.mp3"
+    ],
+    "voice.orc.death": [
+      "sounds/voice.orc.death.1.mp3",
+      "sounds/voice.orc.death.2.mp3"
+    ],
+    "voice.plant.aggro": [
+      "sounds/voice.plant.aggro.1.mp3",
+      "sounds/voice.plant.aggro.2.mp3"
+    ],
+    "voice.plant.attack": [
+      "sounds/voice.plant.attack.1.mp3",
+      "sounds/voice.plant.attack.2.mp3"
+    ],
+    "voice.plant.death": [
+      "sounds/voice.plant.death.1.mp3",
+      "sounds/voice.plant.death.2.mp3"
+    ],
+    "voice.wolf.aggro": [
+      "sounds/voice.wolf.aggro.1.mp3",
+      "sounds/voice.wolf.aggro.2.mp3"
+    ],
+    "voice.wolf.attack": [
+      "sounds/voice.wolf.attack.1.mp3",
+      "sounds/voice.wolf.attack.2.mp3"
+    ],
+    "voice.wolf.death": [
+      "sounds/voice.wolf.death.1.mp3",
+      "sounds/voice.wolf.death.2.mp3"
+    ],
+    "voice.dark.aggro": [
+      "sounds/voice.dark.aggro.1.mp3",
+      "sounds/voice.dark.aggro.2.mp3"
+    ],
+    "voice.dark.attack": [
+      "sounds/voice.dark.attack.1.mp3",
+      "sounds/voice.dark.attack.2.mp3",
+      "sounds/voice.dark.attack.3.mp3"
+    ],
+    "voice.dark.death": [
+      "sounds/voice.dark.death.1.mp3",
+      "sounds/voice.dark.death.2.mp3"
+    ],
+    "step.grass": [
+      "sounds/step.grass.1.mp3",
+      "sounds/step.grass.2.mp3",
+      "sounds/step.grass.3.mp3",
+      "sounds/step.grass.4.mp3"
+    ],
+    "step.stone": [
+      "sounds/step.stone.1.mp3",
+      "sounds/step.stone.2.mp3",
+      "sounds/step.stone.3.mp3",
+      "sounds/step.stone.4.mp3"
+    ],
+    "step.wood": [
+      "sounds/step.wood.1.mp3",
+      "sounds/step.wood.2.mp3",
+      "sounds/step.wood.3.mp3",
+      "sounds/step.wood.4.mp3"
+    ],
+    "step.water": [
+      "sounds/step.water.1.mp3",
+      "sounds/step.water.2.mp3",
+      "sounds/step.water.3.mp3",
+      "sounds/step.water.4.mp3"
+    ],
+    "ui.click": [
+      "sounds/ui.click.1.mp3",
+      "sounds/ui.click.2.mp3"
+    ],
+    "ui.open": [
+      "sounds/ui.open.1.mp3",
+      "sounds/ui.open.2.mp3"
+    ],
+    "ui.close": [
+      "sounds/ui.close.1.mp3",
+      "sounds/ui.close.2.mp3"
+    ],
+    "ui.toggle": [
+      "sounds/ui.toggle.1.mp3",
+      "sounds/ui.toggle.2.mp3"
+    ],
+    "ui.equip": [
+      "sounds/ui.equip.1.mp3",
+      "sounds/ui.equip.2.mp3",
+      "sounds/ui.equip.3.mp3"
+    ],
+    "ui.pickup": [
+      "sounds/ui.pickup.1.mp3",
+      "sounds/ui.pickup.2.mp3",
+      "sounds/ui.pickup.3.mp3"
+    ],
+    "ui.drop": [
+      "sounds/ui.drop.1.mp3",
+      "sounds/ui.drop.2.mp3"
+    ],
+    "ui.coins": [
+      "sounds/ui.coins.1.mp3",
+      "sounds/ui.coins.2.mp3",
+      "sounds/ui.coins.3.mp3",
+      "sounds/ui.coins.4.mp3"
+    ],
+    "ui.chat": [
+      "sounds/ui.chat.1.mp3",
+      "sounds/ui.chat.2.mp3"
+    ],
+    "ui.drink": [
+      "sounds/ui.drink.1.mp3",
+      "sounds/ui.drink.2.mp3"
+    ],
+    "amb.day": [
+      "sounds/amb.day.1.mp3"
+    ],
+    "amb.night": [
+      "sounds/amb.night.1.mp3"
+    ],
+    "amb.rain": [
+      "sounds/amb.rain.1.mp3"
+    ],
+    "amb.tavern": [
+      "sounds/amb.tavern.1.mp3"
+    ],
+    "amb.fire": [
+      "sounds/amb.fire.1.mp3"
+    ]
+  }
+}
