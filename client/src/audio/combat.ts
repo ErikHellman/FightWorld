@@ -7,11 +7,14 @@ import type { MonsterKind } from "../protocol/MonsterKind";
 import type { ProjectileKind } from "../protocol/ProjectileKind";
 import type { SkillRef } from "../protocol/SkillRef";
 import type { Stage } from "../render/fx/combat";
+import type { SoundId } from "./ids";
 import type { PlayOptions, Voice } from "./mixer";
 import type { Sound } from "./sound";
 
 /** Seconds a monster keeps quiet between barks at its basic attacks; a special always barks. */
 export const BARK_COOLDOWN = 4;
+/** A sound due more than this many seconds ago (the tab was hidden) is let go unheard rather than played in a pile with the rest. */
+export const LATE_SECONDS = 0.3;
 
 export type SoundOut = Pick<Sound, "play" | "stop">;
 
@@ -32,10 +35,21 @@ export class CombatSound {
   private shots = new Map<number, { kind: ProjectileKind; mine: boolean }>();
   /** When each monster last barked at an attack. */
   private barked = new Map<number, number>();
+  /** Events are being shown long after they happened: keep the books, make no sound. */
+  private quiet = false;
 
   constructor(out: SoundOut, stage: Stage) {
     this.out = out;
     this.stage = stage;
+  }
+
+  /** While `quiet`, events update what is in flight and in hand but play nothing: they happened long ago (the tab was hidden). */
+  hush(quiet: boolean): void {
+    this.quiet = quiet;
+  }
+
+  private play(id: SoundId, where: PlayOptions): Voice | null {
+    return this.quiet ? null : this.out.play(id, where);
   }
 
   /** Where `id` is drawn, as play options; null for someone not on stage. */
@@ -53,9 +67,10 @@ export class CombatSound {
     const where = this.at(id);
     if (!where) return;
     const sound = moveSound(skill);
-    const voice = sound.windup ? this.out.play(sound.windup, where) : null;
+    const voice = sound.windup ? this.play(sound.windup, where) : null;
     if (skill.type === "Monster") this.bark(id, skill.kind, skill.special, now, where);
-    this.pending.push({ id, sound, due: now + windup, windup: voice });
+    // A move shown long after it started has gone off already: no release to come.
+    if (!this.quiet) this.pending.push({ id, sound, due: now + windup, windup: voice });
   }
 
   /** Drops what `id`'s move still winding up was going to sound: the server refused it. */
@@ -71,7 +86,7 @@ export class CombatSound {
     const last = this.barked.get(id);
     if (!special && last !== undefined && now - last < BARK_COOLDOWN) return;
     this.barked.set(id, now);
-    this.out.play(voiceSound(kind, "attack"), where);
+    this.play(voiceSound(kind, "attack"), where);
   }
 
   hit(e: DamageEvent): void {
@@ -81,16 +96,16 @@ export class CombatSound {
       mine: e.target === this.stage.me || e.attacker === this.stage.me,
     };
     if ((e.flags & HIT.blocked) !== 0) {
-      this.out.play("hit.blocked", where);
+      this.play("hit.blocked", where);
       return;
     }
-    this.out.play(moveSound(e.source).impact ?? GENERIC_IMPACT, where);
-    if ((e.flags & HIT.heavy) !== 0) this.out.play("hit.heavy", where);
+    this.play(moveSound(e.source).impact ?? GENERIC_IMPACT, where);
+    if ((e.flags & HIT.heavy) !== 0) this.play("hit.heavy", where);
   }
 
   burst(e: BurstEvent): void {
     const sound = moveSound(e.source).burst;
-    if (sound) this.out.play(sound, { at: { x: e.x, z: e.z }, mine: e.owner === this.stage.me });
+    if (sound) this.play(sound, { at: { x: e.x, z: e.z }, mine: e.owner === this.stage.me });
   }
 
   /** Shots leaving and ending, and traps and turrets set down; other events are not its business. */
@@ -99,39 +114,39 @@ export class CombatSound {
       const mine = e.owner === this.stage.me;
       this.shots.set(e.id, { kind: e.kind, mine });
       const launch = PROJECTILE_SOUNDS[e.kind].launch;
-      if (launch) this.out.play(launch, { at: { x: e.x, z: e.z }, mine });
+      if (launch) this.play(launch, { at: { x: e.x, z: e.z }, mine });
     } else if (e.type === "ShotEnded") {
       const shot = this.shots.get(e.id);
       this.shots.delete(e.id);
       if (!shot) return;
       const cue = PROJECTILE_SOUNDS[shot.kind];
       const sound = e.burst > 0 ? cue.burst : cue.land;
-      if (sound) this.out.play(sound, { at: { x: e.x, z: e.z }, mine: shot.mine });
+      if (sound) this.play(sound, { at: { x: e.x, z: e.z }, mine: shot.mine });
     } else if (e.type === "Deployed") {
-      this.out.play(e.kind === "Turret" ? "deploy.turret" : "deploy.trap", { at: { x: e.x, z: e.z } });
+      this.play(e.kind === "Turret" ? "deploy.turret" : "deploy.trap", { at: { x: e.x, z: e.z } });
     }
   }
 
   /** A monster picked someone to fight. */
   aggro(id: number, kind: MonsterKind): void {
     const where = this.at(id);
-    if (where) this.out.play(voiceSound(kind, "aggro"), where);
+    if (where) this.play(voiceSound(kind, "aggro"), where);
   }
 
   /** `id` fell: a monster's death cry, or a player's body hitting the ground. */
   died(id: number, kind: MonsterKind | null): void {
     const where = this.at(id);
-    if (where) this.out.play(kind ? voiceSound(kind, "death") : "fall", where);
+    if (where) this.play(kind ? voiceSound(kind, "death") : "fall", where);
   }
 
   /** Someone came back to life at (x, z). */
   respawned(x: number, z: number, mine: boolean): void {
-    this.out.play("respawn", { at: { x, z }, mine });
+    this.play("respawn", { at: { x, z }, mine });
   }
 
   levelUp(id: number): void {
     const where = this.at(id);
-    if (where) this.out.play("levelup", where);
+    if (where) this.play("levelup", where);
   }
 
   /** The sounds of the statuses `id` just came under, from its snapshot flags. */
@@ -140,7 +155,7 @@ export class CombatSound {
     if (!where) return;
     for (const name of statusChanges(before, after).on) {
       const sound = STATUS_SOUNDS[name];
-      if (sound) this.out.play(sound, where);
+      if (sound) this.play(sound, where);
     }
   }
 
@@ -150,7 +165,10 @@ export class CombatSound {
     this.barked.delete(id);
   }
 
-  /** Releases the moves whose wind-up is over; a maker stunned, staggered or dead before then makes no sound. */
+  /**
+   * Releases the moves whose wind-up is over; a maker stunned, staggered or dead before then makes
+   * no sound, nor does a release long overdue.
+   */
   update(now: number): void {
     this.pending = this.pending.filter((p) => {
       const actor = this.stage.actor(p.id);
@@ -159,7 +177,11 @@ export class CombatSound {
         return false;
       }
       if (now < p.due) return true;
-      if (p.sound.release) this.out.play(p.sound.release, { at: { x: actor.x, z: actor.z }, mine: p.id === this.stage.me });
+      if (now - p.due > LATE_SECONDS) {
+        if (p.windup) this.out.stop(p.windup);
+        return false;
+      }
+      if (p.sound.release) this.play(p.sound.release, { at: { x: actor.x, z: actor.z }, mine: p.id === this.stage.me });
       return false;
     });
   }

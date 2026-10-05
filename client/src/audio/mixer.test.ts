@@ -110,6 +110,26 @@ describe("Mixer", () => {
     expect(ctx.sources[1]!.stoppedAt).toBeNull();
   });
 
+  it("never cuts the player's own sound for someone else's of the same kind", () => {
+    const { ctx, mixer } = setup();
+    for (let i = 0; i < PER_ID; i++) mixer.play("swing.blade", { at: { x: 1, z: 0 }, mine: true });
+    expect(mixer.play("swing.blade", { at: { x: 2, z: 0 } })).toBeNull();
+    expect(ctx.sources.every((s) => s.stoppedAt === null)).toBe(true);
+    // The player's own newer swing may cut their oldest.
+    expect(mixer.play("swing.blade", { mine: true })).not.toBeNull();
+    expect(ctx.sources[0]!.stoppedAt).not.toBeNull();
+  });
+
+  it("keeps loud sounds of a kind rather than swap one for a quieter newcomer", () => {
+    const { ctx, mixer } = setup();
+    for (let i = 0; i < PER_ID; i++) mixer.play("hit.blade", { at: { x: 1, z: 0 } });
+    expect(mixer.play("hit.blade", { at: { x: 30, z: 0 } })).toBeNull();
+    expect(ctx.sources.every((s) => s.stoppedAt === null)).toBe(true);
+    // The player's own sound of that kind takes the place of someone else's.
+    expect(mixer.play("hit.blade", { at: { x: 30, z: 0 }, mine: true })).not.toBeNull();
+    expect(ctx.sources[0]!.stoppedAt).not.toBeNull();
+  });
+
   it("plays at most 32 voices, dropping the quietest, oldest one not involving the player", () => {
     const { ctx, mixer } = setup();
     const near = { x: 10, z: 0 };

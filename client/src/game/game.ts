@@ -1,6 +1,6 @@
 import type { Assets } from "../assets/load";
 import { Ambience } from "../audio/ambience";
-import { CombatSound } from "../audio/combat";
+import { CombatSound, LATE_SECONDS } from "../audio/combat";
 import { BIG_STEP_RATE, BIG_STEP_SECONDS, Footsteps, STEP_RANGE, STEP_SECONDS, type SurfaceMap, stepSound } from "../audio/footsteps";
 import { drank, inventorySounds } from "../audio/interface";
 import type { Sound } from "../audio/sound";
@@ -183,6 +183,8 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, sound: Soun
   let items: ItemInfo[] = [];
   let inventory: InventoryView | null = null;
   let lastLevel = 0;
+  /** The player died: the next bags the server sends are what dying cost, not anything they did. */
+  let lossesDue = false;
   let lastXp = 0;
   let predictor: Predictor | null = null;
   let actions: ActionPredictor | null = null;
@@ -416,6 +418,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, sound: Soun
       case "Died":
         // Snapshots carry the dead flag, and the world log tells who fell to whom; this is only the sound.
         combatSound?.died(event.id, kindOf(event.id));
+        if (event.id === myId) lossesDue = true;
         break;
       case "Respawned":
         // The snapshot that shows them alive again plays the rising.
@@ -431,10 +434,15 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, sound: Soun
     }
   };
 
-  /** Handles events that play together, with one camera shake for the strongest hit among them. */
-  const handleBatch = (events: Event[]) => {
+  /**
+   * Handles events that play together, with one camera shake for the strongest hit among them. A
+   * `late` batch (held back while the tab was hidden) is shown but not heard.
+   */
+  const handleBatch = (events: Event[], late = false) => {
     batchShakes = [];
+    combatSound?.hush(late);
     for (const event of events) handleEvent(event);
+    combatSound?.hush(false);
     shake.addBatch(strongestShake(batchShakes), performance.now() / 1000, BATCH_SHAKE_WINDOW);
   };
 
@@ -520,7 +528,8 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, sound: Soun
         break;
       }
       case "Inventory":
-        for (const id of inventorySounds(inventory, msg.inventory, items, { bags: panel.open, shop: shop.open })) sound.play(id);
+        for (const id of inventorySounds(inventory, msg.inventory, items, { bags: panel.open, shop: shop.open, died: lossesDue })) sound.play(id);
+        lossesDue = false;
         hud?.setInventory(msg.inventory, items);
         inventory = msg.inventory;
         renderPanel();
@@ -714,8 +723,10 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, sound: Soun
       overlay.place(id, plateAt, entity.hp / Math.max(1, entity.info.max_hp), statusLabel(entity.flags));
     }
 
+    // Events held back while the tab was hidden come due all at once: seen, but not heard in a pile.
+    const late = delayed.lateness(now) > LATE_SECONDS * 1000;
     const due = delayed.take(now);
-    if (due.length > 0) handleBatch(due);
+    if (due.length > 0) handleBatch(due, late);
 
     const dots = [];
     for (const [id, entity] of entities) {

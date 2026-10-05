@@ -219,18 +219,32 @@ export class Mixer {
     voice.panner.disconnect();
   }
 
-  /** Frees a voice for `id` if need be; false when the new sound should give way instead. */
+  /** Frees a voice for `id` if need be, within its own kind and then overall; false when the new sound should give way instead. */
   private makeRoom(id: SoundId, level: number, mine: boolean): boolean {
     const same = this.playing.filter((p) => p.id === id);
-    if (same.length >= PER_ID) this.stop(same[0]!);
+    if (same.length >= PER_ID) {
+      const victim = this.victim(same, level, mine);
+      if (!victim) return false;
+      this.stop(victim);
+    }
     if (this.playing.length < MAX_VOICES) return true;
-    const others = this.playing.filter((p) => !p.mine);
-    const pool = others.length > 0 ? others : mine ? this.playing : [];
-    // The quietest, and of those the oldest: the first one found.
-    const victim = pool.reduce<Playing | null>((quietest, p) => (quietest === null || p.level < quietest.level ? p : quietest), null);
-    if (!victim || (!mine && victim.level > level)) return false;
+    const victim = this.victim(this.playing, level, mine);
+    if (!victim) return false;
     this.stop(victim);
     return true;
+  }
+
+  /**
+   * Which of `pool` a newcomer at `level` replaces: the quietest, and of those the oldest, of the
+   * voices not involving the player (of the player's own only for the player's own newcomer). Null
+   * when the newcomer should give way: it is someone else's and quieter, or only the player's are left.
+   */
+  private victim(pool: Playing[], level: number, mine: boolean): Playing | null {
+    const others = pool.filter((p) => !p.mine);
+    const candidates = others.length > 0 ? others : mine ? pool : [];
+    const quietest = candidates.reduce<Playing | null>((q, p) => (q === null || p.level < q.level ? p : q), null);
+    if (!quietest || (!mine && quietest.level > level)) return null;
+    return quietest;
   }
 
   private applyVolumes(): void {

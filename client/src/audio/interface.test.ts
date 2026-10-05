@@ -28,9 +28,9 @@ function bags(gold: number, stacks: [number, number][], weapon: number | null = 
   return { gold, slots, weapon, offhand: null, trinket: null };
 }
 
-const CLOSED = { bags: false, shop: false };
-const BAGS = { bags: true, shop: false };
-const SHOP = { bags: false, shop: true };
+const CLOSED = { bags: false, shop: false, died: false };
+const BAGS = { bags: true, shop: false, died: false };
+const SHOP = { bags: false, shop: true, died: false };
 
 describe("inventorySounds", () => {
   it("is quiet for the first bags it sees", () => {
@@ -59,6 +59,12 @@ describe("inventorySounds", () => {
 
   it("is quiet for losses on death", () => {
     expect(inventorySounds(bags(10, [[0, 1], [1, 1]], 1), bags(5, [[0, 1]]), ITEMS, CLOSED)).toEqual([]);
+  });
+
+  it("is quiet for losses on death with the bags open", () => {
+    const died = { bags: true, shop: false, died: true };
+    expect(inventorySounds(bags(10, [[0, 1], [1, 1]], 1), bags(5, [[0, 1]]), ITEMS, died)).toEqual([]);
+    expect(inventorySounds(bags(10, [[0, 1], [1, 1]]), bags(5, [[0, 1]]), ITEMS, died)).toEqual([]);
   });
 
   it("leaves a drunk potion to the drink sound", () => {

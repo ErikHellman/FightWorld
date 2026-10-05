@@ -6,7 +6,7 @@ import type { SkillRef } from "../protocol/SkillRef";
 import type { EntityView } from "../render/entityView";
 import type { Actor, Stage } from "../render/fx/combat";
 import { FLAG } from "../ui/status";
-import { BARK_COOLDOWN, CombatSound, type SoundOut } from "./combat";
+import { BARK_COOLDOWN, CombatSound, LATE_SECONDS, type SoundOut } from "./combat";
 import type { SoundId } from "./ids";
 import type { PlayOptions, Voice } from "./mixer";
 
@@ -178,6 +178,34 @@ describe("CombatSound", () => {
     sound.statuses(FOE, FLAG.stunned, FLAG.stunned);
     sound.statuses(FOE, FLAG.stunned, FLAG.stunned | FLAG.rooted);
     expect(ids()).toEqual(["daze", "roots"]);
+  });
+
+  it("lets a release go unheard when it comes due long after its time, as after a hidden tab", () => {
+    const { sound, stopped, ids } = setup();
+    sound.action(FOE, ranger(1), 0.6, 10);
+    sound.update(10 + 0.6 + LATE_SECONDS + 0.5);
+    expect(ids()).toEqual(["bow.draw"]);
+    expect(stopped).toHaveLength(1);
+    // A little late, as a slow frame makes it, still sounds.
+    sound.action(FOE, ranger(0), 0.3, 20);
+    sound.update(20.35);
+    expect(ids()).toEqual(["bow.draw", "bow.shoot"]);
+  });
+
+  it("keeps its books but makes no sound while hushed, for events shown long after they happened", () => {
+    const { sound, ids } = setup();
+    sound.hush(true);
+    sound.projectile(shot(1, "Arrow"));
+    sound.projectile(shot(2, "Arrow"));
+    sound.projectile({ type: "ShotEnded", id: 1, x: 0, z: 5, burst: 0 });
+    sound.action(FOE, ranger(1), 0.6, 10);
+    sound.hit(hit({}));
+    sound.hush(false);
+    sound.update(10.6);
+    // The shot still in flight lands aloud; the one that ended while hushed is gone.
+    sound.projectile({ type: "ShotEnded", id: 2, x: 0, z: 5, burst: 0 });
+    sound.projectile({ type: "ShotEnded", id: 1, x: 0, z: 5, burst: 0 });
+    expect(ids()).toEqual(["land.thunk"]);
   });
 
   it("forgets a fighter who leaves", () => {

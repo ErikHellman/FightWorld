@@ -3,10 +3,12 @@ import type { ItemInfo } from "../protocol/ItemInfo";
 import type { SelfState } from "../protocol/SelfState";
 import type { SoundId } from "./ids";
 
-/** Which menus are open: the player's own hands are on the bags only while one is. */
+/** Which menus are open (the player's own hands are on the bags only while one is), and whether the change is what dying cost. */
 export interface MenusOpen {
   bags: boolean;
   shop: boolean;
+  /** The player has just died: the change is the losses, not anything they did. */
+  died: boolean;
 }
 
 /** Items carried, worn ones included; potions only when `potions`. */
@@ -26,7 +28,7 @@ const worn = (view: InventoryView) => `${view.weapon},${view.offhand},${view.tri
  * (the drink has its own sound, from the potion cooldown).
  */
 export function inventorySounds(before: InventoryView | null, after: InventoryView, items: ItemInfo[], open: MenusOpen): SoundId[] {
-  if (!before) return [];
+  if (!before || open.died) return [];
   const sounds: SoundId[] = [];
   if (after.gold > before.gold || (after.gold < before.gold && open.shop)) sounds.push("ui.coins");
   if (open.shop) return sounds;

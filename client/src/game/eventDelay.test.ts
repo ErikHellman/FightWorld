@@ -71,4 +71,16 @@ describe("EventDelay", () => {
     expect(delay.take(1500)).toEqual([action(2), action(3)]);
     expect(delay.take(2000)).toEqual([]);
   });
+
+  it("tells how long overdue the oldest event waiting is, as after a hidden tab", () => {
+    const delay = new EventDelay(100);
+    expect(delay.lateness(1000)).toBe(0);
+    delay.push(action(1), 1000);
+    delay.push(action(2), 1030);
+    expect(delay.lateness(1050)).toBe(0);
+    expect(delay.lateness(1120)).toBe(20);
+    expect(delay.lateness(5100)).toBe(4000);
+    delay.take(5100);
+    expect(delay.lateness(5100)).toBe(0);
+  });
 });
