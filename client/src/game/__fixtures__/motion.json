@@ -110,7 +110,7 @@
           "radius": 3.799999952316284,
           "type": "Circle"
         },
-        "cooldown": 7.0,
+        "cooldown": 6.159999847412109,
         "cost": 30.0,
         "heavy": true,
         "lock": 0.699999988079071,
