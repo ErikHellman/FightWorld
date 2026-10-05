@@ -1,5 +1,7 @@
 import { devLogin, fetchMe, fetchProviders, logout, saveCharacter } from "./api";
 import { loadAssets } from "./assets/load";
+import { createSound } from "./audio/sound";
+import { browserStore, loadSettings } from "./feel/settings";
 import { startGame } from "./game/game";
 import type { Appearance } from "./protocol/Appearance";
 import type { Character } from "./protocol/Character";
@@ -26,6 +28,12 @@ const createForm = $<HTMLFormElement>("create-form");
 const cancelCreate = $<HTMLButtonElement>("cancel-create");
 
 const assets = loadAssets();
+// The settings the game saves; sound starts with the first click or key press.
+const sound = createSound(loadSettings(browserStore(), window.matchMedia("(prefers-reduced-motion: reduce)").matches));
+// The lobby's buttons click; the game's menus have sounds of their own.
+menu.addEventListener("click", (e) => {
+  if ((e.target as Element | null)?.closest("button, a.provider")) sound.play("ui.click");
+});
 let preview: Preview | null = null;
 let current: Me | null = null;
 /** Stops the pad from driving the lobby. */
@@ -153,7 +161,7 @@ $("play").addEventListener("click", () =>
     const loaded = await assets;
     stopPad();
     menu.hidden = true;
-    startGame(canvas, loaded, (reason) => {
+    startGame(canvas, loaded, sound, (reason) => {
       // Back to the menu; the session may have ended, so ask the server again.
       void attempt(async () => {
         await refresh();

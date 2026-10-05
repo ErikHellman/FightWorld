@@ -1,4 +1,7 @@
 import type { Assets } from "../assets/load";
+import { Ambience } from "../audio/ambience";
+import { drank, inventorySounds } from "../audio/interface";
+import type { Sound } from "../audio/sound";
 import { Connection } from "../net/connection";
 import type { DayLengths } from "../protocol/DayLengths";
 import type { EntityInfo } from "../protocol/EntityInfo";
@@ -69,7 +72,7 @@ interface Entity {
   z: number;
 }
 
-export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (reason: string) => void): void {
+export function startGame(canvas: HTMLCanvasElement, assets: Assets, sound: Sound, onEnded: (reason: string) => void): void {
   const hudRoot = document.getElementById("hud") as HTMLElement;
   const input = new Input(canvas);
   // The Play click may still count as a gesture; if not, the hint asks for a click.
@@ -96,8 +99,11 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
   const store = browserStore();
   let settings: Settings = loadSettings(store, window.matchMedia("(prefers-reduced-motion: reduce)").matches);
   const settingsPanel = createSettingsPanel(hudRoot, settings, (next) => {
+    const ticked = next.shake !== settings.shake || next.allNumbers !== settings.allNumbers || next.muteHidden !== settings.muteHidden;
     settings = next;
     saveSettings(store, next);
+    sound.apply(next);
+    if (ticked) sound.play("ui.toggle");
   });
   const settingsButton = document.createElement("button");
   settingsButton.className = "hud-settings";
@@ -125,6 +131,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
     minimap?.dispose();
     icons.dispose();
     log.dispose();
+    ambience?.stop();
     drops?.dispose();
     world?.dispose();
     onEnded(reason);
@@ -141,6 +148,8 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
   let fx: FxKit | null = null;
   let combat: CombatFx | null = null;
   let statuses: StatusFx | null = null;
+  /** Birds, crickets, rain, and the tavern's murmur and fire. */
+  let ambience: Ambience | null = null;
   /** The fighters as drawn, for the effects that follow them. */
   const stage: Stage = {
     get me() {
@@ -247,6 +256,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
 
   /** Close the bags and the shop; with the mouse, the game takes it back. */
   const closeMenus = () => {
+    if (panel.open || shop.open || settingsPanel.open) sound.play("ui.close");
     panel.close();
     shop.close();
     settingsPanel.close();
@@ -259,6 +269,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
     shop.close();
     settingsPanel.close();
     menu.toggle();
+    sound.play("ui.open");
     input.menuOpen = true;
     input.release();
   };
@@ -419,6 +430,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
         effects = new Effects(fx, world.scene, world.heightAt, assets.props);
         combat = new CombatFx(fx, stage);
         statuses = new StatusFx(fx);
+        ambience = new Ambience((id) => sound.bed(id));
         drops = new Drops(world.scene, world.heightAt, assets.props, () => items);
         hud = createHud(hudRoot, kit, maxResource);
         minimap = createMinimap(hudRoot, msg.world);
@@ -430,6 +442,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
         break;
       case "Chat":
         chat.add(msg.from, msg.text);
+        if (msg.from !== entities.get(myId)?.info.name) sound.play("ui.chat");
         break;
       case "Leaderboard":
         board.render(msg.entries);
@@ -474,6 +487,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
         break;
       }
       case "Inventory":
+        for (const id of inventorySounds(inventory, msg.inventory, items, { bags: panel.open, shop: shop.open })) sound.play(id);
         hud?.setInventory(msg.inventory, items);
         inventory = msg.inventory;
         renderPanel();
@@ -518,6 +532,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
           entity.seen = snapshots;
           if (e.id === myId) {
             if (!predictor) predictor = new Predictor(env, speed, dt, { x: e.x, z: e.z }, e.facing);
+            if (drank(you, msg.you)) sound.play("ui.drink");
             you = msg.you;
             youAt = now;
             selfTruth.push({ t: now, x: e.x, z: e.z, facing: e.facing, moving: e.moving });
@@ -620,6 +635,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
     if (!dead) me.view.object.rotation.y = Math.atan2(aim.x, aim.z);
     me.view.setMoving(!dead && predictor.speedFactor > 0 && (move.x !== 0 || move.z !== 0));
     world.follow(p.x, p.z, shake.update(frameDt, now / 1000));
+    sound.listen(p.x, p.z, world.yaw);
     const menuOpen = panel.open || shop.open || settingsPanel.open || chat.typing;
     // A pad plays without the mouse.
     hud?.setCaptured(input.captured || (input.device !== "keyboard" && !menuOpen), menuOpen);
@@ -671,7 +687,9 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
       rain += Math.max(-1, Math.min(1, (target - rain) * RAIN_FADE_SECONDS)) * (frameDt / RAIN_FADE_SECONDS);
       rain = Math.max(0, Math.min(1, rain));
       const seconds = dayClock.at(now);
-      world.setSky(skyAt(seconds, day, rain), rain);
+      const look = skyAt(seconds, day, rain);
+      world.setSky(look, rain);
+      ambience?.update({ night: look.night, rain, indoors });
       hud?.setClock(clockText(seconds, day, sky.raining));
     }
     world.render(now / 1000);
