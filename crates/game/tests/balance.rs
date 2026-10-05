@@ -1,3 +1,5 @@
+use std::f32::consts::PI;
+
 use fightworld_game::balance::{Contender, FIGHT_LIMIT, View, decide, duel, hunt, preferred_range, raid};
 use fightworld_game::world::{MoveInput, VIEW_RADIUS};
 use fightworld_protocol::{Action, ClassId, EntityState, MonsterKind, SelfState};
@@ -23,7 +25,7 @@ fn ready(level: u32) -> SelfState {
 /// What a `class` player at the origin does with a foe `foe_x` away along +X.
 fn choose(class: ClassId, you: &SelfState, health: f32, foe_x: f32) -> MoveInput {
     let (me, foe) = (at(1, 0.0, 0.0), at(2, foe_x, 0.0));
-    decide(&View { class, me: &me, you, health, foe: Some(&foe), allies: &[] })
+    decide(&View { class, me: &me, you, health, foe: Some(&foe), allies: &[], threats: &[], dodges: true })
 }
 
 #[test]
@@ -67,7 +69,7 @@ fn blink_jumps_away_from_the_foe() {
 fn choose_among(class: ClassId, you: &SelfState, foe_at: (f32, f32), allies: &[(f32, f32)]) -> MoveInput {
     let (me, foe) = (at(1, 0.0, 0.0), at(2, foe_at.0, foe_at.1));
     let allies: Vec<EntityState> = allies.iter().zip(3..).map(|(&(x, z), id)| at(id, x, z)).collect();
-    decide(&View { class, me: &me, you, health: 1.0, foe: Some(&foe), allies: &allies })
+    decide(&View { class, me: &me, you, health: 1.0, foe: Some(&foe), allies: &allies, threats: &[], dodges: true })
 }
 
 #[test]
@@ -105,7 +107,7 @@ fn no_swing_through_an_ally() {
 #[test]
 fn a_spread_party_of_fighters_beats_a_boss_its_members_cannot() {
     let boss_level = 24 + fightworld_game::monsters::defs::monster(MonsterKind::SkeletonGolem).level_bonus;
-    let knight = Contender::typical(ClassId::Knight, 24);
+    let knight = Contender::typical(ClassId::Knight, 24).steady();
     let alone = hunt(knight, MonsterKind::SkeletonGolem, boss_level, 10.0);
     assert_eq!(alone.won, Some(false));
     let party = raid(&[knight; 3], MonsterKind::SkeletonGolem, boss_level);
@@ -115,7 +117,16 @@ fn a_spread_party_of_fighters_beats_a_boss_its_members_cannot() {
 #[test]
 fn nobody_in_sight_means_standing_still() {
     let me = at(1, 0.0, 0.0);
-    let input = decide(&View { class: ClassId::Rogue, me: &me, you: &ready(6), health: 1.0, foe: None, allies: &[] });
+    let input = decide(&View {
+        class: ClassId::Rogue,
+        me: &me,
+        you: &ready(6),
+        health: 1.0,
+        foe: None,
+        allies: &[],
+        threats: &[],
+        dodges: true,
+    });
     assert_eq!((input.move_x, input.move_z, input.action), (0.0, 0.0, Action::None));
 }
 
@@ -133,8 +144,9 @@ fn a_novice_falls_to_a_boss() {
     let fight = hunt(Contender::typical(ClassId::Knight, 1), MonsterKind::BlackKnight, 20, 6.0);
     assert_eq!(fight.won, Some(false));
     assert_eq!(fight.health_left, 0.0);
-    // 0.85, not 0.9: the Black Knight's health fell by a quarter, so the same damage is a bigger share.
-    assert!(fight.foe_health_left > 0.85);
+    // It barely scratches it. A novice who rolls out of the boss's telegraphs lives three times as
+    // long (about 27 s, not 9) and so chips away more, but still leaves it with three quarters.
+    assert!(fight.foe_health_left > 0.75, "left {}", fight.foe_health_left);
 }
 
 #[test]
@@ -336,4 +348,108 @@ fn a_shot_aims_at_what_lies_along_its_direction() {
     assert!(shot.aims_at(1.0, 10.0));
     assert!(!shot.aims_at(10.0, 1.0));
     assert!(!shot.aims_at(0.0, -10.0));
+}
+
+use fightworld_protocol::{FLAG_BLOCKING, FLAG_ROOTED};
+
+/// What a `class` player at the origin, with `me_flags`, does against `foe` with `threats` under way.
+fn react(class: ClassId, you: &SelfState, me_flags: u16, foe: EntityState, threats: &[Windup]) -> MoveInput {
+    let me = flagged(at(1, 0.0, 0.0), me_flags);
+    decide(&View { class, me: &me, you, health: 1.0, foe: Some(&foe), allies: &[], threats, dodges: true })
+}
+
+#[test]
+fn a_fighter_rolls_out_of_a_heavy_swing_it_sees_coming() {
+    let smash = windup(2, GOLEM_SMASH, 0.0, 2.5, (0.0, -1.0), REACTION);
+    let input = react(ClassId::Knight, &ready(6), 0, at(2, 0.0, 2.5), &[smash]);
+    assert_eq!(input.action, Action::Dodge);
+    assert!(input.move_z < -0.9, "away from the golem: {}", input.move_z);
+}
+
+#[test]
+fn but_not_before_it_could_react_nor_from_what_misses_it_nor_from_a_light_blow() {
+    let golem = at(2, 0.0, 2.5);
+    let early = windup(2, GOLEM_SMASH, 0.0, 2.5, (0.0, -1.0), REACTION - 0.1);
+    assert_ne!(react(ClassId::Knight, &ready(6), 0, golem.clone(), &[early]).action, Action::Dodge);
+    let wide = windup(2, GOLEM_SMASH, 0.0, 2.5, (0.0, 1.0), REACTION);
+    assert_ne!(react(ClassId::Knight, &ready(6), 0, golem.clone(), &[wide]).action, Action::Dodge);
+    let slash = SkillRef::Monster { kind: MonsterKind::SkeletonMinion, special: false };
+    let light = windup(2, slash, 0.0, 2.0, (0.0, -1.0), REACTION);
+    assert_ne!(react(ClassId::Knight, &ready(6), 0, at(2, 0.0, 2.0), &[light]).action, Action::Dodge);
+}
+
+#[test]
+fn nor_without_a_roll_to_spend() {
+    let golem = at(2, 0.0, 2.5);
+    let smash = windup(2, GOLEM_SMASH, 0.0, 2.5, (0.0, -1.0), REACTION);
+    let mut cooling = ready(6);
+    cooling.cooldowns[4] = 0.5;
+    assert_ne!(react(ClassId::Knight, &cooling, 0, golem.clone(), &[smash]).action, Action::Dodge);
+    let mut spent = ready(6);
+    spent.resource = 10.0;
+    assert_ne!(react(ClassId::Knight, &spent, 0, golem.clone(), &[smash]).action, Action::Dodge);
+    assert_ne!(react(ClassId::Knight, &ready(6), FLAG_ROOTED, golem.clone(), &[smash]).action, Action::Dodge);
+    let me = at(1, 0.0, 0.0);
+    let steady = View {
+        class: ClassId::Knight,
+        me: &me,
+        you: &ready(6),
+        health: 1.0,
+        foe: Some(&golem),
+        allies: &[],
+        threats: &[smash],
+        dodges: false,
+    };
+    assert_ne!(decide(&steady).action, Action::Dodge);
+}
+
+#[test]
+fn a_charge_is_rolled_out_of_sideways() {
+    let leap = windup(2, LEAP_CHOP, 0.0, 8.0, (0.0, -1.0), REACTION);
+    let input = react(ClassId::Mage, &ready(6), 0, at(2, 0.0, 8.0), &[leap]);
+    // The mage stands on the line itself, so either side will do.
+    assert_eq!(input.action, Action::Dodge);
+    assert!(input.move_x.abs() > 0.9, "aside: ({}, {})", input.move_x, input.move_z);
+}
+
+#[test]
+fn a_knight_turns_its_block_to_a_shot_being_wound_up_at_it() {
+    let shoot = SkillRef::Class { class: ClassId::Ranger, slot: 0 };
+    let ranger = at(2, 0.0, 12.0);
+    let aimed = windup(2, shoot, 0.0, 12.0, (0.0, -1.0), REACTION);
+    let input = react(ClassId::Knight, &ready(6), 0, ranger.clone(), &[aimed]);
+    assert_eq!(input.action, Action::Skill3);
+    assert!(input.aim_z > 0.9, "toward the shooter");
+
+    let elsewhere = windup(2, shoot, 0.0, 12.0, (1.0, 0.0), REACTION);
+    assert_ne!(react(ClassId::Knight, &ready(6), 0, ranger.clone(), &[elsewhere]).action, Action::Skill3);
+    assert_ne!(
+        react(ClassId::Knight, &ready(3), 0, ranger.clone(), &[aimed]).action,
+        Action::Skill3,
+        "no Block before 6"
+    );
+    assert_ne!(react(ClassId::Mage, &ready(6), 0, ranger, &[aimed]).action, Action::Skill3, "a mage has no Block");
+}
+
+#[test]
+fn nobody_shoots_into_a_raised_shields_front() {
+    let mut knight = flagged(at(2, 0.0, 10.0), FLAG_BLOCKING);
+    knight.facing = PI; // looking along -Z, at the mage
+    assert_eq!(react(ClassId::Mage, &ready(6), 0, knight.clone(), &[]).action, Action::None);
+    knight.facing = 0.0; // its back to the mage
+    assert_eq!(react(ClassId::Mage, &ready(6), 0, knight, &[]).action, Action::Skill1, "Fireball into its back");
+}
+
+#[test]
+fn a_rooted_fighter_does_not_try_to_charge() {
+    let foe = at(2, 0.0, 4.0);
+    assert_eq!(react(ClassId::Knight, &ready(1), 0, foe.clone(), &[]).action, Action::Skill1);
+    assert_eq!(react(ClassId::Knight, &ready(1), FLAG_ROOTED, foe, &[]).action, Action::None);
+}
+
+#[test]
+fn a_steady_fighter_is_the_same_fighter_that_never_rolls() {
+    let typical = Contender::typical(ClassId::Rogue, 6);
+    assert!(typical.dodges);
+    assert_eq!(typical.steady(), Contender { dodges: false, ..typical });
 }

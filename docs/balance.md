@@ -1,6 +1,6 @@
 # Balance
 
-The numbers are tuned against the targets below, measured by scripted fighters that play whole fights inside the simulation (`crates/game/src/balance/`). A scripted fighter closes to its class's preferred range, faces its foe, and uses the last-unlocked ready skill that fits the moment, else its basic attack. It never dodges or drinks, so classes are compared on their kits alone. Party members keep apart and hold back attacks that would hit an ally. Real players will do better, and an attentive one much better.
+The numbers are tuned against the targets below, measured by scripted fighters that play whole fights inside the simulation (`crates/game/src/balance/`). A scripted fighter closes to its class's preferred range, faces its foe, and uses the last-unlocked ready skill that fits the moment, else its basic attack. It plays attentively, as Plan 15 taught it: a heavy move with a ground telegraph that it has seen for a quarter second and that would catch it, it rolls clear of when its roll is ready (away from a swing or burst, aside from a charge); a Knight turns its Block to a shot being wound up at it; nobody shoots into a raised shield's front, and nobody rooted tries to dash. It never drinks. Party members keep apart and hold back attacks that would hit an ally. Real players will do better, and an attentive one much better.
 
 - Measured tables: `balance-report.md`, regenerated with `cargo run --release -p fightworld-game --example balance > docs/balance-report.md`.
 - The targets as tests: `crates/game/tests/balance_bands.rs`.

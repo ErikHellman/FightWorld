@@ -1,6 +1,7 @@
-use fightworld_protocol::{Action, ClassId, DeployableKind, EntityState, SelfState};
+use fightworld_protocol::{Action, ClassId, DeployableKind, EntityState, FLAG_BLOCKING, FLAG_ROOTED, SelfState};
 
-use crate::combat::defs::{Effect, SKILL_UNLOCK_LEVELS, TURRET_RANGE, kit};
+use super::threats::{REACTION, Windup};
+use crate::combat::defs::{BLOCK_FRONT_HALF_ANGLE, DODGE, Effect, SKILL_UNLOCK_LEVELS, SLOT_DODGE, TURRET_RANGE, kit};
 use crate::combat::geometry::in_arc;
 use crate::combat::status::StatusKind;
 use crate::map::PLAYER_RADIUS;
@@ -8,6 +9,8 @@ use crate::world::MoveInput;
 
 /// Centre-to-centre distance inside which party members push each other apart.
 pub const ALLY_SPACING: f32 = 3.0;
+
+const SKILLS: [Action; 3] = [Action::Skill1, Action::Skill2, Action::Skill3];
 
 /// What a scripted fighter knows when it decides: what a client would.
 pub struct View<'a> {
@@ -20,6 +23,10 @@ pub struct View<'a> {
     pub foe: Option<&'a EntityState>,
     /// The other living members of its own side that it can see; empty in duels and hunts.
     pub allies: &'a [EntityState],
+    /// Moves its foes have begun and that have yet to land.
+    pub threats: &'a [Windup],
+    /// Whether it rolls out of telegraphed heavy moves.
+    pub dodges: bool,
 }
 
 /// Centre-to-centre distance a class likes to fight from.
@@ -31,10 +38,12 @@ pub fn preferred_range(class: ClassId) -> f32 {
     }
 }
 
-/// One tick of a simple, fair player: close to (or back off to) its preferred range, face the foe,
-/// and use the last-unlocked ready skill that fits the moment, else the basic attack. It never
-/// dodges or drinks, so classes are compared on their kits alone. In a party it also keeps clear of
-/// its allies and holds back any attack that would hit one.
+/// One tick of a fair, attentive player: close to (or back off to) its preferred range, face the
+/// foe, and use the last-unlocked ready skill that fits the moment, else the basic attack. A heavy
+/// move it has seen coming for `REACTION` seconds and that would catch it, it rolls clear of when
+/// its roll is ready; a shot being wound up at it, it turns its Block to; it shoots nothing into a
+/// raised shield's front, and tries no dash or blink while rooted. It never drinks. In a party it
+/// also keeps clear of its allies and holds back any attack that would hit one.
 pub fn decide(view: &View) -> MoveInput {
     let idle = MoveInput { seq: 0, move_x: 0.0, move_z: 0.0, aim_x: 0.0, aim_z: 0.0, action: Action::None };
     let Some(foe) = view.foe else { return idle };
@@ -69,17 +78,57 @@ pub fn decide(view: &View) -> MoveInput {
     }
 
     let kit = kit(view.class);
-    let chosen = (0..3).rev().find(|&i| {
-        let skill = &kit.skills[i];
+    let rooted = view.me.flags & FLAG_ROOTED != 0;
+    // A telegraphed heavy move about to catch it: roll clear, if the roll is ready.
+    if view.dodges
+        && !rooted
+        && view.you.cooldowns[SLOT_DODGE] <= 0.0
+        && view.you.resource >= DODGE.cost
+        && let Some(threat) = view.threats.iter().find(|t| dodgeable(t, view.me))
+    {
+        let (escape_x, escape_z) = threat.escape(view.me.x, view.me.z);
+        return MoveInput {
+            seq: 0,
+            move_x: escape_x,
+            move_z: escape_z,
+            aim_x: to_x,
+            aim_z: to_z,
+            action: Action::Dodge,
+        };
+    }
+    let ready = |i: usize| {
         view.you.level >= SKILL_UNLOCK_LEVELS[i]
             && view.you.cooldowns[i + 1] <= 0.0
-            && view.you.resource >= skill.cost
+            && view.you.resource >= kit.skills[i].cost
+    };
+    // A shot being wound up at it: a fighter with a Block turns it to the shooter.
+    let block = (0..3).find(|&i| matches!(kit.skills[i].effect, Effect::SelfStatus { kind: StatusKind::Block, .. }));
+    if let Some(i) = block.filter(|&i| ready(i))
+        && let Some(shooter) =
+            view.threats.iter().find(|t| t.shoots && t.age >= REACTION && t.aims_at(view.me.x, view.me.z))
+    {
+        let (sx, sz) = (shooter.x - view.me.x, shooter.z - view.me.z);
+        let d = sx.hypot(sz).max(1e-3);
+        return MoveInput { seq: 0, move_x, move_z, aim_x: sx / d, aim_z: sz / d, action: SKILLS[i] };
+    }
+    // Shots into a raised shield's front are wasted, and a rooted fighter cannot dash or blink.
+    let shielded = foe.flags & FLAG_BLOCKING != 0 && in_front_of(foe, view.me);
+    let usable = |effect: &Effect| match effect {
+        Effect::Shots { .. } => !shielded,
+        Effect::Dash { .. } | Effect::Teleport { .. } => !rooted,
+        _ => true,
+    };
+    let chosen = (0..3).rev().find(|&i| {
+        let skill = &kit.skills[i];
+        ready(i)
+            && usable(&skill.effect)
             && fits(&skill.effect, distance, view.health)
             && spares_allies(&skill.effect, view.me, foe, (to_x, to_z), view.allies)
     });
     let action = match chosen {
-        Some(i) => [Action::Skill1, Action::Skill2, Action::Skill3][i],
+        Some(i) => SKILLS[i],
         None if view.you.cooldowns[0] <= 0.0
+            && usable(&kit.attack.effect)
             && fits(&kit.attack.effect, distance, view.health)
             && spares_allies(&kit.attack.effect, view.me, foe, (to_x, to_z), view.allies) =>
         {
@@ -91,6 +140,18 @@ pub fn decide(view: &View) -> MoveInput {
     let away = chosen.is_some_and(|i| matches!(kit.skills[i].effect, Effect::Teleport { .. }));
     let (aim_x, aim_z) = if away { (-to_x, -to_z) } else { (to_x, to_z) };
     MoveInput { seq: 0, move_x, move_z, aim_x, aim_z, action }
+}
+
+/// Whether `threat` is a telegraphed heavy move, seen long enough to react to, that would catch `me`.
+fn dodgeable(threat: &Windup, me: &EntityState) -> bool {
+    threat.heavy && threat.area.is_some() && threat.age >= REACTION && threat.covers(me.x, me.z, PLAYER_RADIUS)
+}
+
+/// Whether `me` stands inside the front a block covers, as `foe` faces.
+fn in_front_of(foe: &EntityState, me: &EntityState) -> bool {
+    let (dx, dz) = (me.x - foe.x, me.z - foe.z);
+    let distance = dx.hypot(dz);
+    distance < 1e-3 || (foe.facing.sin() * dx + foe.facing.cos() * dz) / distance >= BLOCK_FRONT_HALF_ANGLE.cos()
 }
 
 /// Whether an effect is worth using with the foe `distance` away and `health` left.
