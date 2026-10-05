@@ -185,6 +185,21 @@ describe("SongPlayer", () => {
     expect(player.over(5 + TAIL)).toBe(true);
   });
 
+  it("drops a song whose fade comes before it has begun, so it never sounds", () => {
+    const ctx = new FakeContext();
+    const sink = new RecordingSink();
+    const player = new SongPlayer(ctx, sink, new FakeGain(), "village", TEST_SONG, "normal", 5, wish(1), true);
+    player.fadeIn(5, 2);
+    player.fadeOut(3, 2);
+    run(player, wish(1), 0, 10);
+    expect(sink.notes).toHaveLength(0);
+    expect(player.endsAt).toBe(3);
+    expect((player.out as FakeGain).gain.events.slice(-2)).toEqual([
+      ["cancel", 0, 3],
+      ["set", 0, 3],
+    ]);
+  });
+
   it("knows its next bar line and beat", () => {
     const { player } = setup();
     expect(player.barAfter(2.5)).toBe(4);

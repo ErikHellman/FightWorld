@@ -194,11 +194,19 @@ export class SongPlayer {
     this.out.gain.setTargetAtTime(1, at, seconds / 6);
   }
 
-  /** Eases out from `at` over `seconds`, then schedules nothing more. A fade that would end later than one already set is ignored. */
+  /**
+   * Eases out from `at` over `seconds`, then schedules nothing more; a fade that would end later
+   * than one already set is ignored. A fade that comes before the song has begun drops it: it never sounds.
+   */
   fadeOut(at: number, seconds: number): void {
-    if (at + seconds >= this.ending) return;
-    this.ending = at + seconds;
-    this.out.gain.setTargetAtTime(0, at, Math.max(seconds, 0.01) / 5);
+    const begun = at > this.start;
+    const end = begun ? at + seconds : at;
+    if (end >= this.ending) return;
+    this.ending = end;
+    // Clears a fade-in still to come, or a later fade-out this one replaces.
+    this.out.gain.cancelScheduledValues(at);
+    if (begun) this.out.gain.setTargetAtTime(0, at, Math.max(seconds, 0.01) / 5);
+    else this.out.gain.setValueAtTime(0, at);
   }
 
   /** Faded out and rung out: it can be let go. */

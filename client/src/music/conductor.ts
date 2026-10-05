@@ -68,6 +68,8 @@ export class Conductor {
   private stingers: StingerKind[] = [];
   /** No song starts before this: a victory flourish is playing. */
   private holdUntil = 0;
+  /** The stinger playing, and when it ends. */
+  private sounding: { kind: StingerKind; until: number } | null = null;
 
   constructor(ctx: SynthOut, synth: NoteSink, bus: MusicBus, songs: Record<SongId, Song>) {
     this.ctx = ctx;
@@ -124,6 +126,7 @@ export class Conductor {
   silence(now: number): void {
     for (const player of this.players) player.fadeOut(now, CUT);
     this.stingers = [];
+    this.sounding = null;
   }
 
   /** Leaving the world: every song fades out, and nothing new starts until the next state. */
@@ -132,6 +135,7 @@ export class Conductor {
     this.state = null;
     this.stingers = [];
     this.holdUntil = 0;
+    this.sounding = null;
   }
 
   status(now: number): MusicStatus | null {
@@ -146,6 +150,13 @@ export class Conductor {
   }
 
   private change(cue: Cue, now: number): void {
+    // A song that has not begun is dropped, rather than cutting the one being heard.
+    const pending = this.players.at(-1);
+    if (pending && pending.start > now) {
+      this.players.pop();
+      pending.fadeOut(now, CUT);
+      this.leaving.push(pending);
+    }
     const current = this.players.at(-1);
     if (this.players.length >= 2) {
       const oldest = this.players.shift()!;
@@ -153,7 +164,10 @@ export class Conductor {
       this.leaving.push(oldest);
     }
     const live = current && current.endsAt > now ? current : null;
-    const at = Math.max(live ? live.barAfter(now) : now + START_DELAY, this.holdUntil);
+    // Rising waits only for a beat of the slow death tune, not its long bar.
+    const rising = live?.mode === "dead" && cue.mode === "normal";
+    const next = live ? (rising ? live.beatAfter(now) : live.barAfter(now)) : now + START_DELAY;
+    const at = Math.max(next, this.holdUntil);
     live?.fadeOut(at, CROSSFADE);
     const player = new SongPlayer(this.ctx, this.synth, this.bus.songs, cue.song, this.songs[cue.song], cue.mode, at, this.wanted, cue.mode === "normal");
     player.fadeIn(at, live && live.endsAt > at ? CROSSFADE : 0);
@@ -163,8 +177,12 @@ export class Conductor {
   private playStinger(kind: StingerKind, now: number): void {
     const current = this.players.at(-1);
     if (!current || current.endsAt <= now) return;
-    const at = current.beatAfter(now);
+    // One at a time: the same again while it plays is dropped, another waits for it to end.
+    const busy = this.sounding && this.sounding.until > now ? this.sounding : null;
+    if (busy?.kind === kind) return;
+    const at = current.beatAfter(Math.max(now, busy?.until ?? now));
     const seconds = playStinger(STINGERS[kind], current.song, at, this.synth, this.bus.stingers);
+    this.sounding = { kind, until: at + seconds };
     if (kind === "levelUp") {
       this.bus.duck(at, seconds);
     } else {

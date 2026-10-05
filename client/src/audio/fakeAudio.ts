@@ -24,6 +24,11 @@ export class FakeParam {
     this.events.push(["target", value, time]);
     this.value = value;
   }
+
+  /** Logged only: the fake has already applied every change. */
+  cancelScheduledValues(time: number): void {
+    this.events.push(["cancel", 0, time]);
+  }
 }
 
 export class FakeNode {

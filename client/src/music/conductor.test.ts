@@ -92,9 +92,34 @@ describe("Conductor", () => {
     expect(conductor.status(1.15)).toMatchObject({ song: "village", mode: "normal" });
     expect(conductor.songsPlaying).toBeLessThanOrEqual(2);
     run(conductor, 1.15, 4);
-    // All three were to start on the village song's bar line at 2.1; the boss song was cut before it began.
+    // Each was to start on the village song's bar line at 2.1; the boss and dead songs, never begun, were dropped.
     expect(sink.notes.some((n) => n.inst === "lead" && Math.abs(n.at - 3.1) < 1e-6)).toBe(true);
+    expect(sink.notes.some((n) => n.inst === "musicBox")).toBe(false);
+  });
+
+  it("going back before a change has begun keeps the song playing instead of cutting it", () => {
+    const { sink, conductor, outOf } = setup();
+    conductor.set(state());
+    run(conductor, 0, 3);
+    conductor.set(state({ area: "tavern" }));
+    run(conductor, 3, 3.05);
+    conductor.set(state());
+    run(conductor, 3.05, 6);
+    expect(conductor.status(6)).toMatchObject({ song: "village", mode: "normal" });
+    // No gap before the bar line at 4.1, where the village song comes round again; the tavern song never sounded.
+    expect(sink.notes.some((n) => n.at > 3.1 && n.at < 4.1)).toBe(true);
+    expect(new Set(sink.notes.map(outOf)).size).toBe(2);
+  });
+
+  it("rising brings the area's song on the next beat of the slow death tune, not its next bar", () => {
+    const { sink, conductor } = setup();
+    conductor.set(state({ dead: true }));
+    run(conductor, 0, 4);
     expect(sink.notes.some((n) => n.inst === "musicBox")).toBe(true);
+    conductor.set(state());
+    run(conductor, 4, 7);
+    // The death tune's beats fall every 60/72 s from 0.1; the first after 4 s is the fifth. The pickup's first note is 1 s in.
+    expect(sink.notes.find((n) => n.inst === "lead")!.at).toBeCloseTo(0.1 + 5 * (60 / 72) + 1);
   });
 
   it("turns night on above 0.6 and off below 0.4, and rain the same", () => {
@@ -138,6 +163,22 @@ describe("Conductor", () => {
     const lead = sink.notes.filter((n) => n.inst === "lead" && n.at > 3.1);
     expect(lead[0]!.at).toBeCloseTo(3.1 + 4 + 1);
     expect(conductor.status(10)).toMatchObject({ song: "village", mode: "normal" });
+  });
+
+  it("plays a second stinger after the first rather than over it, and only one level-up at a time", () => {
+    const { sink, conductor } = setup();
+    conductor.set(state({ boss: true }));
+    run(conductor, 0, 3);
+    conductor.stinger("levelUp");
+    conductor.stinger("levelUp");
+    conductor.stinger("victory");
+    conductor.set(state());
+    run(conductor, 3, 13);
+    const bells = sink.notes.filter((n) => n.inst === "bell");
+    // The fanfare on the next beat (3.1) lasts 4 s; the flourish waits for it; the village song follows the flourish.
+    expect(bells.filter((n) => Math.abs(n.at - 3.1) < 1e-6)).toHaveLength(1);
+    expect(bells.some((n) => Math.abs(n.at - 7.1) < 1e-6)).toBe(true);
+    expect(sink.notes.find((n) => n.inst === "lead" && n.at > 7.1)!.at).toBeCloseTo(7.1 + 4 + 1);
   });
 
   it("a victory while dead keeps the hook going after the flourish", () => {
