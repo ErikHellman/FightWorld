@@ -126,7 +126,7 @@ TEST_DATABASE_URL=postgres://postgres:test@localhost:5433/postgres cargo test -p
 | Enter | n/a | Chat with everyone: type, Enter sends, Esc cancels |
 | Tab | View / Share | Show or hide the leaderboard |
 | M | n/a | Minimap: small, large, hidden |
-| O | Menu / Options | Settings: volume (master, effects, ambience, interface), mute when the tab is hidden, screen shake, damage numbers. On a pad the D-pad picks a row, ← / → turns a volume, A / ✕ ticks a box, B / ○ closes |
+| O | Menu / Options | Settings: volume (master, music, effects, ambience, interface), mute when the tab is hidden, screen shake, damage numbers. On a pad the D-pad picks a row, ← / → turns a volume, A / ✕ ticks a box, B / ○ closes |
 | L, or click its header | D-pad ↓ | Collapse or open the world log, which lists who slew whom. Collapsed, it still shows each player's death and each boss brought down for a few seconds |
 
 Any controller the browser reports through the Gamepad API works. The on-screen hints follow whatever you last touched: the key names for keyboard and mouse, or the button names printed on an Xbox, PlayStation or Switch pad (other pads get Xbox names). In the lobby the D-pad moves between the buttons and A / ✕ presses one; signing in and creating a character still need a keyboard. Browsers only reveal a controller after one of its buttons is pressed while the page has focus.

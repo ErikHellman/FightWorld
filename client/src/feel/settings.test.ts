@@ -24,7 +24,7 @@ describe("settings", () => {
     const mine: Settings = {
       shake: false,
       allNumbers: true,
-      volume: { master: 0.5, effects: 0.25, ambience: 0, interface: 1 },
+      volume: { master: 0.5, effects: 0.25, ambience: 0, interface: 1, music: 0.4 },
       muteHidden: false,
     };
     saveSettings(store, mine);
@@ -50,6 +50,21 @@ describe("settings", () => {
   it("takes only volumes from 0 to 1", () => {
     const saved = '{"volume":{"master":"loud","effects":2,"ambience":-0.1,"interface":0.25}}';
     expect(loadSettings(memory({ [SETTINGS_KEY]: saved }), false).volume).toEqual({ ...DEFAULT_VOLUMES, interface: 0.25 });
+  });
+
+  it("keeps the music volume, and gives an older save the default half", () => {
+    const store = memory();
+    saveSettings(store, { ...defaultSettings(false), volume: { ...DEFAULT_VOLUMES, music: 0.3 } });
+    expect(loadSettings(store, false).volume.music).toBe(0.3);
+    const older = '{"volume":{"master":0.5,"effects":1,"ambience":0.6,"interface":0.7}}';
+    expect(loadSettings(memory({ [SETTINGS_KEY]: older }), false).volume).toEqual({ ...DEFAULT_VOLUMES, master: 0.5 });
+    const blocked: SettingsStore = {
+      getItem: () => {
+        throw new Error("blocked");
+      },
+      setItem: () => {},
+    };
+    expect(loadSettings(blocked, false).volume.music).toBe(0.5);
   });
 
   it("survives a store that is missing or throws", () => {

@@ -37,7 +37,7 @@ describe("Mixer", () => {
 
   it("sends each sound through its bus and the master, at their volumes", () => {
     const { ctx, mixer } = setup();
-    mixer.setVolumes({ master: 0.5, effects: 0.2, ambience: 0.3, interface: 0.4 });
+    mixer.setVolumes({ master: 0.5, effects: 0.2, ambience: 0.3, interface: 0.4, music: 0.5 });
     mixer.play("ui.click");
     mixer.play("hit.blade");
     const ui = busGain(ctx.sources[0]!);
@@ -56,6 +56,19 @@ describe("Mixer", () => {
     expect(master.gain.value).toBe(0);
     mixer.setMuted(false);
     expect(master.gain.value).toBe(DEFAULT_VOLUMES.master);
+  });
+
+  it("gives music a bus of its own under the master, at the music volume, silenced by the mute", () => {
+    const { ctx, mixer } = setup();
+    expect(DEFAULT_VOLUMES.music).toBe(0.5);
+    mixer.setVolumes({ ...DEFAULT_VOLUMES, master: 0.5, music: 0.3 });
+    const bus = mixer.musicBus as FakeGain;
+    expect(bus.gain.value).toBe(0.3);
+    const master = bus.connections[0] as FakeGain;
+    expect(master.gain.value).toBe(0.5);
+    expect(master.connections[0]).toBe(ctx.destination);
+    mixer.setMuted(true);
+    expect(master.gain.value).toBe(0);
   });
 
   it("fades with distance and spends no voice on what is too far to hear", () => {
@@ -169,7 +182,7 @@ describe("Mixer", () => {
 
   it("plays beds on the ambience bus", () => {
     const { ctx, mixer } = setup();
-    mixer.setVolumes({ master: 1, effects: 0.2, ambience: 0.3, interface: 0.4 });
+    mixer.setVolumes({ master: 1, effects: 0.2, ambience: 0.3, interface: 0.4, music: 0.5 });
     const bed = mixer.bed("amb.rain");
     bed.setLevel(1);
     bed.update();
