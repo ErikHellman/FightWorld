@@ -170,6 +170,17 @@ Vite serves the client with hot reload and proxies `/ws` to the server on port 8
 
 The gallery plays each move's sounds too, and its Sounds section has a button for every sound (ambience beds switch on and off); click the page once first.
 
+### Playtest alone
+
+With a server running with `DEV_LOGIN=true`, a crowd of scripted players joins and brawls on the village plaza:
+
+```bash
+cargo run -p fightworld-server --example crowd -- --url http://localhost:8080 --bots 12
+```
+
+They play every class in turn as `Crowd1`, `Crowd2`, …, fight whoever is nearest (you too), roll out of telegraphed heavy moves and, as Knights, block shots. `--near <name>` gathers them round that player instead of the plaza. New characters start at level 1, so the crowd uses each class's attack, first skill and dodge until it levels. Ctrl-C stops them; their characters stand for the 10-second reconnect grace, then fall.
+
+
 ## Test
 
 ```bash
