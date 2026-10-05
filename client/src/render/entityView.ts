@@ -9,7 +9,8 @@ export interface EntityView {
   object: THREE.Object3D;
   setMoving(moving: boolean): void;
   /** Plays a one-off action over the idle or run, paced so its blow shows `hitAt` seconds in and it ends at `lock`. */
-  playAction(anim: Anim, hitAt: number, lock: number): void;
+  /** `clip` plays in place of the action's own clip, when the rig has it (a roll's direction). */
+  playAction(anim: Anim, hitAt: number, lock: number, clip?: string): void;
   /** Blends a predicted action the server refused back to the idle or run. */
   cancelAction(): void;
   /** How tall the body stands, for what hangs over its head. */

@@ -6,6 +6,7 @@ import type { Area } from "../../protocol/Area";
 import type { SkillRef } from "../../protocol/SkillRef";
 import type { EntityView } from "../entityView";
 import type { FxOutput, Mark } from "./kit";
+import { PathDust } from "./pathDust";
 
 /** Seconds after a teleport goes off that its arrival plays, once the body is drawn there. */
 export const END_DELAY = 0.15;
@@ -22,6 +23,14 @@ export interface Actor {
 export interface Stage {
   readonly me: number;
   actor(id: number): Actor | undefined;
+  /** Every fighter on stage. */
+  ids(): Iterable<number>;
+  /**
+   * Where `id` is on the path the server moved it along, as drawn: other fighters where they are
+   * drawn, the player 100 ms behind on its own snapshots (it is drawn ahead, where it predicts
+   * itself). Null for someone not drawn.
+   */
+  truth(id: number): { x: number; z: number } | null;
 }
 
 /** A move between its press and the end of its release flash. */
@@ -50,6 +59,7 @@ export class CombatFx {
   private stage: Stage;
   private pending: Pending[] = [];
   private later: Later[] = [];
+  private dust = new PathDust();
 
   constructor(out: FxOutput, stage: Stage) {
     this.out = out;
@@ -117,10 +127,11 @@ export class CombatFx {
     for (const p of this.pending) if (p.id === id) p.mark?.remove();
     this.pending = this.pending.filter((p) => p.id !== id);
     this.later = this.later.filter((l) => l.id !== id);
+    this.dust.forget(id);
   }
 
   /** Moves telegraphs along, sets off moves whose wind-up is over and plays what has come due. */
-  update(now: number): void {
+  update(now: number, dt = 0): void {
     const keep: Pending[] = [];
     for (const p of this.pending) {
       if (p.released === null) {
@@ -155,5 +166,14 @@ export class CombatFx {
       if (actor) this.out.play(l.fx, { x: actor.x, z: actor.z, facing: 0 });
       return false;
     });
+    if (dt <= 0) return;
+    for (const id of this.stage.ids()) {
+      const at = this.stage.truth(id);
+      if (!at) {
+        this.dust.forget(id);
+        continue;
+      }
+      for (const p of this.dust.step(id, at, dt)) this.out.play("dash-dust", { x: p.x, z: p.z, facing: 0 });
+    }
   }
 }

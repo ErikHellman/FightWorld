@@ -78,6 +78,9 @@ export const CONTACT: Record<string, number> = {
   Ranged_Magic_Spellcasting: 0.5,
   Throw: 0.45,
   Dodge_Forward: 0.15,
+  Dodge_Backward: 0.15,
+  Dodge_Left: 0.15,
+  Dodge_Right: 0.15,
   Melee_1H_Slash: 0.45,
   Melee_2H_Attack: 0.5,
   Melee_2H_Slam: 0.55,
@@ -111,4 +114,26 @@ export function actionPace(duration: number, contact: number, hitAt: number, loc
     return { before: rate, after: rate, contactAt };
   }
   return { before: fit(contactAt, hitAt), after: fit(duration - contactAt, lock - hitAt), contactAt };
+}
+
+/** The roll clips, by direction relative to where the body faces. */
+export const DODGE_CLIPS = {
+  forward: "Dodge_Forward",
+  backward: "Dodge_Backward",
+  left: "Dodge_Left",
+  right: "Dodge_Right",
+} as const;
+
+/** Rig_Medium clips beyond its action table. */
+export const MEDIUM_EXTRAS: string[] = [DODGE_CLIPS.backward, DODGE_CLIPS.left, DODGE_CLIPS.right];
+
+/** The roll clip for rolling along (dirX, dirZ) while facing `facing` (0 looks along +Z). */
+export function dodgeClip(dirX: number, dirZ: number, facing: number): string {
+  const fx = Math.sin(facing);
+  const fz = Math.cos(facing);
+  const ahead = dirX * fx + dirZ * fz;
+  // The body's right hand: facing +Z, it is toward -X.
+  const right = -dirX * fz + dirZ * fx;
+  if (Math.abs(ahead) >= Math.abs(right)) return ahead >= 0 ? DODGE_CLIPS.forward : DODGE_CLIPS.backward;
+  return right > 0 ? DODGE_CLIPS.right : DODGE_CLIPS.left;
 }

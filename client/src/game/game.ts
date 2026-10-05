@@ -9,10 +9,11 @@ import type { ServerMsg } from "../protocol/ServerMsg";
 import type { SelfState } from "../protocol/SelfState";
 import type { SkillInfo } from "../protocol/SkillInfo";
 import type { TavernData } from "../protocol/TavernData";
-import { hitFeedback, healNumber, strongestShake, type DamageEvent } from "../feel/hits";
+import { burstShake, hitFeedback, healNumber, strongestShake, type DamageEvent } from "../feel/hits";
 import { browserStore, loadSettings, saveSettings, type Settings } from "../feel/settings";
 import { Shake } from "../feel/shake";
 import { Drops } from "../render/drops";
+import { dodgeClip } from "../render/clips";
 import { Effects } from "../render/effects";
 import { CombatFx, type Stage } from "../render/fx/combat";
 import { FxKit } from "../render/fx/kit";
@@ -42,7 +43,7 @@ import { SnapshotBuffer } from "./interpolation";
 import { forward, nextAim } from "./orbit";
 import { ActionPredictor, type SelfView, blowAt, slotOf } from "./actions";
 import { EventDelay, playsNow } from "./eventDelay";
-import { type MoveEnv, type Press, Predictor, type Vec2, moveDef, moveEnvFromWorld } from "./prediction";
+import { type MoveEnv, type Press, Predictor, SLOT_DODGE, type Vec2, moveDef, moveEnvFromWorld } from "./prediction";
 
 const INTERP_DELAY_MS = 100;
 const MAX_STEPS_PER_FRAME = 5;
@@ -140,6 +141,13 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
       return myId;
     },
     actor: (id) => entities.get(id),
+    ids: () => entities.keys(),
+    truth: (id) => {
+      const entity = entities.get(id);
+      if (!entity?.view.object.visible) return null;
+      if (id !== myId) return { x: entity.x, z: entity.z };
+      return selfTruth.sample(performance.now() - INTERP_DELAY_MS);
+    },
   };
   const shake = new Shake();
   let drops: Drops | null = null;
@@ -158,6 +166,8 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
   /** The player's own state from the latest snapshot, and when it arrived. */
   let you: SelfState | null = null;
   let youAt = 0;
+  /** Our own snapshots, to sample the path the server moved us along. */
+  const selfTruth = new SnapshotBuffer();
   /** Projectiles of predicted moves, waiting for their wind-up to end. */
   let launches: { at: number; seq: number; slot: number; facing: number }[] = [];
   /** Events about other fighters, held until their interpolated bodies get there. */
@@ -209,7 +219,13 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
     const me = entities.get(myId);
     if (!skill || !actions || !me) return;
     actions.started(press, now);
-    me.view.playAction(skill.anim, blowAt(skill), skill.lock);
+    // A roll plays the clip for its direction: where the player heads, or ahead when standing still.
+    const heading = press.moveX !== 0 || press.moveZ !== 0;
+    const clip =
+      press.slot === SLOT_DODGE
+        ? dodgeClip(heading ? press.moveX : Math.sin(facing), heading ? press.moveZ : Math.cos(facing), facing)
+        : undefined;
+    me.view.playAction(skill.anim, blowAt(skill), skill.lock, clip);
     const cls = myClass();
     if (cls) combat?.action(myId, { type: "Class", class: cls, slot: press.slot }, skill.windup, skill.area, facing, now / 1000);
     if (skill.volley) launches.push({ at: now + skill.windup * 1000, seq: press.seq, slot: press.slot, facing });
@@ -295,9 +311,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
   /** Flash, flinch, hit-stop and number for one hit, returning its camera shake; anyone this client cannot see is skipped. */
   const showHit = (event: DamageEvent): number => {
     if (!world) return 0;
-    const me = entities.get(myId);
-    const distance = me ? Math.hypot(event.x - me.x, event.z - me.z) : Number.POSITIVE_INFINITY;
-    const feel = hitFeedback(event, myId, settings, distance);
+    const feel = hitFeedback(event, myId, settings);
     const target = entities.get(event.target);
     target?.view.flash(feel.flash);
     target?.view.react(feel.react);
@@ -317,16 +331,23 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
       case "Action":
         // A move we predicted is already playing.
         if (event.id === myId && event.skill.type === "Class" && actions?.heard(event.skill.slot)) break;
-        entities.get(event.id)?.view.playAction(event.anim, event.windup, event.lock);
+        const actor = entities.get(event.id);
+        const roll = event.skill.type === "Class" && event.skill.slot === SLOT_DODGE;
+        const clip = roll && actor ? dodgeClip(event.dir_x, event.dir_z, actor.view.object.rotation.y) : undefined;
+        actor?.view.playAction(event.anim, event.windup, event.lock, clip);
         combat?.action(event.id, event.skill, event.windup, event.area, Math.atan2(event.dir_x, event.dir_z), performance.now() / 1000);
         break;
       case "Damage":
         batchShakes.push(showHit(event));
         combat?.hit(event);
         break;
-      case "Burst":
+      case "Burst": {
+        const me = entities.get(myId);
+        const distance = me ? Math.hypot(event.x - me.x, event.z - me.z) : Number.POSITIVE_INFINITY;
+        batchShakes.push(burstShake(event, settings, distance));
         combat?.burst(event);
         break;
+      }
       case "Healed":
         if (world) {
           const n = healNumber(event, myId, settings);
@@ -487,6 +508,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
             if (!predictor) predictor = new Predictor(env, speed, dt, { x: e.x, z: e.z }, e.facing);
             you = msg.you;
             youAt = now;
+            selfTruth.push({ t: now, x: e.x, z: e.z, facing: e.facing, moving: e.moving });
             for (const refused of actions?.snapshot(msg.last_input_seq, msg.you.action_seq, now) ?? []) {
               predictor.cancel(refused.seq);
               launches = launches.filter((l) => l.seq !== refused.seq);
@@ -624,7 +646,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
     minimap?.draw(p.x, p.z, aim.x, aim.z, dots);
 
     effects?.update(frameDt);
-    combat?.update(now / 1000);
+    combat?.update(now / 1000, frameDt);
     fx?.update(frameDt, world.camera, window.innerHeight * Math.min(window.devicePixelRatio, 2));
     drops?.update(frameDt);
     const near = dead ? null : drops?.nearest(p.x, p.z);

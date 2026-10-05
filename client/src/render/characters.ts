@@ -147,12 +147,12 @@ export class CharacterView implements EntityView {
     return action;
   }
 
-  playAction(anim: Anim, hitAt: number, lock: number): void {
+  playAction(anim: Anim, hitAt: number, lock: number, clip?: string): void {
     if (this.dead) return;
-    const name = this.actions[anim];
-    const clip = this.clips.get(name);
-    if (!clip) return;
-    const pace = actionPace(clip.duration, CONTACT[name] ?? DEFAULT_CONTACT, hitAt, lock);
+    const name = clip && this.clips.has(clip) ? clip : this.actions[anim];
+    const played = this.clips.get(name);
+    if (!played) return;
+    const pace = actionPace(played.duration, CONTACT[name] ?? DEFAULT_CONTACT, hitAt, lock);
     const action = this.overlayWith(name, QUICK_FADE, pace.before);
     if (action && pace.after !== pace.before) this.pace = { action, contactAt: pace.contactAt, after: pace.after };
   }

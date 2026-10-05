@@ -40,18 +40,15 @@ function numberStyle(e: DamageEvent, me: number, all: boolean): NumberStyle | nu
 }
 
 /** How a hit shows, given who this client is and how far the hit landed from them. */
-export function hitFeedback(e: DamageEvent, me: number, settings: Settings, distanceToMe: number): HitFeedback {
+export function hitFeedback(e: DamageEvent, me: number, settings: Settings): HitFeedback {
   const cue = skillCue(e.source);
   const involved = e.target === me || e.attacker === me;
   const blocked = (e.flags & HIT.blocked) !== 0;
   const heavy = (e.flags & HIT.heavy) !== 0;
   const style = numberStyle(e, me, settings.allNumbers);
 
-  let shake = 0;
-  if (settings.shake && heavy) {
-    if (involved) shake = cue.shake;
-    else if (cue.shake >= BOSS_SHAKE && distanceToMe < SLAM_RADIUS) shake = cue.shake * (1 - distanceToMe / SLAM_RADIUS);
-  }
+  // A boss's slam shakes bystanders through its burst (burstShake), whether or not it hits them.
+  const shake = settings.shake && heavy && involved ? cue.shake : 0;
 
   const ids = [e.target, ...(e.attacker !== null ? [e.attacker] : [])];
   return {
@@ -71,4 +68,14 @@ export function healNumber(e: HealedEvent, me: number, settings: Settings): HitN
 /** The shake for a batch of hits that land together: the largest, not the sum. */
 export function strongestShake(shakes: number[]): number {
   return Math.max(0, ...shakes);
+}
+
+/**
+ * The shake an area burst gives this client `distanceToMe` metres from its centre: only a boss's
+ * slam, felt by everyone near it whether or not it hits them, fading to nothing at SLAM_RADIUS.
+ */
+export function burstShake(e: BurstEvent, settings: Settings, distanceToMe: number): number {
+  const cue = skillCue(e.source);
+  if (!settings.shake || cue.shake < BOSS_SHAKE || distanceToMe >= SLAM_RADIUS) return 0;
+  return cue.shake * (1 - distanceToMe / SLAM_RADIUS);
 }

@@ -11,6 +11,7 @@ import type { SkillInfo } from "../protocol/SkillInfo";
 import { Effects } from "../render/effects";
 import type { EntityView } from "../render/entityView";
 import { CombatFx } from "../render/fx/combat";
+import { dodgeClip } from "../render/clips";
 import { FxKit } from "../render/fx/kit";
 import { StatusFx } from "../render/fx/statusFx";
 import { STATUS_CUES, type StatusName } from "../feel/statuses";
@@ -79,7 +80,7 @@ async function main(): Promise<void> {
   const effects = new Effects(fx, scene, heightAt, assets.props);
   const bodies = new Map<number, Body>();
   // Mutable `me`: the View button switches whose telegraphs these are.
-  const stage = { me: NOBODY, actor: (id: number) => bodies.get(id) };
+  const stage = { me: NOBODY, actor: (id: number) => bodies.get(id), ids: () => bodies.keys(), truth: (id: number) => bodies.get(id) ?? null };
   const combat = new CombatFx(fx, stage);
   const statuses = new StatusFx(fx);
   const knight = () => assets.characters({ class: "Knight", color_scheme: 0, show_headgear: true, show_back: true });
@@ -128,7 +129,8 @@ async function main(): Promise<void> {
       case "Action": {
         const body = bodies.get(event.id);
         if (!body) break;
-        body.view.playAction(event.anim, event.windup, event.lock);
+        const roll = event.skill.type === "Class" && event.skill.slot === 4;
+        body.view.playAction(event.anim, event.windup, event.lock, roll ? dodgeClip(event.dir_x, event.dir_z, body.facing) : undefined);
         combat.action(event.id, event.skill, event.windup, event.area, Math.atan2(event.dir_x, event.dir_z), clock);
         if (move?.dash) {
           const to = landing(move, GAP, dir);
@@ -145,7 +147,7 @@ async function main(): Promise<void> {
       case "Damage": {
         const target = bodies.get(event.target);
         if (!target) break;
-        const feel = hitFeedback(event, stage.me, settings, 0);
+        const feel = hitFeedback(event, stage.me, settings);
         target.view.flash(feel.flash);
         target.view.react(feel.react);
         combat.hit(event);
@@ -211,6 +213,19 @@ async function main(): Promise<void> {
     }
   }
 
+  const rolls = section("Rolls");
+  const rogue = () => assets.characters({ class: "Rogue", color_scheme: 0, show_headgear: true, show_back: true });
+  for (const [label, toward] of [
+    ["Forward", { x: 0, z: 1 }],
+    ["Back", { x: 0, z: -1 }],
+    ["Left", { x: 1, z: 0 }],
+    ["Right", { x: -1, z: 0 }],
+  ] as const) {
+    const go = () => play(classMove("Rogue", 4, KITS.Rogue[4]!), rogue(), toward);
+    plays.set(`roll:${label}`, go);
+    button(rolls, label, go);
+  }
+
   const worn = section("Statuses on the target");
   for (const name of Object.keys(STATUS_CUES) as StatusName[]) {
     button(worn, name, () => {
@@ -244,7 +259,7 @@ async function main(): Promise<void> {
       statuses.update(id, body.view, body.flags, dt, clock);
       body.view.update(dt);
     }
-    combat.update(clock);
+    combat.update(clock, dt);
     effects.update(dt);
     fx.update(dt, camera, canvas.clientHeight * renderer.getPixelRatio());
   };

@@ -91,7 +91,12 @@ function setup() {
     [VICTIM, actor(12, 0)],
   ]);
   const out = new FakeOut();
-  const fx = new CombatFx(out, { me: ME, actor: (id) => actors.get(id) });
+  const fx = new CombatFx(out, {
+    me: ME,
+    actor: (id) => actors.get(id),
+    ids: () => actors.keys(),
+    truth: (id) => actors.get(id) ?? null,
+  });
   return { out, fx, actors, tints };
 }
 
@@ -208,5 +213,14 @@ describe("CombatFx", () => {
       ["level-up", { x: 10, z: 0, facing: 0 }],
       ["respawn", { x: 4, z: 5, facing: 0 }],
     ]);
+  });
+
+  it("lays dust along a dash, from where the body is drawn", () => {
+    const { out, fx, actors } = setup();
+    fx.update(0, 0.05);
+    actors.get(GOLEM)!.z = 1.25;
+    fx.update(0.05, 0.05);
+    const dust = out.played.filter(([id]) => id === "dash-dust").map(([, at]) => at.z);
+    expect(dust).toEqual([0, expect.closeTo(0.4), expect.closeTo(0.8), expect.closeTo(1.2)]);
   });
 });

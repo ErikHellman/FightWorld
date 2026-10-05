@@ -1,6 +1,6 @@
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { loadCharacterFactory } from "../render/characters";
-import { LARGE_ACTIONS, MEDIUM_ACTIONS, loadClips, requiredClips } from "../render/clips";
+import { LARGE_ACTIONS, MEDIUM_ACTIONS, MEDIUM_EXTRAS, loadClips, requiredClips } from "../render/clips";
 import type { EntityView, MonsterFactory, ViewFactory } from "../render/entityView";
 import { loadMonsterFactory } from "../render/monsters";
 import { loadNpcFactory } from "../render/npcs";
@@ -20,7 +20,7 @@ export async function loadAssets(): Promise<Assets> {
   const loader = new GLTFLoader();
   const [props, medium, large] = await Promise.all([
     loadProps(manifest.models, loader),
-    loadClips(manifest.animations, loader, requiredClips(MEDIUM_ACTIONS)),
+    loadClips(manifest.animations, loader, [...requiredClips(MEDIUM_ACTIONS), ...MEDIUM_EXTRAS]),
     loadClips(manifest.large_animations, loader, requiredClips(LARGE_ACTIONS)),
   ]);
   const [characters, monsters, npc] = await Promise.all([
