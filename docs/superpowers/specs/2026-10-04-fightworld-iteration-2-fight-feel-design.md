@@ -33,7 +33,7 @@ Decisions made with the user:
 
 ### Out of scope
 
-New classes, monsters or items; parties and trading; touch controls; music; parries, timed blocks, projectile deflection, combo windows; the potion and economy items under "Known limits" in `docs/balance.md`.
+New classes, monsters or items; parties and trading; touch controls; music (its own spec, `2026-10-05-fightworld-music-design.md`, built as Plan 16 after Plan 15); parries, timed blocks, projectile deflection, combo windows; the potion and economy items under "Known limits" in `docs/balance.md`.
 
 ## Protocol (`crates/protocol`)
 
