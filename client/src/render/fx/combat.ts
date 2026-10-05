@@ -1,7 +1,7 @@
 import { type SkillCue, skillCue } from "../../feel/cues";
 import type { FxId } from "../../feel/fx";
 import { type BurstEvent, type DamageEvent, HIT, type HealedEvent } from "../../feel/hits";
-import { INTERRUPTING, releaseFlash, telegraphFill, telegraphStyle } from "../../feel/telegraph";
+import { INTERRUPTING, MIN_FILL_SECONDS, releaseFlash, telegraphFill, telegraphStyle } from "../../feel/telegraph";
 import type { Area } from "../../protocol/Area";
 import type { SkillRef } from "../../protocol/SkillRef";
 import type { EntityView } from "../entityView";
@@ -41,6 +41,8 @@ interface Pending {
   windup: number;
   area: Area | null;
   facing: number;
+  /** Where the maker stood at the press. */
+  from: { x: number; z: number };
   mark: Mark | null;
   /** When it went off; null during the wind-up. */
   released: number | null;
@@ -77,7 +79,7 @@ export class CombatFx {
     const cue = skillCue(skill);
     const style = telegraphStyle(cue, area, id, this.stage.me);
     const mark = style && area ? this.out.mark(area, actor.x, actor.z, facing, style) : null;
-    this.pending.push({ id, cue, started: now, windup, area, facing, mark, released: null });
+    this.pending.push({ id, cue, started: now, windup, area, facing, from: { x: actor.x, z: actor.z }, mark, released: null });
   }
 
   /** Drops what `id`'s move still winding up was going to show: the server refused it. */
@@ -147,7 +149,9 @@ export class CombatFx {
           continue;
         }
         p.released = now;
-        if (p.cue.cast) this.out.play(p.cue.cast, { x: actor.x, z: actor.z, facing: p.facing, area: p.area });
+        // A move with no wind-up may already have carried the player's own predicted body away.
+        const at = p.windup < MIN_FILL_SECONDS ? p.from : actor;
+        if (p.cue.cast) this.out.play(p.cue.cast, { x: at.x, z: at.z, facing: p.facing, area: p.area });
         if (p.cue.end) this.later.push({ id: p.id, at: now + END_DELAY, fx: p.cue.end });
       }
       const flash = releaseFlash(now - p.released);

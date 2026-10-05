@@ -82,4 +82,19 @@ describe("StatusFx", () => {
     for (let i = 0; i < 8; i++) statuses.update(5, as(view), FLAG.regen, 0.125, i * 0.125);
     expect(played).toEqual(Array(8).fill("mote"));
   });
+
+  it("gives off nothing for a body this client cannot see", () => {
+    const { statuses, played } = setup();
+    const view = new FakeView();
+    view.object.visible = false;
+    for (let i = 0; i < 8; i++) statuses.update(5, as(view), FLAG.regen, 0.125, i * 0.125);
+    expect(played).toEqual([]);
+  });
+
+  it("does not make up for a long pause all at once", () => {
+    const { statuses, played } = setup();
+    const view = new FakeView();
+    statuses.update(5, as(view), FLAG.regen, 600, 0);
+    expect(played.length).toBeLessThanOrEqual(3);
+  });
 });

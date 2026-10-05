@@ -223,4 +223,13 @@ describe("CombatFx", () => {
     const dust = out.played.filter(([id]) => id === "dash-dust").map(([, at]) => at.z);
     expect(dust).toEqual([0, expect.closeTo(0.4), expect.closeTo(0.8), expect.closeTo(1.2)]);
   });
+
+  it("plays an instant move's cast where the maker was when it pressed, though it has already moved", () => {
+    const { out, fx, actors } = setup();
+    fx.action(ME, { type: "Class", class: "Mage", slot: 3 }, 0, null, 0, 0);
+    // The player's own blink is predicted in the same step that starts it.
+    actors.get(ME)!.z = 9;
+    fx.update(0);
+    expect(out.played[0]).toEqual(["blink", { x: 0, z: 0, facing: 0, area: null }]);
+  });
 });

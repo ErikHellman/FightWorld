@@ -14,6 +14,9 @@ interface Worn {
   emitted: Map<StatusName, number>;
 }
 
+/** Particles a status may owe at once, so a long pause (a hidden tab) does not flood the pools. */
+const MAX_OWED = 3;
+
 /** Seconds vines take to grow round the feet. */
 const VINE_GROW = 0.25;
 
@@ -158,11 +161,16 @@ export class StatusFx {
     view.glow(statusGlow(live, time));
     view.wobble((live & FLAG.staggered) !== 0);
     view.setOpacity(statusOpacity(live));
+    // Someone this client cannot see (hidden, or out of view) gives off nothing where they were last seen.
+    if (!view.object.visible) {
+      worn.emitted.clear();
+      return;
+    }
     const at = { x: view.object.position.x, z: view.object.position.z, facing: 0 };
     for (const name of statusesOf(live)) {
       const emit = STATUS_CUES[name].emit;
       if (!emit) continue;
-      let due = (worn.emitted.get(name) ?? 0) + emit.perSecond * dt;
+      let due = Math.min(MAX_OWED, (worn.emitted.get(name) ?? 0) + emit.perSecond * dt);
       for (; due >= 1; due -= 1) this.out.play(emit.fx, at);
       worn.emitted.set(name, due);
     }
