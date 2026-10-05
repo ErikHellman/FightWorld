@@ -3,6 +3,8 @@ use std::sync::OnceLock;
 use fightworld_game::creeks::CREEK_POINTS;
 use fightworld_game::map::{PLAYER_RADIUS, WADE_SPEED_FACTOR, WORLD_RADIUS, WorldMap};
 use fightworld_game::models::{MODELS, model_index};
+use fightworld_game::zones::{FARM, GRAVEYARD, HOMESTEADS, TEMPLE, TOWERS, VILLAGE, ZONES};
+use fightworld_protocol::ZoneKind;
 
 fn world() -> &'static WorldMap {
     static MAP: OnceLock<WorldMap> = OnceLock::new();
@@ -80,6 +82,21 @@ fn world_data_describes_the_map() {
     assert_eq!(data.creeks.len(), map.creeks.len());
     assert_eq!(data.creeks[0].len(), CREEK_POINTS);
     assert_eq!(data.player_radius, PLAYER_RADIUS);
+}
+
+#[test]
+fn world_data_names_every_zone() {
+    let data = world().to_world_data();
+    assert_eq!(data.zones.len(), ZONES.len());
+    for (info, zone) in data.zones.iter().zip(ZONES.iter()) {
+        assert_eq!((info.kind, info.x, info.z, info.radius), (zone.kind, zone.x, zone.z, zone.radius));
+    }
+    assert_eq!(data.zones[VILLAGE].kind, ZoneKind::Village);
+    assert_eq!(data.zones[FARM].kind, ZoneKind::Farm);
+    assert_eq!(data.zones[TEMPLE].kind, ZoneKind::Temple);
+    assert_eq!(data.zones[GRAVEYARD].kind, ZoneKind::Graveyard);
+    assert!(HOMESTEADS.iter().all(|&i| data.zones[i].kind == ZoneKind::Homestead));
+    assert!(TOWERS.iter().all(|&i| data.zones[i].kind == ZoneKind::Tower));
 }
 
 #[test]

@@ -699,6 +699,28 @@ pub struct DayLengths {
     pub night: f32,
 }
 
+/// What a zone of the map is, so the client can tell where the player is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub enum ZoneKind {
+    Village,
+    Farm,
+    Temple,
+    Graveyard,
+    Homestead,
+    Tower,
+}
+
+/// A circle of the map given over to a group of buildings.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ZoneInfo {
+    pub kind: ZoneKind,
+    pub x: f32,
+    pub z: f32,
+    pub radius: f32,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct WorldData {
@@ -725,6 +747,8 @@ pub struct WorldData {
     pub tavern: TavernData,
     pub bridges: Vec<Bridge>,
     pub day: DayLengths,
+    /// Every zone, in the order of `ZONES` in crates/game/src/zones.rs.
+    pub zones: Vec<ZoneInfo>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -740,7 +764,8 @@ pub enum ServerMsg {
         items: Vec<ItemInfo>,
     },
     World {
-        world: WorldData,
+        // Boxed: it is sent once per connection and is far larger than every other message.
+        world: Box<WorldData>,
     },
     Spawned {
         info: EntityInfo,
@@ -916,20 +941,22 @@ mod tests {
                 rise: 1.5,
             }],
             day: DayLengths { dawn: 180.0, day: 720.0, dusk: 180.0, night: 360.0 },
+            zones: vec![ZoneInfo { kind: ZoneKind::Village, x: 0.0, z: 0.0, radius: 40.0 }],
         }
     }
 
     #[test]
     fn world_msg_round_trips() {
-        let msg = ServerMsg::World { world: sample_world() };
+        let msg = ServerMsg::World { world: Box::new(sample_world()) };
         assert_eq!(decode::<ServerMsg>(&encode(&msg)).unwrap(), msg);
     }
 
     #[test]
     fn heights_are_encoded_as_binary_not_as_an_integer_array() {
         // 1000 bytes of value 200 take 2000 bytes as an integer array but about 1000 as bin.
-        let with = encode(&ServerMsg::World { world: sample_world() }).len();
-        let without = encode(&ServerMsg::World { world: WorldData { heights: Vec::new(), ..sample_world() } }).len();
+        let with = encode(&ServerMsg::World { world: Box::new(sample_world()) }).len();
+        let without =
+            encode(&ServerMsg::World { world: Box::new(WorldData { heights: Vec::new(), ..sample_world() }) }).len();
         assert!(with - without < 1100, "the heights took {} bytes", with - without);
     }
 

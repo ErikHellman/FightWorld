@@ -4,6 +4,7 @@ import type { DayLengths } from "./DayLengths";
 import type { ModelDef } from "./ModelDef";
 import type { Placement } from "./Placement";
 import type { TavernData } from "./TavernData";
+import type { ZoneInfo } from "./ZoneInfo";
 
 export type WorldData = { radius: number, 
 /**
@@ -17,4 +18,8 @@ origin: number, min_height: number, max_height: number,
 /**
  * One little-endian u16 per grid vertex, mapping 0..=65535 to min_height..=max_height.
  */
-heights: Uint8Array, creeks: Array<Array<[number, number]>>, wade_half_width: number, wade_speed_factor: number, water_half_width: number, water_above_bed: number, player_radius: number, models: Array<ModelDef>, placements: Array<Placement>, tavern: TavernData, bridges: Array<Bridge>, day: DayLengths, };
+heights: Uint8Array, creeks: Array<Array<[number, number]>>, wade_half_width: number, wade_speed_factor: number, water_half_width: number, water_above_bed: number, player_radius: number, models: Array<ModelDef>, placements: Array<Placement>, tavern: TavernData, bridges: Array<Bridge>, day: DayLengths, 
+/**
+ * Every zone, in the order of `ZONES` in crates/game/src/zones.rs.
+ */
+zones: Array<ZoneInfo>, };

@@ -175,7 +175,7 @@ pub fn spawn_game(map: WorldMap, options: GameOptions, saves: mpsc::Sender<SaveJ
 
 impl Game {
     fn new(map: WorldMap, options: &GameOptions, saves: mpsc::Sender<SaveJob>) -> Self {
-        let world_msg = encode(&ServerMsg::World { world: map.to_world_data() });
+        let world_msg = encode(&ServerMsg::World { world: Box::new(map.to_world_data()) });
         let mut world = World::new(map);
         world.set_spawning(options.monsters);
         world.set_linger(options.linger_seconds);
