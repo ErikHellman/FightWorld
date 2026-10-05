@@ -383,7 +383,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
         dayClock.sync(sky.seconds, sky.heardAt);
         rain = sky.raining ? 1 : 0;
         fx = new FxKit(world.scene, world.heightAt);
-        effects = new Effects(world.scene, world.heightAt, assets.props);
+        effects = new Effects(fx, world.scene, world.heightAt, assets.props);
         combat = new CombatFx(fx, stage);
         drops = new Drops(world.scene, world.heightAt, assets.props, () => items);
         hud = createHud(hudRoot, kit, maxResource);

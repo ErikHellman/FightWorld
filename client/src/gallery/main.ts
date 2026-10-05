@@ -73,7 +73,7 @@ async function main(): Promise<void> {
   const assets = await loadAssets();
   const heightAt = () => 0;
   const fx = new FxKit(scene, heightAt);
-  const effects = new Effects(scene, heightAt, assets.props);
+  const effects = new Effects(fx, scene, heightAt, assets.props);
   const bodies = new Map<number, Body>();
   // Mutable `me`: the View button switches whose telegraphs these are.
   const stage = { me: NOBODY, actor: (id: number) => bodies.get(id) };
@@ -246,7 +246,7 @@ async function main(): Promise<void> {
     draw();
   };
   // For poking at from the console; `gallery.advance(0.3)` steps time even while the tab is hidden.
-  Object.assign(window, { gallery: { fx, combat, bodies, plays, advance, clock: () => clock } });
+  Object.assign(window, { gallery: { fx, combat, bodies, plays, advance, camera, controls, clock: () => clock } });
 
   let last = performance.now();
   const frame = (now: number) => {
