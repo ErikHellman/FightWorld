@@ -1,6 +1,6 @@
 use std::f32::consts::{FRAC_PI_2, PI};
 
-use fightworld_game::combat::defs::{MAX_RESOURCE, kit};
+use fightworld_game::combat::defs::{Effect, MAX_RESOURCE, kit};
 use fightworld_game::map::WorldMap;
 use fightworld_game::world::{MoveInput, RESPAWN_SECONDS, SPAWN_PROTECTION_SECONDS, World};
 use fightworld_protocol::{
@@ -53,17 +53,29 @@ fn max_hp(class: ClassId) -> u16 {
     kit(class).max_hp as u16
 }
 
+/// What one hit of `effect` deals at level 1: an arc's or a nova's damage, a shot's, or a dash's landing blow.
+fn damage_of(effect: &Effect) -> u16 {
+    let damage = match *effect {
+        Effect::Arc { damage, .. } | Effect::Nova { damage, .. } => damage,
+        Effect::Shots { shot, .. } => shot.damage,
+        Effect::Dash { then: Some(landing), .. } => return damage_of(landing),
+        _ => panic!("{effect:?} deals no damage"),
+    };
+    damage.round() as u16
+}
+
 #[test]
 fn melee_hits_what_is_in_front_after_the_windup() {
     let mut w = world();
     let knight = join(&mut w, ClassId::Knight, 0.0, 0.0, 0.0);
     let front = join(&mut w, ClassId::Knight, 0.0, 2.0, 0.0);
     let behind = join(&mut w, ClassId::Knight, 0.0, -2.0, 0.0);
+    let slash = damage_of(&kit(ClassId::Knight).attack.effect);
     act(&mut w, knight, Action::Attack);
     assert_eq!(hp(&w, front), max_hp(ClassId::Knight), "the swing lands only after its wind-up");
     assert!(w.drain_events().iter().any(|e| matches!(e, Event::Action { id, .. } if *id == knight)));
     run(&mut w, 0.3);
-    assert_eq!(hp(&w, front), max_hp(ClassId::Knight) - 14);
+    assert_eq!(hp(&w, front), max_hp(ClassId::Knight) - slash);
     assert_eq!(hp(&w, behind), max_hp(ClassId::Knight));
     assert_eq!(hp(&w, knight), max_hp(ClassId::Knight));
     let events = w.drain_events();
@@ -72,7 +84,7 @@ fn melee_hits_what_is_in_front_after_the_windup() {
         attacker: Some(knight),
         source: Some(SkillRef::Class { class: ClassId::Knight, slot: 0 }),
         flags: 0,
-        amount: 14,
+        amount: slash,
         x: 0.0,
         z: 2.0
     }));
@@ -214,7 +226,12 @@ fn a_skill_pressed_during_an_attack_fires_when_the_attack_is_over() {
     act(&mut w, knight, Action::Skill2);
     assert!((w.self_state(knight).unwrap().resource - MAX_RESOURCE).abs() < 1e-3, "nothing is charged yet");
     run(&mut w, 0.8);
-    assert_eq!(hp(&w, target), max_hp(ClassId::Knight) - 14 - 22);
+    assert_eq!(
+        hp(&w, target),
+        max_hp(ClassId::Knight)
+            - damage_of(&kit(ClassId::Knight).attack.effect)
+            - damage_of(&kit(ClassId::Knight).skills[1].effect)
+    );
     let me = w.self_state(knight).unwrap();
     assert!(me.cooldowns[2] > 7.0);
     assert!(me.resource < MAX_RESOURCE - 25.0 && me.resource > MAX_RESOURCE - 36.0, "charged exactly once");
@@ -294,7 +311,7 @@ fn arrows_fly_hit_the_first_target_and_stop() {
     let aside = join(&mut w, ClassId::Knight, 5.0, 10.0, 0.0);
     act(&mut w, ranger, Action::Attack);
     run(&mut w, 1.0);
-    assert_eq!(hp(&w, near), max_hp(ClassId::Knight) - 13);
+    assert_eq!(hp(&w, near), max_hp(ClassId::Knight) - damage_of(&kit(ClassId::Ranger).attack.effect));
     assert_eq!(hp(&w, far), max_hp(ClassId::Knight));
     assert_eq!(hp(&w, aside), max_hp(ClassId::Knight));
     let events = w.drain_events();

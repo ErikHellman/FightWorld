@@ -2,6 +2,7 @@
 
 use std::f32::consts::PI;
 
+use fightworld_game::combat::defs::{BLOCK_FACTOR, Effect, kit};
 use fightworld_game::map::WorldMap;
 use fightworld_game::world::{MoveInput, World};
 use fightworld_protocol::{Action, Appearance, ClassId, EntityId, EntityState, Event, HIT_BLOCKED};
@@ -33,6 +34,17 @@ fn state(w: &World, id: EntityId) -> EntityState {
     w.states().into_iter().find(|s| s.id == id).unwrap()
 }
 
+/// A knight's full health.
+fn full() -> u16 {
+    kit(ClassId::Knight).max_hp as u16
+}
+
+/// What one of the ranger's arrows does through a block, rounded as damage is.
+fn through_block() -> u16 {
+    let Effect::Shots { shot, .. } = kit(ClassId::Ranger).attack.effect else { panic!("the ranger shoots") };
+    (shot.damage * BLOCK_FACTOR).round().max(1.0) as u16
+}
+
 /// A ranger at the origin looking along +Z, and a blocking knight 10 m ahead facing `facing`.
 fn ranger_and_blocker(w: &mut World, facing: f32) -> (EntityId, EntityId) {
     let ranger = join(w, ClassId::Ranger, 0.0, 0.0, 0.0);
@@ -48,8 +60,8 @@ fn a_blocking_knight_stops_arrows_from_the_front() {
     let (ranger, knight) = ranger_and_blocker(&mut w, PI);
     act(&mut w, ranger, Action::Attack);
     run(&mut w, 1.0);
-    assert_eq!(state(&w, knight).hp, 195);
-    assert_eq!(w.poise(knight), Some(140.0));
+    assert_eq!(state(&w, knight).hp, full());
+    assert_eq!(w.poise(knight), Some(kit(ClassId::Knight).poise));
     let events = w.drain_events();
     let absorbed = events.iter().find_map(|e| match *e {
         Event::Damage { target, attacker, amount, flags, .. } if target == knight => Some((attacker, amount, flags)),
@@ -71,14 +83,14 @@ fn the_front_is_sixty_degrees_either_side() {
     let (ranger, knight) = ranger_and_blocker(&mut w, PI + 50f32.to_radians());
     act(&mut w, ranger, Action::Attack);
     run(&mut w, 1.0);
-    assert_eq!(state(&w, knight).hp, 195);
+    assert_eq!(state(&w, knight).hp, full());
 
-    // Turned 70°: the arrow gets through at a third (13 × 0.3 = 3.9, rounds to 4).
+    // Turned 70°: the arrow gets through, cut as a block cuts it.
     let mut w = world();
     let (ranger, knight) = ranger_and_blocker(&mut w, PI + 70f32.to_radians());
     act(&mut w, ranger, Action::Attack);
     run(&mut w, 1.0);
-    assert_eq!(state(&w, knight).hp, 195 - 4);
+    assert_eq!(state(&w, knight).hp, full() - through_block());
 }
 
 #[test]
@@ -87,7 +99,7 @@ fn arrows_from_behind_get_through_a_block_at_a_third() {
     let (ranger, knight) = ranger_and_blocker(&mut w, 0.0);
     act(&mut w, ranger, Action::Attack);
     run(&mut w, 1.0);
-    assert_eq!(state(&w, knight).hp, 195 - 4);
+    assert_eq!(state(&w, knight).hp, full() - through_block());
 }
 
 #[test]
@@ -97,9 +109,9 @@ fn a_block_stops_a_power_shot_and_whoever_stands_behind_is_safe() {
     let behind = join(&mut w, ClassId::Knight, 0.0, 14.0, 0.0);
     act(&mut w, ranger, Action::Skill1);
     run(&mut w, 1.5);
-    assert_eq!(state(&w, knight).hp, 195);
+    assert_eq!(state(&w, knight).hp, full());
     assert_eq!(state(&w, knight).z, 10.0, "an absorbed shot pushes nobody");
-    assert_eq!(state(&w, behind).hp, 195, "the piercing arrow went through the shield");
+    assert_eq!(state(&w, behind).hp, full(), "the piercing arrow went through the shield");
 }
 
 #[test]
@@ -111,7 +123,7 @@ fn a_blocked_bomb_does_not_burst() {
     act(&mut w, knight, Action::Skill3);
     act(&mut w, engineer, Action::Skill2);
     run(&mut w, 1.5);
-    assert_eq!(state(&w, knight).hp, 195);
-    assert_eq!(state(&w, beside).hp, 195);
+    assert_eq!(state(&w, knight).hp, full());
+    assert_eq!(state(&w, beside).hp, full());
     assert!(w.drain_events().iter().any(|e| matches!(e, Event::ShotEnded { burst, .. } if *burst == 0.0)));
 }

@@ -2,7 +2,7 @@
 
 use std::f32::consts::PI;
 
-use fightworld_game::combat::defs::kit;
+use fightworld_game::combat::defs::{BLOCK_FACTOR, BLOCK_KNOCKBACK_FACTOR, kit};
 use fightworld_game::map::WorldMap;
 use fightworld_game::tavern::TAVERN;
 use fightworld_game::world::{MoveInput, World};
@@ -48,16 +48,25 @@ fn hit_flags(events: &[Event], who: EntityId) -> Vec<u8> {
         .collect()
 }
 
+/// Metres Spin (the Barbarian's second skill) pushes.
+fn spin_push() -> f32 {
+    kit(ClassId::Barbarian).skills[1].knockback
+}
+
+/// Metres Whirlwind (the Knight's second skill) pushes.
+fn whirlwind_push() -> f32 {
+    kit(ClassId::Knight).skills[1].knockback
+}
+
 #[test]
 fn a_heavy_hit_pushes_its_target_straight_away() {
     let mut w = world();
     let barbarian = join(&mut w, ClassId::Barbarian, 0.0, 0.0, 0.0);
     let knight = join(&mut w, ClassId::Knight, 0.0, 3.0, PI);
-    // Spin pushes 3 m.
     act(&mut w, barbarian, Action::Skill2);
     run(&mut w, 0.6);
     let s = state(&w, knight);
-    assert!((s.z - 6.0).abs() < 0.05 && s.x == 0.0, "pushed to {}, {}", s.x, s.z);
+    assert!((s.z - (3.0 + spin_push())).abs() < 0.05 && s.x == 0.0, "pushed to {}, {}", s.x, s.z);
     assert_eq!(hit_flags(&w.drain_events(), knight), vec![HIT_HEAVY | HIT_KNOCKBACK]);
 }
 
@@ -81,11 +90,13 @@ fn a_rock_and_the_world_edge_stop_a_push() {
     let knight = join(&mut w, ClassId::Knight, 0.0, 3.0, PI);
     act(&mut w, barbarian, Action::Skill2);
     run(&mut w, 0.6);
-    // The rock's edge is at 5.0; the knight's body (0.5) stops against it.
+    // The rock's edge is at 5.0; the knight's body (0.5) stops against it, short of a full push.
+    assert!(3.0 + spin_push() > 4.5, "a push this short never reaches the rock");
     assert!((state(&w, knight).z - 4.5).abs() < 0.05, "pushed to {}", state(&w, knight).z);
 
-    let edge = join(&mut w, ClassId::Barbarian, 0.0, 195.0, 0.0);
-    let pushed = join(&mut w, ClassId::Knight, 0.0, 198.0, PI);
+    // Half a push from the world's edge, a full push would carry the knight past it.
+    let edge = join(&mut w, ClassId::Barbarian, 0.0, 197.0 - spin_push() / 2.0, 0.0);
+    let pushed = join(&mut w, ClassId::Knight, 0.0, 200.0 - spin_push() / 2.0, PI);
     act(&mut w, edge, Action::Skill2);
     run(&mut w, 0.6);
     let z = state(&w, pushed).z;
@@ -96,15 +107,17 @@ fn a_rock_and_the_world_edge_stop_a_push() {
 fn a_push_never_carries_anyone_through_the_tavern_door() {
     let mut w = world();
     let door = TAVERN.entrance;
-    // A knight on the plaza whirls a mage toward the tavern's door: 3 m would end in the doorway.
-    let knight = join(&mut w, ClassId::Knight, door.x, door.z + 5.0, PI);
-    let mage = join(&mut w, ClassId::Mage, door.x, door.z + 2.5, 0.0);
+    let push = whirlwind_push();
+    assert!(push > door.radius + 0.5, "a push this short never reaches the doorway");
+    // A knight on the plaza whirls a mage toward the tavern's door: the full push would end in the doorway's middle.
+    let knight = join(&mut w, ClassId::Knight, door.x, door.z + push + 2.5, PI);
+    let mage = join(&mut w, ClassId::Mage, door.x, door.z + push, 0.0);
     act(&mut w, knight, Action::Skill2);
     run(&mut w, 0.6);
     assert!(!w.in_tavern(mage), "the push took the mage inside");
     let s = state(&w, mage);
     assert!((s.x - door.x).hypot(s.z - door.z) >= door.radius, "left in the doorway at {}, {}", s.x, s.z);
-    assert!(s.z < door.z + 2.5 - 0.5, "the push still moved it, to {}", s.z);
+    assert!(s.z < door.z + push - 0.5, "the push still moved it, to {}", s.z);
 }
 
 #[test]
@@ -115,10 +128,13 @@ fn a_block_halves_the_push() {
     act(&mut w, knight, Action::Skill3);
     act(&mut w, barbarian, Action::Skill2);
     run(&mut w, 0.6);
-    assert!((state(&w, knight).z - 4.5).abs() < 0.05, "pushed to {}", state(&w, knight).z);
+    let spin = &kit(ClassId::Barbarian).skills[1];
+    let landed = 3.0 + spin.knockback * BLOCK_KNOCKBACK_FACTOR;
+    assert!((state(&w, knight).z - landed).abs() < 0.05, "pushed to {}", state(&w, knight).z);
     assert_eq!(hit_flags(&w.drain_events(), knight), vec![HIT_HEAVY | HIT_BLOCKED | HIT_KNOCKBACK]);
-    // And a third of Spin's 70 poise.
-    assert!((w.poise(knight).unwrap() - 119.0).abs() < 1e-3);
+    // And Spin's poise, cut as damage is.
+    let left = kit(ClassId::Knight).poise - spin.poise * BLOCK_FACTOR;
+    assert!((w.poise(knight).unwrap() - left).abs() < 1e-3);
 }
 
 #[test]
@@ -137,7 +153,7 @@ fn bosses_stand_their_ground() {
     assert!(golem_moved.abs() < 0.01, "the golem moved {golem_moved}");
     assert_eq!(golem_flags, vec![HIT_HEAVY]);
     let (brute_moved, brute_flags) = pushed_by_whirlwind(MonsterKind::OrcBrute);
-    assert!(brute_moved > 2.5, "the brute moved {brute_moved}");
+    assert!(brute_moved > whirlwind_push() * 0.9, "the brute moved {brute_moved}");
     assert_eq!(brute_flags, vec![HIT_HEAVY | HIT_KNOCKBACK]);
 }
 
@@ -146,11 +162,12 @@ fn shots_push_along_their_flight_and_blasts_away_from_their_centre() {
     let mut w = world();
     let ranger = join(&mut w, ClassId::Ranger, 0.0, 0.0, 0.0);
     let knight = join(&mut w, ClassId::Knight, 0.0, 10.0, 0.0);
-    // Power Shot pushes 2 m, along +Z.
+    // Power Shot pushes along +Z.
+    let power_push = kit(ClassId::Ranger).skills[0].knockback;
     act(&mut w, ranger, Action::Skill1);
     run(&mut w, 1.5);
     let s = state(&w, knight);
-    assert!((s.z - 12.0).abs() < 0.05 && s.x == 0.0, "pushed to {}, {}", s.x, s.z);
+    assert!((s.z - (10.0 + power_push)).abs() < 0.05 && s.x == 0.0, "pushed to {}, {}", s.x, s.z);
 
     let engineer = join(&mut w, ClassId::Engineer, 60.0, 0.0, 0.0);
     let struck = join(&mut w, ClassId::Knight, 60.0, 10.0, 0.0);
@@ -177,7 +194,7 @@ fn a_dodge_takes_no_poise_and_no_push() {
     run(&mut w, 0.6);
     let s = state(&w, rogue);
     assert!((s.z - 2.0).abs() < 1e-3, "pushed along z to {}", s.z);
-    assert_eq!(w.poise(rogue), Some(100.0));
+    assert_eq!(w.poise(rogue), Some(kit(ClassId::Rogue).poise));
     assert!(hit_flags(&w.drain_events(), rogue).is_empty());
 }
 
@@ -186,7 +203,7 @@ fn a_killing_blow_neither_staggers_nor_pushes_and_respawn_restores_poise() {
     let mut w = world();
     let barbarian = join(&mut w, ClassId::Barbarian, 0.0, 0.0, 0.0);
     let mage = join(&mut w, ClassId::Mage, 0.0, 3.0, PI);
-    w.strike(mage, 80.0);
+    w.strike(mage, kit(ClassId::Mage).max_hp - 1.0);
     w.set_poise(mage, 1.0);
     w.drain_events();
     act(&mut w, barbarian, Action::Skill2);
@@ -199,5 +216,5 @@ fn a_killing_blow_neither_staggers_nor_pushes_and_respawn_restores_poise() {
     assert_eq!(flags[0] & (HIT_STAGGER | HIT_KNOCKBACK), 0);
     run(&mut w, 6.0);
     assert!(state(&w, mage).flags & (FLAG_DEAD | FLAG_STAGGERED) == 0);
-    assert_eq!(w.poise(mage), Some(100.0));
+    assert_eq!(w.poise(mage), Some(kit(ClassId::Mage).poise));
 }

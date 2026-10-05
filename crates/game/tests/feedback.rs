@@ -2,7 +2,7 @@
 
 use std::f32::consts::PI;
 
-use fightworld_game::combat::defs::{DODGE, kit};
+use fightworld_game::combat::defs::{DODGE, Effect, kit};
 use fightworld_game::items::defs::find;
 use fightworld_game::map::WorldMap;
 use fightworld_game::world::{MoveInput, Order, World};
@@ -59,7 +59,8 @@ fn an_action_names_the_class_slot_windup_area_and_direction() {
     let (skill, windup, area, dir_x, dir_z) = got[0];
     assert_eq!(skill, SkillRef::Class { class: ClassId::Knight, slot: 0 });
     assert_eq!(windup, slash.windup);
-    assert_eq!(area, Some(Area::Arc { range: 3.0, half_angle: 0.96 }));
+    let Effect::Arc { range, half_angle, .. } = slash.effect else { panic!("the slash is an arc") };
+    assert_eq!(area, Some(Area::Arc { range, half_angle }));
     // Facing +X.
     assert!((dir_x - 1.0).abs() < 1e-5 && dir_z.abs() < 1e-5, "({dir_x}, {dir_z})");
 
@@ -68,7 +69,8 @@ fn an_action_names_the_class_slot_windup_area_and_direction() {
     act(&mut w, knight, Action::Skill2);
     let got = actions(&w.drain_events(), knight);
     assert_eq!(got[0].0, SkillRef::Class { class: ClassId::Knight, slot: 2 });
-    assert_eq!(got[0].2, Some(Area::Circle { radius: 3.6 }));
+    let Effect::Nova { radius, .. } = kit(ClassId::Knight).skills[1].effect else { panic!("Whirlwind is a nova") };
+    assert_eq!(got[0].2, Some(Area::Circle { radius }));
 }
 
 #[test]
@@ -84,7 +86,8 @@ fn a_dodge_is_slot_four_and_goes_where_the_player_heads() {
     let (skill, windup, area, dir_x, _) = got[0];
     assert_eq!(skill, SkillRef::Class { class: ClassId::Rogue, slot: 4 });
     assert_eq!(windup, DODGE.windup);
-    assert!(matches!(area, Some(Area::Line { length, .. }) if length == 5.0));
+    let Effect::Dash { distance, .. } = DODGE.effect else { panic!("the dodge is a dash") };
+    assert!(matches!(area, Some(Area::Line { length, .. }) if length == distance));
     assert!((dir_x + 1.0).abs() < 1e-5);
 }
 
