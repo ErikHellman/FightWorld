@@ -367,3 +367,57 @@ fn a_monster_winding_up_holds_its_aim_so_a_step_aside_escapes() {
     assert_ne!(facings[9], facings[0], "once the swing is over it turns to its target again");
     assert_eq!(hp(&w, knight), max_hp(ClassId::Knight), "the swing went where the knight was");
 }
+
+/// Whom `monster` picked a fight with, in order.
+fn aggros(events: &[Event], monster: EntityId) -> Vec<EntityId> {
+    events
+        .iter()
+        .filter_map(|e| match e {
+            Event::Aggro { id, target } if *id == monster => Some(*target),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_monster_says_once_whom_it_picks_a_fight_with() {
+    let mut w = world();
+    let first = join(&mut w, ClassId::Knight, 0.0, 6.0, 0.0);
+    let minion = w.add_monster(MonsterKind::SkeletonMinion, 0.0, 0.0, 1);
+    w.tick();
+    let second = join(&mut w, ClassId::Knight, 0.0, -1.0, 0.0);
+    run(&mut w, 1.0);
+    assert_eq!(aggros(&w.drain_events(), minion), vec![first], "once, and not again for a closer player");
+    assert!(w.remove_player(first));
+    w.tick();
+    assert_eq!(aggros(&w.drain_events(), minion), vec![second], "a new target is news");
+}
+
+#[test]
+fn a_strolling_monster_says_nothing() {
+    let mut w = world();
+    join(&mut w, ClassId::Knight, 30.0, 0.0, 0.0);
+    let minion = w.add_monster(MonsterKind::SkeletonMinion, 0.0, 0.0, 1);
+    run(&mut w, 3.0);
+    assert!(aggros(&w.drain_events(), minion).is_empty());
+}
+
+#[test]
+fn a_monster_shot_from_afar_says_whom_it_turns_on() {
+    let mut w = world();
+    let ranger = join(&mut w, ClassId::Ranger, 0.0, 25.0, PI);
+    let minion = w.add_monster(MonsterKind::SkeletonMinion, 0.0, 0.0, 1);
+    let mut heard = Vec::new();
+    for _ in 0..160 {
+        let shot = attack_at(&w, ranger, minion, Action::Attack);
+        w.queue_input(ranger, shot);
+        w.tick();
+        heard.extend(w.drain_events());
+        if w.target_of(minion).is_some() {
+            break;
+        }
+    }
+    run(&mut w, 1.0);
+    heard.extend(w.drain_events());
+    assert_eq!(aggros(&heard, minion), vec![ranger]);
+}

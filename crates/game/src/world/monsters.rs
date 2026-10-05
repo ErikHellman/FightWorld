@@ -2,7 +2,7 @@
 
 use std::f32::consts::TAU;
 
-use fightworld_protocol::{Body, EntityId, MonsterKind, SkillRef};
+use fightworld_protocol::{Body, EntityId, Event, MonsterKind, SkillRef};
 
 use super::fighter::{Fighter, Job, Start, advance_actions, begin, charge_obstacles};
 use super::{Roster, World};
@@ -201,6 +201,11 @@ impl World {
 
         let World { map, fighters, brains, events, rng, .. } = self;
         let (Some(f), Some(brain)) = (fighters.get_mut(&id), brains.get_mut(&id)) else { return };
+        if let Some(picked) = target
+            && brain.target != target
+        {
+            events.push(Event::Aggro { id, target: picked });
+        }
         brain.target = target;
         let def = brain.def;
         match aim {
