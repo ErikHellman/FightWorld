@@ -191,9 +191,9 @@ use fightworld_game::balance::{Fight, Record, kills_to_afford, kills_to_reach, m
 #[test]
 fn a_record_tallies_wins_draws_and_the_health_lost_in_wins() {
     let mut record = Record::default();
-    record.add(Fight { won: Some(true), seconds: 4.0, health_left: 0.75, foe_health_left: 0.0 });
-    record.add(Fight { won: Some(false), seconds: 9.0, health_left: 0.0, foe_health_left: 0.5 });
-    record.add(Fight { won: None, seconds: 90.0, health_left: 0.5, foe_health_left: 0.5 });
+    record.add(Fight { won: Some(true), seconds: 4.0, health_left: 0.75, foe_health_left: 0.0, ..Fight::default() });
+    record.add(Fight { won: Some(false), seconds: 9.0, health_left: 0.0, foe_health_left: 0.5, ..Fight::default() });
+    record.add(Fight { won: None, seconds: 90.0, health_left: 0.5, foe_health_left: 0.5, ..Fight::default() });
     assert_eq!((record.wins, record.losses, record.draws, record.fights()), (1, 1, 1, 3));
     assert!((record.win_share() - 1.0 / 3.0).abs() < 1e-6);
     assert_eq!(record.median_seconds(), 9.0);
@@ -452,4 +452,63 @@ fn a_steady_fighter_is_the_same_fighter_that_never_rolls() {
     let typical = Contender::typical(ClassId::Rogue, 6);
     assert!(typical.dodges);
     assert_eq!(typical.steady(), Contender { dodges: false, ..typical });
+}
+
+use fightworld_game::balance::{HUNT_DISTANCE, Heavy, heavy_pressure, telegraph_trials};
+use fightworld_game::monsters::defs::monster;
+
+#[test]
+fn heavy_tallies_add_up_and_divide() {
+    let mut a = Heavy { faced: 3, taken: 20.0 };
+    a.merge(Heavy { faced: 1, taken: 10.0 });
+    assert_eq!(a, Heavy { faced: 4, taken: 30.0 });
+    assert_eq!(a.per_move(), 7.5);
+    assert_eq!(Heavy::default().per_move(), 0.0);
+}
+
+#[test]
+fn a_fight_counts_the_heavy_moves_each_side_faced_and_what_they_did() {
+    let knight = Contender::typical(ClassId::Knight, 6).steady();
+    let fight = duel(knight, knight, 6.0);
+    assert!(fight.heavy.faced > 0 && fight.foe_heavy.faced > 0, "{fight:?}");
+    assert!(fight.heavy.taken + fight.foe_heavy.taken > 0.0, "{fight:?}");
+    let flipped = fight.flipped();
+    assert_eq!((flipped.heavy, flipped.foe_heavy), (fight.foe_heavy, fight.heavy));
+}
+
+#[test]
+fn rolling_takes_the_sting_out_of_a_golems_heavy_blows() {
+    let golem = 24 + monster(MonsterKind::SkeletonGolem).level_bonus;
+    let knight = Contender::typical(ClassId::Knight, 24);
+    let steady = hunt(knight.steady(), MonsterKind::SkeletonGolem, golem, HUNT_DISTANCE).heavy;
+    let rolling = hunt(knight, MonsterKind::SkeletonGolem, golem, HUNT_DISTANCE).heavy;
+    assert!(steady.faced > 0 && rolling.faced > 0, "steady {steady:?}, rolling {rolling:?}");
+    assert!(rolling.per_move() < steady.per_move(), "steady {steady:?}, rolling {rolling:?}");
+}
+
+#[test]
+fn heavy_pressure_sums_every_class_at_every_level() {
+    let kind = MonsterKind::OrcBrute;
+    let mut sum = Heavy::default();
+    for class in ClassId::ALL {
+        let fight = hunt(Contender::typical(class, 3).steady(), kind, 3 + monster(kind).level_bonus, HUNT_DISTANCE);
+        sum.merge(fight.heavy);
+    }
+    assert_eq!(heavy_pressure(kind, &[3], false), sum);
+    assert!(sum.faced > 0);
+}
+
+#[test]
+fn every_elite_and_boss_is_tried() {
+    let kinds: Vec<MonsterKind> = telegraph_trials().iter().map(|(kind, _)| *kind).collect();
+    assert_eq!(kinds.len(), 5);
+    for kind in [
+        MonsterKind::Necromancer,
+        MonsterKind::OrcBrute,
+        MonsterKind::Werewolf,
+        MonsterKind::SkeletonGolem,
+        MonsterKind::BlackKnight,
+    ] {
+        assert!(kinds.contains(&kind), "{kind:?}");
+    }
 }

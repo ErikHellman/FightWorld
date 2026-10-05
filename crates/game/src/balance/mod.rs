@@ -9,10 +9,10 @@ mod survey;
 mod threats;
 
 pub use bot::{ALLY_SPACING, View, decide, preferred_range};
-pub use fights::{Contender, FIGHT_LIMIT, Fight, duel, hunt, raid};
+pub use fights::{Contender, FIGHT_LIMIT, Fight, Heavy, duel, hunt, raid};
 pub use pace::{TRAVEL_SECONDS, kills_to_afford, kills_to_reach, minutes_to_reach};
 pub use survey::{
     BOSSES, COMMONS, DUEL_LEVELS, DuelGrid, ELITES, HUNT_DISTANCE, HUNT_LEVELS, PARTY_SIZE, RAID_LEVELS, Record,
-    STARTS, common_kill_seconds, hunts, median, raids,
+    STARTS, common_kill_seconds, heavy_pressure, hunts, median, raids, telegraph_trials,
 };
 pub use threats::{AIM_CONE, REACTION, Windup, Windups, move_def};

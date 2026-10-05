@@ -1,7 +1,9 @@
-use fightworld_protocol::{Appearance, ClassId, EntityId, EntityState, EquipSlot, Event, MonsterKind, Rarity};
+use fightworld_protocol::{
+    Appearance, ClassId, EntityId, EntityState, EquipSlot, Event, HIT_HEAVY, MonsterKind, Rarity,
+};
 
 use super::bot::{View, decide};
-use super::threats::{Windup, Windups};
+use super::threats::{Windup, Windups, move_def};
 use crate::items::defs::gear;
 use crate::map::WorldMap;
 use crate::movement::TICK_DT;
@@ -42,8 +44,27 @@ impl Contender {
     }
 }
 
+/// The heavy moves one side's foes began, and the damage those moves did to it.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Heavy {
+    pub faced: u32,
+    pub taken: f32,
+}
+
+impl Heavy {
+    pub fn merge(&mut self, other: Heavy) {
+        self.faced += other.faced;
+        self.taken += other.taken;
+    }
+
+    /// Damage per heavy move faced; 0 when none was.
+    pub fn per_move(&self) -> f32 {
+        if self.faced == 0 { 0.0 } else { self.taken / self.faced as f32 }
+    }
+}
+
 /// How a fight went, seen from the first side.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Fight {
     /// `Some(true)` if the first side won, `Some(false)` if it lost, `None` for a draw: time ran
     /// out, or both sides fell on the same tick.
@@ -53,6 +74,10 @@ pub struct Fight {
     pub health_left: f32,
     /// Share of the second side's total health left at the end.
     pub foe_health_left: f32,
+    /// The heavy moves the second side began and what they did to the first.
+    pub heavy: Heavy,
+    /// The heavy moves the first side began and what they did to the second.
+    pub foe_heavy: Heavy,
 }
 
 impl Fight {
@@ -63,6 +88,8 @@ impl Fight {
             seconds: self.seconds,
             health_left: self.foe_health_left,
             foe_health_left: self.health_left,
+            heavy: self.foe_heavy,
+            foe_heavy: self.heavy,
         }
     }
 }
@@ -119,6 +146,9 @@ type Side = Vec<(EntityId, Option<Contender>)>;
 fn play(w: &mut World, first: Side, second: Side) -> Fight {
     let max = [total_max(w, &first), total_max(w, &second)];
     let mut alive = [first, second];
+    // Everyone who started on each side, so blows still count after their maker falls.
+    let members: [Vec<EntityId>; 2] = [alive[0].iter().map(|m| m.0).collect(), alive[1].iter().map(|m| m.0).collect()];
+    let mut heavy = [Heavy::default(); 2];
     let mut windups = Windups::default();
     let ticks = (FIGHT_LIMIT / TICK_DT).round() as u32;
     for tick in 1..=ticks {
@@ -133,6 +163,25 @@ fn play(w: &mut World, first: Side, second: Side) -> Fight {
         w.tick();
         let events = w.drain_events();
         windups.hear(&events, &w.states());
+        for event in &events {
+            match *event {
+                Event::Action { id, skill, .. } if move_def(skill).is_some_and(|d| d.heavy) => {
+                    for side in 0..2 {
+                        if members[1 - side].contains(&id) {
+                            heavy[side].faced += 1;
+                        }
+                    }
+                }
+                Event::Damage { target, attacker: Some(by), flags, amount, .. } if flags & HIT_HEAVY != 0 => {
+                    for side in 0..2 {
+                        if members[side].contains(&target) && members[1 - side].contains(&by) {
+                            heavy[side].taken += amount as f32;
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
         let fallen: Vec<EntityId> = events
             .iter()
             .filter_map(|e| match e {
@@ -149,14 +198,48 @@ fn play(w: &mut World, first: Side, second: Side) -> Fight {
         let seconds = tick as f32 * TICK_DT;
         let left = |side: usize| total_hp(w, &alive[side]) / max[side];
         match (alive[0].is_empty(), alive[1].is_empty()) {
-            (true, true) => return Fight { won: None, seconds, health_left: 0.0, foe_health_left: 0.0 },
-            (true, false) => return Fight { won: Some(false), seconds, health_left: 0.0, foe_health_left: left(1) },
-            (false, true) => return Fight { won: Some(true), seconds, health_left: left(0), foe_health_left: 0.0 },
+            (true, true) => {
+                return Fight {
+                    won: None,
+                    seconds,
+                    health_left: 0.0,
+                    foe_health_left: 0.0,
+                    heavy: heavy[0],
+                    foe_heavy: heavy[1],
+                };
+            }
+            (true, false) => {
+                return Fight {
+                    won: Some(false),
+                    seconds,
+                    health_left: 0.0,
+                    foe_health_left: left(1),
+                    heavy: heavy[0],
+                    foe_heavy: heavy[1],
+                };
+            }
+            (false, true) => {
+                return Fight {
+                    won: Some(true),
+                    seconds,
+                    health_left: left(0),
+                    foe_health_left: 0.0,
+                    heavy: heavy[0],
+                    foe_heavy: heavy[1],
+                };
+            }
             (false, false) => {}
         }
     }
     let left = |side: usize| total_hp(w, &alive[side]) / max[side];
-    Fight { won: None, seconds: FIGHT_LIMIT, health_left: left(0), foe_health_left: left(1) }
+    Fight {
+        won: None,
+        seconds: FIGHT_LIMIT,
+        health_left: left(0),
+        foe_health_left: left(1),
+        heavy: heavy[0],
+        foe_heavy: heavy[1],
+    }
 }
 
 /// A scripted player's input this tick: it fights the nearest foe it can see, keeping clear of the
