@@ -201,3 +201,139 @@ fn levelling_and_gold_arithmetic() {
     // A level-10 common drops 20 gold on average, so 80 gold takes 4 kills.
     assert_eq!(kills_to_afford(80, 10), 4.0);
 }
+
+use fightworld_game::balance::{REACTION, Windup, Windups, move_def};
+use fightworld_game::combat::defs::area;
+use fightworld_protocol::{Event, FLAG_DEAD, FLAG_STAGGERED, FLAG_STUNNED, SkillRef};
+
+const GOLEM_SMASH: SkillRef = SkillRef::Monster { kind: MonsterKind::SkeletonGolem, special: false };
+const LEAP_CHOP: SkillRef = SkillRef::Class { class: ClassId::Barbarian, slot: 1 };
+const POWER_SHOT: SkillRef = SkillRef::Class { class: ClassId::Ranger, slot: 1 };
+
+/// The `Action` a server sends when `id` begins `skill` along `dir`.
+fn action(id: u32, skill: SkillRef, dir: (f32, f32)) -> Event {
+    let def = move_def(skill).expect("a move");
+    Event::Action {
+        id,
+        anim: def.anim,
+        skill,
+        windup: def.windup,
+        lock: def.lock,
+        area: area(&def.effect),
+        dir_x: dir.0,
+        dir_z: dir.1,
+    }
+}
+
+/// `state` with `flags` set.
+fn flagged(mut state: EntityState, flags: u16) -> EntityState {
+    state.flags = flags;
+    state
+}
+
+/// The move `skill` by `by` standing at (x, z), heard `age` seconds ago.
+fn windup(by: u32, skill: SkillRef, x: f32, z: f32, dir: (f32, f32), age: f32) -> Windup {
+    let mut heard = Windups::default();
+    heard.hear(&[action(by, skill, dir)], &[at(by, x, z)]);
+    let mut w = heard.all()[0];
+    w.age = age;
+    w
+}
+
+#[test]
+fn a_heard_move_knows_its_maker_ground_weight_and_landing() {
+    let smash = windup(7, GOLEM_SMASH, 1.0, 2.0, (0.0, -1.0), 0.0);
+    let def = move_def(GOLEM_SMASH).unwrap();
+    assert_eq!((smash.by, smash.x, smash.z, smash.dir_x, smash.dir_z), (7, 1.0, 2.0, 0.0, -1.0));
+    assert_eq!(smash.area, area(&def.effect));
+    assert!(smash.heavy && !smash.shoots);
+    assert_eq!((smash.age, smash.lands, smash.landing), (0.0, def.windup, 0.0));
+
+    // A leap lands after its wind-up and its run, and its blow reaches past the line's end.
+    let leap = windup(8, LEAP_CHOP, 0.0, 0.0, (0.0, 1.0), 0.0);
+    assert!((leap.lands - 0.4).abs() < 1e-5, "lands at {}", leap.lands);
+    assert_eq!(leap.landing, 3.0);
+
+    let shot = windup(9, POWER_SHOT, 0.0, 0.0, (0.0, 1.0), 0.0);
+    assert!(shot.shoots && shot.heavy && shot.area.is_none());
+}
+
+#[test]
+fn a_move_is_seen_until_it_lands() {
+    let mut heard = Windups::default();
+    let golem = at(7, 0.0, 0.0);
+    heard.hear(&[action(7, GOLEM_SMASH, (0.0, 1.0))], std::slice::from_ref(&golem));
+    for _ in 0..12 {
+        heard.hear(&[], std::slice::from_ref(&golem));
+    }
+    assert_eq!(heard.all().len(), 1, "still winding up after 0.6 s");
+    assert!((heard.all()[0].age - 0.6).abs() < 1e-4);
+    for _ in 0..3 {
+        heard.hear(&[], std::slice::from_ref(&golem));
+    }
+    assert!(heard.all().is_empty(), "landed by 0.75 s");
+}
+
+#[test]
+fn forgets_a_move_whose_maker_fell_reels_or_is_gone() {
+    for flags in [FLAG_DEAD, FLAG_STUNNED, FLAG_STAGGERED] {
+        let mut heard = Windups::default();
+        heard.hear(&[action(7, GOLEM_SMASH, (0.0, 1.0))], &[at(7, 0.0, 0.0)]);
+        heard.hear(&[], &[flagged(at(7, 0.0, 0.0), flags)]);
+        assert!(heard.all().is_empty(), "flags {flags:#b}");
+    }
+    let mut heard = Windups::default();
+    heard.hear(&[action(7, GOLEM_SMASH, (0.0, 1.0))], &[at(7, 0.0, 0.0)]);
+    heard.hear(&[], &[]);
+    assert!(heard.all().is_empty(), "a maker out of sight takes its move with it");
+}
+
+#[test]
+fn a_new_move_ends_the_last_and_a_swing_follows_its_maker() {
+    let mut heard = Windups::default();
+    heard.hear(&[action(7, GOLEM_SMASH, (0.0, 1.0))], &[at(7, 0.0, 0.0)]);
+    heard.hear(&[action(7, GOLEM_SMASH, (1.0, 0.0))], &[at(7, 0.0, 0.0)]);
+    assert_eq!(heard.all().len(), 1);
+    assert_eq!(heard.all()[0].dir_x, 1.0);
+    heard.hear(&[], &[at(7, 3.0, 4.0)]);
+    assert_eq!((heard.all()[0].x, heard.all()[0].z), (3.0, 4.0), "a swing goes off where its maker stands");
+
+    let mut heard = Windups::default();
+    heard.hear(&[action(8, LEAP_CHOP, (0.0, 1.0))], &[at(8, 0.0, 0.0)]);
+    heard.hear(&[], &[at(8, 0.0, 2.0)]);
+    assert_eq!((heard.all()[0].x, heard.all()[0].z), (0.0, 0.0), "a charge's line starts where it began");
+}
+
+#[test]
+fn what_a_move_covers() {
+    let smash = windup(7, GOLEM_SMASH, 0.0, 0.0, (0.0, 1.0), 0.0);
+    assert!(smash.covers(0.0, 3.0, 0.5), "in front");
+    assert!(!smash.covers(0.0, -3.0, 0.5), "behind");
+    assert!(!smash.covers(0.0, 6.0, 0.5), "out of reach");
+
+    let leap = windup(8, LEAP_CHOP, 0.0, 0.0, (0.0, 1.0), 0.0);
+    assert!(leap.covers(2.0, 7.0, 0.5), "beside the landing, inside its blow");
+    assert!(!leap.covers(5.0, 3.0, 0.5), "well to the side of the line");
+    assert!(!windup(9, POWER_SHOT, 0.0, 0.0, (0.0, 1.0), 0.0).covers(0.0, 3.0, 0.5), "a shot has no ground");
+}
+
+#[test]
+fn rolling_clear_goes_away_from_a_swing_and_aside_from_a_charge() {
+    let smash = windup(7, GOLEM_SMASH, 0.0, 0.0, (0.0, 1.0), 0.0);
+    let (x, z) = smash.escape(0.0, 2.0);
+    assert!(x.abs() < 1e-5 && (z - 1.0).abs() < 1e-5, "({x}, {z})");
+
+    let leap = windup(8, LEAP_CHOP, 0.0, 0.0, (0.0, 1.0), 0.0);
+    let (x, z) = leap.escape(1.0, 4.0);
+    assert!((x - 1.0).abs() < 1e-5 && z.abs() < 1e-5, "to its own side, ({x}, {z})");
+    let (x, _) = leap.escape(-1.0, 4.0);
+    assert!((x + 1.0).abs() < 1e-5);
+}
+
+#[test]
+fn a_shot_aims_at_what_lies_along_its_direction() {
+    let shot = windup(9, POWER_SHOT, 0.0, 0.0, (0.0, 1.0), REACTION);
+    assert!(shot.aims_at(1.0, 10.0));
+    assert!(!shot.aims_at(10.0, 1.0));
+    assert!(!shot.aims_at(0.0, -10.0));
+}

@@ -6,6 +6,7 @@ mod bot;
 mod fights;
 mod pace;
 mod survey;
+mod threats;
 
 pub use bot::{ALLY_SPACING, View, decide, preferred_range};
 pub use fights::{Contender, FIGHT_LIMIT, Fight, duel, hunt, raid};
@@ -14,3 +15,4 @@ pub use survey::{
     BOSSES, COMMONS, DUEL_LEVELS, DuelGrid, ELITES, HUNT_DISTANCE, HUNT_LEVELS, PARTY_SIZE, RAID_LEVELS, Record,
     STARTS, common_kill_seconds, hunts, median, raids,
 };
+pub use threats::{AIM_CONE, REACTION, Windup, Windups, move_def};
