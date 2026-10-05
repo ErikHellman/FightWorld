@@ -14,6 +14,7 @@ const KEYBOARD: Record<Command, string> = {
   Use: "Click",
   Drop: "Right-click",
   Close: "I",
+  Settings: "O",
 };
 
 /** Face, shoulder and Start button names by family; Nintendo names its face buttons by letter, not place. */
@@ -30,9 +31,12 @@ const SHOULDERS: Record<PadFamily, Record<number, string>> = {
   nintendo: { [BTN.LeftBumper]: "L", [BTN.RightBumper]: "R", [BTN.LeftTrigger]: "ZL", [BTN.RightTrigger]: "ZR" },
 };
 const DPAD_NAMES: Record<number, string> = { [BTN.Up]: "↑", [BTN.Down]: "↓", [BTN.Left]: "←", [BTN.Right]: "→" };
+/** What each family prints on the Start button. */
+const START: Record<PadFamily, string> = { xbox: "Menu", playstation: "Options", nintendo: "+", generic: "Start" };
 
 /** The name of a pad button as printed on that family's controller. */
 export function buttonName(button: number, family: PadFamily): string {
+  if (button === BTN.Start) return START[family];
   return FACES[family][button] ?? SHOULDERS[family][button] ?? DPAD_NAMES[button] ?? `Button ${button}`;
 }
 
@@ -57,4 +61,10 @@ export function inventoryHelp(device: Device): string {
 export function shopHelp(device: Device): string {
   if (device === "keyboard") return "F or click the world: close";
   return `D-pad: choose · ${label("Use", device)}: buy, sell or leave · ${label("Close", device)}: close`;
+}
+
+/** The line at the bottom of the settings. */
+export function settingsHelp(device: Device): string {
+  if (device === "keyboard") return "O or click the world: close";
+  return `D-pad: choose · ←/→: volume · ${label("Use", device)}: tick · ${label("Close", device)}: close`;
 }

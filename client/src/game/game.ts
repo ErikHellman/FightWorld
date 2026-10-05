@@ -36,6 +36,7 @@ import { FLAG, plateName, statusLabel } from "../ui/status";
 import { createWorldLog } from "../ui/worldLog";
 import { arrivalYaw, inRoom } from "../world/tavern";
 import { firstOnly } from "./firstOnly";
+import type { Device } from "./gamepad";
 import { DayClock } from "./dayClock";
 import { consumeSteps } from "./fixedStep";
 import { Input } from "./input";
@@ -100,8 +101,13 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
   });
   const settingsButton = document.createElement("button");
   settingsButton.className = "hud-settings";
-  settingsButton.textContent = "Settings (O)";
   hudRoot.append(settingsButton);
+  /** The button and the panel name the key or pad button of the device last used. */
+  const nameSettings = (device: Device) => {
+    settingsButton.textContent = `Settings (${label("Settings", device)})`;
+    settingsPanel.setDevice(device);
+  };
+  nameSettings(input.device);
   let stopped = false;
   // The server closes the socket right after a rejection; keep the first reason.
   // Tear everything down so a later login starts from a clean canvas.
@@ -296,9 +302,13 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
     } else if (shop.open) {
       if (command === "Use") shop.use();
       else if (command !== "Drop") shop.navigate(command);
+    } else if (settingsPanel.open) {
+      if (command === "Use") settingsPanel.use();
+      else if (command !== "Drop") settingsPanel.navigate(command);
     }
   };
   input.onDeviceChange = (device) => {
+    nameSettings(device);
     hud?.setDevice(device);
     panel.setDevice(device);
     shop.setDevice(device);

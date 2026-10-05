@@ -60,7 +60,7 @@ const PAD_ACTIONS: [number, Action][] = [
 const PAD_COMMANDS: [number, GameCommand][] = [
   [PAD.PickUp, "PickUp"],
   [PAD.Inventory, "Inventory"],
-  [BTN.Start, "Inventory"],
+  [PAD.Settings, "Settings"],
   [PAD.HealthPotion, "HealthPotion"],
   [PAD.ResourcePotion, "ResourcePotion"],
   [BTN.Select, "Leaderboard"],
@@ -253,7 +253,7 @@ export class Input {
       if (stick) this.onMenu(stick);
       if (down.has(PAD.Use)) this.onMenu("Use");
       if (down.has(PAD.Drop)) this.onMenu("Drop");
-      if (down.has(PAD.Close) || down.has(PAD.Inventory) || down.has(BTN.Start)) this.onMenu("Close");
+      if (down.has(PAD.Close) || down.has(PAD.Inventory) || down.has(PAD.Settings)) this.onMenu("Close");
       return;
     }
 
