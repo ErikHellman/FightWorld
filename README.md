@@ -121,15 +121,17 @@ TEST_DATABASE_URL=postgres://postgres:test@localhost:5433/postgres cargo test -p
 | Mouse wheel | n/a | Zoom |
 | F | X / □ | Pick up what lies at your feet |
 | F (at the innkeeper) | X / □ (at the innkeeper) | Trade, or leave the game safely. On a pad the D-pad picks a ware, a bag cell or the leave button, A / ✕ buys, sells or leaves, B / ○ closes |
-| I | Y / △ or Menu / Options | Inventory, which frees the mouse: click to wear or drink, right-click to drop. On a pad the D-pad picks a cell, A / ✕ wears or drinks, X / □ drops, B / ○ closes |
+| I | Y / △ | Inventory, which frees the mouse: click to wear or drink, right-click to drop. On a pad the D-pad picks a cell, A / ✕ wears or drinks, X / □ drops, B / ○ closes |
 | 1, 2 | D-pad ← / → | Drink a health or resource potion |
 | Enter | n/a | Chat with everyone: type, Enter sends, Esc cancels |
 | Tab | View / Share | Show or hide the leaderboard |
 | M | n/a | Minimap: small, large, hidden |
-| O | n/a | Settings: screen shake, damage numbers |
+| O | Menu / Options | Settings: volume (master, effects, ambience, interface), mute when the tab is hidden, screen shake, damage numbers. On a pad the D-pad picks a row, ← / → turns a volume, A / ✕ ticks a box, B / ○ closes |
 | L, or click its header | D-pad ↓ | Collapse or open the world log, which lists who slew whom. Collapsed, it still shows each player's death and each boss brought down for a few seconds |
 
 Any controller the browser reports through the Gamepad API works. The on-screen hints follow whatever you last touched: the key names for keyboard and mouse, or the button names printed on an Xbox, PlayStation or Switch pad (other pads get Xbox names). In the lobby the D-pad moves between the buttons and A / ✕ presses one; signing in and creating a character still need a keyboard. Browsers only reveal a controller after one of its buttons is pressed while the page has focus.
+
+Sound starts with your first click or key press (browsers keep a page silent until then; a controller press does not count). Fights are heard where they happen on screen and fade out by 40 m; settings are saved in the browser.
 
 Skills cost the blue resource, which refills by itself, and unlock at levels 1, 3 and 6. Levels go to 30; XP from a kill is shared by everyone who hurt the victim, by damage dealt and by level difference. Monsters drop gold, potions, valuables and class gear; anything on the ground is free for all for two minutes. Dying costs half your gold, half your bag slots and one or two worn items (never your starter weapon); you respawn after 5 seconds with 3 seconds of protection that ends when you attack. If your connection drops, your character stands where it was for 10 seconds; come back in time and you carry on, otherwise it dies with the usual losses. Signing out outside the tavern counts as quitting. Level, XP, gold, kills and items are saved on death, every minute, when you leave and when the server stops. Numbers live in `crates/game/src/combat/defs.rs` (skills), `crates/game/src/items/` (items and loot) and `crates/game/src/progress.rs` (levels).
 
@@ -166,6 +168,8 @@ Vite serves the client with hot reload and proxies `/ws` to the server on port 8
 
 `http://localhost:5173/fx.html` (dev server only, not in the production build) is the effects gallery: dummy fighters play every move, projectile, status, death, respawn and level-up through the game's own effect code. `?play=Mage:2` plays one move on load and `?speed=0.25` slows time; in the browser console, `gallery.advance(0.3)` steps time by hand.
 
+The gallery plays each move's sounds too, and its Sounds section has a button for every sound (ambience beds switch on and off); click the page once first.
+
 ## Test
 
 ```bash
@@ -191,6 +195,8 @@ cargo run --release -p fightworld-game --example balance > docs/balance-report.m
 ## Assets
 
 `node tools/import-assets/import.mjs` copies the files the game uses from the KayKit collection (set `KAYKIT_DIR` to its location) into `client/public/assets`. KayKit assets are by Kay Lousberg (www.kaylousberg.com), licensed CC0.
+
+`node tools/import-assets/sounds.mjs` makes `client/public/assets/sounds` from the curated list in `tools/import-assets/sound-list.mjs`: it cuts each take, converts it to MP3 with `ffmpeg` and matches loudness, then writes `sounds.json` and `CREDITS.md`, which names each file's pack, author and licence. The packs (all CC0, linked in `sound-list.mjs`) are unpacked into `~/Documents/FightWorld Sound Packs`, one folder each as `PACKS` names them; set `SOUND_PACKS_DIR` to use another folder. To change a sound, edit its entry (a different take, or its `gain` in dB) and run the import again.
 
 ## UI style
 
