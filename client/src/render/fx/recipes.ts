@@ -68,7 +68,7 @@ const GLOW: Omit<Particles, "shape" | "count" | "color"> = {
   up: [0.5, 2],
   gravity: 6,
   life: [0.25, 0.45],
-  size: [0.18, 0.04],
+  size: [0.24, 0.05],
   height: 1.1,
   alpha: 1,
   forward: 0,
@@ -125,7 +125,7 @@ const flash = (shape: Flash["shape"], color: number, o: Partial<Flash> = {}): Fl
 const beam = (color: number, radius: number, height: number, life: number): Piece => ({ type: "beam", color, radius, height, life });
 /** One particle given off by a status, rising (or falling) around the body. */
 const wisp = (color: number, up: Range, height: number): Particles =>
-  glow("column", 1, color, { radius: 0.5, speed: [0, 0.3], up, gravity: 0, life: [0.5, 0.9], size: [0.12, 0.03], height });
+  glow("column", 1, color, { radius: 0.5, speed: [0, 0.3], up, gravity: 0, life: [0.5, 0.9], size: [0.2, 0.06], height });
 
 export const RECIPES: Record<FxId, readonly Piece[]> = {
   swipe: [flash("area", 0xffffff, { life: 0.16, opacity: 0.55 })],
@@ -178,6 +178,7 @@ export const RECIPES: Record<FxId, readonly Piece[]> = {
   ],
   blink: [
     glow("ball", 24, 0xb48cff, { speed: [1, 3], up: [0, 1.5], gravity: 0, size: [0.2, 0.04] }),
+    dust("ball", 10, 0x8a5ce6, { height: 1, speed: [1.5, 3], up: [0, 0.8], gravity: 0, size: [0.4, 0.9], alpha: 0.35 }),
     sprite("ring", 0xb48cff, { size: [0.4, 2], life: 0.3, height: 1 }),
   ],
   "frost-ring": [
@@ -233,7 +234,10 @@ export const RECIPES: Record<FxId, readonly Piece[]> = {
     glow("ball", 3, 0xfff1c1, { height: 1.2, size: [0.1, 0.02] }),
   ],
   "impact-pellet": [dust("ball", 3, 0x8a8a8a, { height: 1.2, speed: [0.5, 1.2], size: [0.15, 0.4] })],
-  "impact-arcane": [glow("ball", 12, 0xb48cff, { height: 1.3, speed: [1.5, 3.5], size: [0.18, 0.03] })],
+  "impact-arcane": [
+    glow("ball", 12, 0xb48cff, { height: 1.3, speed: [1.5, 3.5], size: [0.18, 0.03] }),
+    dust("ball", 4, 0x7a4fd6, { height: 1.3, speed: [0.3, 1], up: [0, 0.5], gravity: 0, size: [0.3, 0.7], alpha: 0.35 }),
+  ],
   "impact-fire": [glow("ball", 10, 0xff8c2a, { height: 1.3 })],
   "impact-thorn": [dust("ball", 6, 0x4f9a3a, { height: 1.2, speed: [0.8, 2], size: [0.15, 0.4], alpha: 0.8 })],
   "impact-knife": [glow("ball", 6, 0xe8eef4, { height: 1.2, speed: [2, 4], size: [0.1, 0.02], life: [0.1, 0.2] })],

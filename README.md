@@ -164,6 +164,8 @@ cd client && npm install && npm run dev
 
 Vite serves the client with hot reload and proxies `/ws` to the server on port 8080.
 
+`http://localhost:5173/fx.html` (dev server only, not in the production build) is the effects gallery: dummy fighters play every move, projectile, status, death, respawn and level-up through the game's own effect code. `?play=Mage:2` plays one move on load and `?speed=0.25` slows time; in the browser console, `gallery.advance(0.3)` steps time by hand.
+
 ## Test
 
 ```bash

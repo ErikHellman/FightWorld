@@ -2,6 +2,9 @@ import * as THREE from "three";
 import { CappedList } from "./pool";
 import { type TextureId, fxTexture } from "./textures";
 
+/** A column of light at its brightest: added light, so anything stronger washes out to white. */
+const BEAM_OPACITY = 0.5;
+
 /** At most this many sprites and light columns at once. */
 export const FLARE_CAP = 160;
 
@@ -86,7 +89,7 @@ export class Flares {
         const width = f.size[0] * Math.min(1, k / 0.15);
         f.object.scale.x = width;
         f.object.scale.z = width;
-        f.material.opacity = 1 - Math.max(0, (k - 0.5) / 0.5);
+        f.material.opacity = BEAM_OPACITY * (1 - Math.max(0, (k - 0.5) / 0.5));
       } else {
         f.object.scale.setScalar(f.size[0] + (f.size[1] - f.size[0]) * k);
         f.object.position.y += f.rise * dt;
