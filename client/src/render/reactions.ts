@@ -68,3 +68,11 @@ export function emissiveFor(flash: Glow | null, tint: Glow | null, status: Glow 
 export function sameGlow(a: Glow | null, b: Glow | null): boolean {
   return a === b || (a !== null && b !== null && a.color === b.color && a.level === b.level);
 }
+
+/** How far a dazed body leans at most, in radians. */
+export const WOBBLE = 0.12;
+
+/** How a dazed body leans `t` seconds into its sway, about X and Z. */
+export function wobbleAt(t: number): { x: number; z: number } {
+  return { x: WOBBLE * 0.6 * Math.sin(t * 7 + 1), z: WOBBLE * Math.sin(t * 9) };
+}

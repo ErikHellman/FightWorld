@@ -12,6 +12,9 @@ import { Effects } from "../render/effects";
 import type { EntityView } from "../render/entityView";
 import { CombatFx } from "../render/fx/combat";
 import { FxKit } from "../render/fx/kit";
+import { StatusFx } from "../render/fx/statusFx";
+import { STATUS_CUES, type StatusName } from "../feel/statuses";
+import { FLAG } from "../ui/status";
 import { MONSTER_MOVES, type MoveSpec, type Step, classMove, landing, moveEvents } from "./moves";
 
 // A dev page: every effect, played on dummy fighters through the game's own effect code.
@@ -78,6 +81,7 @@ async function main(): Promise<void> {
   // Mutable `me`: the View button switches whose telegraphs these are.
   const stage = { me: NOBODY, actor: (id: number) => bodies.get(id) };
   const combat = new CombatFx(fx, stage);
+  const statuses = new StatusFx(fx);
   const knight = () => assets.characters({ class: "Knight", color_scheme: 0, show_headgear: true, show_back: true });
 
   const place = (id: number, view: EntityView, x: number, z: number, facing: number) => {
@@ -207,6 +211,13 @@ async function main(): Promise<void> {
     }
   }
 
+  const worn = section("Statuses on the target");
+  for (const name of Object.keys(STATUS_CUES) as StatusName[]) {
+    button(worn, name, () => {
+      bodies.get(TARGET)!.flags ^= FLAG[name];
+    });
+  }
+
   // ?play=Mage:2 plays a move once everything has loaded; ?speed=0.25 slows time.
   const params = new URLSearchParams(window.location.search);
   speed = Number(params.get("speed") ?? 1) || 1;
@@ -227,9 +238,10 @@ async function main(): Promise<void> {
       reset();
       move = null;
     }
-    for (const body of bodies.values()) {
+    for (const [id, body] of bodies) {
       body.view.object.position.set(body.x, 0, body.z);
       body.view.object.rotation.y = body.facing;
+      statuses.update(id, body.view, body.flags, dt, clock);
       body.view.update(dt);
     }
     combat.update(clock);

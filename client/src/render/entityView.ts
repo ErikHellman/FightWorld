@@ -3,6 +3,7 @@ import type { Reaction } from "../feel/hits";
 import type { Anim } from "../protocol/Anim";
 import type { Appearance } from "../protocol/Appearance";
 import type { MonsterKind } from "../protocol/MonsterKind";
+import type { Glow } from "./reactions";
 
 export interface EntityView {
   object: THREE.Object3D;
@@ -11,6 +12,14 @@ export interface EntityView {
   playAction(anim: Anim, hitAt: number, lock: number): void;
   /** Blends a predicted action the server refused back to the idle or run. */
   cancelAction(): void;
+  /** How tall the body stands, for what hangs over its head. */
+  readonly height: number;
+  /** A glow over the body from its statuses; null for none. A flash or tint shows over it. */
+  glow(glow: Glow | null): void;
+  /** Sways as if dazed, or stops. */
+  wobble(on: boolean): void;
+  /** How see-through its statuses make it, 1 for solid. */
+  setOpacity(opacity: number): void;
   /** Falls down, or gets back up. */
   setDead(dead: boolean): void;
   /** Lights up for a moment in `color`, as when struck. */

@@ -16,6 +16,7 @@ import { Drops } from "../render/drops";
 import { Effects } from "../render/effects";
 import { CombatFx, type Stage } from "../render/fx/combat";
 import { FxKit } from "../render/fx/kit";
+import { StatusFx } from "../render/fx/statusFx";
 import type { EntityView, Held } from "../render/entityView";
 import { type GameScene, createScene } from "../render/scene";
 import { skyAt } from "../render/sky";
@@ -132,6 +133,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
   let effects: Effects | null = null;
   let fx: FxKit | null = null;
   let combat: CombatFx | null = null;
+  let statuses: StatusFx | null = null;
   /** The fighters as drawn, for the effects that follow them. */
   const stage: Stage = {
     get me() {
@@ -385,6 +387,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
         fx = new FxKit(world.scene, world.heightAt);
         effects = new Effects(fx, world.scene, world.heightAt, assets.props);
         combat = new CombatFx(fx, stage);
+        statuses = new StatusFx(fx);
         drops = new Drops(world.scene, world.heightAt, assets.props, () => items);
         hud = createHud(hudRoot, kit, maxResource);
         minimap = createMinimap(hudRoot, msg.world);
@@ -450,6 +453,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
         overlay.remove(msg.id);
         entities.delete(msg.id);
         combat?.forget(msg.id);
+        statuses?.remove(msg.id);
         break;
       }
       case "Log":
@@ -600,6 +604,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
       const y = world.heightAt(entity.x, entity.z);
       entity.view.object.position.set(entity.x, y, entity.z);
       entity.view.setDead((entity.flags & FLAG_DEAD) !== 0);
+      statuses?.update(id, entity.view, entity.flags, frameDt, now / 1000);
       if (entity.view.object.visible) entity.view.update(frameDt);
       const plateAt = world.toScreen(entity.x, y + PLATE_HEIGHT, entity.z);
       plateAt.visible &&= entity.view.object.visible;

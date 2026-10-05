@@ -9,6 +9,8 @@ import {
   sameGlow,
   showEmissive,
   upperBodyAdditive,
+  WOBBLE,
+  wobbleAt,
 } from "./reactions";
 
 describe("isUpperBody", () => {
@@ -119,5 +121,17 @@ describe("sameGlow", () => {
     expect(sameGlow({ color: 1, level: 0.5 }, { color: 1, level: 0.5 })).toBe(true);
     expect(sameGlow({ color: 1, level: 0.5 }, { color: 1, level: 0.4 })).toBe(false);
     expect(sameGlow({ color: 1, level: 0.5 }, null)).toBe(false);
+  });
+});
+
+describe("wobbleAt", () => {
+  it("sways a dazed body a little, never past WOBBLE", () => {
+    let most = 0;
+    for (let t = 0; t < 3; t += 0.01) {
+      const sway = wobbleAt(t);
+      most = Math.max(most, Math.abs(sway.x), Math.abs(sway.z));
+    }
+    expect(most).toBeGreaterThan(WOBBLE * 0.9);
+    expect(most).toBeLessThanOrEqual(WOBBLE);
   });
 });
