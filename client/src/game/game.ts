@@ -318,7 +318,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, onEnded: (r
       case "LevelUp": {
         const entity = entities.get(event.id);
         if (entity && world) {
-          effects?.handle({ type: "Burst", owner: event.id, x: entity.x, z: entity.z, radius: 2.5 }, myId);
+          effects?.ringAt(entity.x, entity.z, 2.5);
           const at = world.toScreen(entity.x, world.heightAt(entity.x, entity.z) + PLATE_HEIGHT + 0.6, entity.z);
           overlay.float(`Level ${event.level}!`, at, "level-up");
         }

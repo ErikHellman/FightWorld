@@ -53,8 +53,8 @@ describe("which events wait for the interpolated bodies", () => {
     expect(playsNow(shot(41, 3), ME, mine)).toBe(false);
     expect(playsNow({ type: "ShotEnded", id: 40, x: 0, z: 0, burst: 0 }, ME, mine)).toBe(true);
     expect(playsNow({ type: "ShotEnded", id: 41, x: 0, z: 0, burst: 0 }, ME, mine)).toBe(false);
-    expect(playsNow({ type: "Burst", owner: ME, x: 0, z: 0, radius: 3 }, ME, mine)).toBe(true);
-    expect(playsNow({ type: "Burst", owner: 3, x: 0, z: 0, radius: 3 }, ME, mine)).toBe(false);
+    expect(playsNow({ type: "Burst", owner: ME, source: { type: "Class", class: "Knight", slot: 2 }, x: 0, z: 0, radius: 3 }, ME, mine)).toBe(true);
+    expect(playsNow({ type: "Burst", owner: 3, source: { type: "Class", class: "Knight", slot: 2 }, x: 0, z: 0, radius: 3 }, ME, mine)).toBe(false);
     expect(playsNow({ type: "Died", id: 3, killer: null }, ME, mine), "deaths are not delayed").toBe(true);
     expect(playsNow({ type: "DropGone", id: 9 }, ME, mine)).toBe(true);
   });

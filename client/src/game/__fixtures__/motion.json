@@ -66,6 +66,11 @@
     "Barbarian": [
       {
         "anim": "Chop",
+        "area": {
+          "half_angle": 1.0499999523162842,
+          "range": 3.200000047683716,
+          "type": "Arc"
+        },
         "cooldown": 0.8999999761581421,
         "cost": 0.0,
         "heavy": false,
@@ -79,6 +84,11 @@
       },
       {
         "anim": "Chop",
+        "area": {
+          "length": 7.0,
+          "type": "Line",
+          "width": 1.5
+        },
         "cooldown": 8.0,
         "cost": 30.0,
         "heavy": true,
@@ -96,6 +106,10 @@
       },
       {
         "anim": "Spin",
+        "area": {
+          "radius": 3.799999952316284,
+          "type": "Circle"
+        },
         "cooldown": 7.0,
         "cost": 30.0,
         "heavy": true,
@@ -109,6 +123,7 @@
       },
       {
         "anim": "CastLong",
+        "area": null,
         "cooldown": 16.0,
         "cost": 25.0,
         "heavy": false,
@@ -122,6 +137,11 @@
       },
       {
         "anim": "Dodge",
+        "area": {
+          "length": 5.0,
+          "type": "Line",
+          "width": 1.5
+        },
         "cooldown": 1.2000000476837158,
         "cost": 20.0,
         "heavy": false,
@@ -141,6 +161,7 @@
     "Druid": [
       {
         "anim": "Cast",
+        "area": null,
         "cooldown": 0.800000011920929,
         "cost": 0.0,
         "heavy": false,
@@ -160,6 +181,7 @@
       },
       {
         "anim": "Cast",
+        "area": null,
         "cooldown": 6.0,
         "cost": 25.0,
         "heavy": false,
@@ -179,6 +201,7 @@
       },
       {
         "anim": "CastLong",
+        "area": null,
         "cooldown": 11.0,
         "cost": 30.0,
         "heavy": false,
@@ -198,6 +221,7 @@
       },
       {
         "anim": "CastLong",
+        "area": null,
         "cooldown": 14.0,
         "cost": 35.0,
         "heavy": false,
@@ -211,6 +235,11 @@
       },
       {
         "anim": "Dodge",
+        "area": {
+          "length": 5.0,
+          "type": "Line",
+          "width": 1.5
+        },
         "cooldown": 1.2000000476837158,
         "cost": 20.0,
         "heavy": false,
@@ -230,6 +259,7 @@
     "Engineer": [
       {
         "anim": "Gun",
+        "area": null,
         "cooldown": 0.8799999952316284,
         "cost": 0.0,
         "heavy": false,
@@ -249,6 +279,7 @@
       },
       {
         "anim": "Throw",
+        "area": null,
         "cooldown": 18.0,
         "cost": 40.0,
         "heavy": false,
@@ -262,6 +293,7 @@
       },
       {
         "anim": "Throw",
+        "area": null,
         "cooldown": 8.0,
         "cost": 30.0,
         "heavy": true,
@@ -281,6 +313,7 @@
       },
       {
         "anim": "CastLong",
+        "area": null,
         "cooldown": 14.0,
         "cost": 35.0,
         "heavy": false,
@@ -294,6 +327,11 @@
       },
       {
         "anim": "Dodge",
+        "area": {
+          "length": 5.0,
+          "type": "Line",
+          "width": 1.5
+        },
         "cooldown": 1.2000000476837158,
         "cost": 20.0,
         "heavy": false,
@@ -313,6 +351,11 @@
     "Knight": [
       {
         "anim": "Slash",
+        "area": {
+          "half_angle": 0.9599999785423279,
+          "range": 3.0,
+          "type": "Arc"
+        },
         "cooldown": 0.699999988079071,
         "cost": 0.0,
         "heavy": false,
@@ -326,6 +369,11 @@
       },
       {
         "anim": "Stab",
+        "area": {
+          "length": 5.0,
+          "type": "Line",
+          "width": 1.5
+        },
         "cooldown": 7.0,
         "cost": 25.0,
         "heavy": true,
@@ -343,6 +391,10 @@
       },
       {
         "anim": "Spin",
+        "area": {
+          "radius": 3.5999999046325684,
+          "type": "Circle"
+        },
         "cooldown": 9.0,
         "cost": 35.0,
         "heavy": true,
@@ -356,6 +408,7 @@
       },
       {
         "anim": "Block",
+        "area": null,
         "cooldown": 10.0,
         "cost": 20.0,
         "heavy": false,
@@ -369,6 +422,11 @@
       },
       {
         "anim": "Dodge",
+        "area": {
+          "length": 5.0,
+          "type": "Line",
+          "width": 1.5
+        },
         "cooldown": 1.2000000476837158,
         "cost": 20.0,
         "heavy": false,
@@ -388,6 +446,7 @@
     "Mage": [
       {
         "anim": "Cast",
+        "area": null,
         "cooldown": 0.8999999761581421,
         "cost": 0.0,
         "heavy": false,
@@ -407,6 +466,7 @@
       },
       {
         "anim": "Cast",
+        "area": null,
         "cooldown": 6.0,
         "cost": 30.0,
         "heavy": true,
@@ -426,6 +486,10 @@
       },
       {
         "anim": "CastLong",
+        "area": {
+          "radius": 5.0,
+          "type": "Circle"
+        },
         "cooldown": 10.0,
         "cost": 30.0,
         "heavy": true,
@@ -439,6 +503,7 @@
       },
       {
         "anim": "Cast",
+        "area": null,
         "cooldown": 8.0,
         "cost": 20.0,
         "heavy": false,
@@ -455,6 +520,11 @@
       },
       {
         "anim": "Dodge",
+        "area": {
+          "length": 5.0,
+          "type": "Line",
+          "width": 1.5
+        },
         "cooldown": 1.2000000476837158,
         "cost": 20.0,
         "heavy": false,
@@ -474,6 +544,7 @@
     "Ranger": [
       {
         "anim": "Bow",
+        "area": null,
         "cooldown": 0.800000011920929,
         "cost": 0.0,
         "heavy": false,
@@ -493,6 +564,7 @@
       },
       {
         "anim": "Bow",
+        "area": null,
         "cooldown": 7.0,
         "cost": 30.0,
         "heavy": true,
@@ -512,6 +584,7 @@
       },
       {
         "anim": "Bow",
+        "area": null,
         "cooldown": 10.0,
         "cost": 30.0,
         "heavy": false,
@@ -531,6 +604,7 @@
       },
       {
         "anim": "Throw",
+        "area": null,
         "cooldown": 12.0,
         "cost": 25.0,
         "heavy": false,
@@ -544,6 +618,11 @@
       },
       {
         "anim": "Dodge",
+        "area": {
+          "length": 5.0,
+          "type": "Line",
+          "width": 1.5
+        },
         "cooldown": 1.2000000476837158,
         "cost": 20.0,
         "heavy": false,
@@ -563,6 +642,11 @@
     "Rogue": [
       {
         "anim": "Stab",
+        "area": {
+          "half_angle": 0.7900000214576721,
+          "range": 2.5999999046325684,
+          "type": "Arc"
+        },
         "cooldown": 0.44999998807907104,
         "cost": 0.0,
         "heavy": false,
@@ -576,6 +660,11 @@
       },
       {
         "anim": "Stab",
+        "area": {
+          "length": 6.0,
+          "type": "Line",
+          "width": 1.5
+        },
         "cooldown": 6.0,
         "cost": 25.0,
         "heavy": true,
@@ -593,6 +682,7 @@
       },
       {
         "anim": "Throw",
+        "area": null,
         "cooldown": 14.0,
         "cost": 30.0,
         "heavy": false,
@@ -606,6 +696,7 @@
       },
       {
         "anim": "Throw",
+        "area": null,
         "cooldown": 8.0,
         "cost": 30.0,
         "heavy": false,
@@ -625,6 +716,11 @@
       },
       {
         "anim": "Dodge",
+        "area": {
+          "length": 5.0,
+          "type": "Line",
+          "width": 1.5
+        },
         "cooldown": 1.2000000476837158,
         "cost": 20.0,
         "heavy": false,

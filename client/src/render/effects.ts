@@ -179,11 +179,11 @@ export class Effects {
         const shot = this.shots.get(event.id);
         if (shot) this.scene.remove(shot.mesh);
         this.shots.delete(event.id);
-        if (event.burst > 0) this.burst(event.x, event.z, event.burst);
+        if (event.burst > 0) this.ringAt(event.x, event.z, event.burst);
         break;
       }
       case "Burst":
-        this.burst(event.x, event.z, event.radius);
+        this.ringAt(event.x, event.z, event.radius);
         break;
       case "Deployed": {
         const object = event.kind === "Turret" ? this.turret() : this.trap();
@@ -218,7 +218,7 @@ export class Effects {
     return group;
   }
 
-  private burst(x: number, z: number, radius: number): void {
+  ringAt(x: number, z: number, radius: number): void {
     const material = new THREE.MeshBasicMaterial({ color: 0xfff2b0, transparent: true, depthWrite: false });
     const mesh = new THREE.Mesh(this.ring, material);
     mesh.position.set(x, this.heightAt(x, z) + 0.25, z);

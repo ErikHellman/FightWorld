@@ -318,3 +318,58 @@ fn a_potion_reports_what_it_healed() {
     // A 50 potion, but only 20 were missing.
     assert_eq!(heals(&w.drain_events(), knight), vec![20]);
 }
+
+/// The moves that `who`'s bursts name, in order.
+fn bursts(events: &[Event], who: EntityId) -> Vec<SkillRef> {
+    events
+        .iter()
+        .filter_map(|e| match *e {
+            Event::Burst { owner, source, .. } if owner == who => Some(source),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_burst_names_the_move_that_made_it() {
+    let mut w = world();
+    let knight = join(&mut w, ClassId::Knight, 0.0, 0.0, 0.0);
+    act(&mut w, knight, Action::Skill2);
+    run(&mut w, 1.0);
+    assert_eq!(bursts(&w.drain_events(), knight), [SkillRef::Class { class: ClassId::Knight, slot: 2 }]);
+
+    let mage = join(&mut w, ClassId::Mage, 40.0, 0.0, 0.0);
+    act(&mut w, mage, Action::Skill2);
+    run(&mut w, 1.0);
+    assert_eq!(bursts(&w.drain_events(), mage), [SkillRef::Class { class: ClassId::Mage, slot: 2 }]);
+}
+
+#[test]
+fn a_sprung_trap_names_the_snare_trap() {
+    let mut w = world();
+    let ranger = join(&mut w, ClassId::Ranger, 0.0, 0.0, 0.0);
+    act(&mut w, ranger, Action::Skill3);
+    run(&mut w, 0.3);
+    let (tx, tz) = w
+        .drain_events()
+        .into_iter()
+        .find_map(|e| match e {
+            Event::Deployed { kind: DeployableKind::Trap, x, z, .. } => Some((x, z)),
+            _ => None,
+        })
+        .expect("a trap");
+    join(&mut w, ClassId::Knight, tx, tz + 1.0, 0.0);
+    w.tick();
+    assert_eq!(bursts(&w.drain_events(), ranger), [SkillRef::Class { class: ClassId::Ranger, slot: 3 }]);
+}
+
+#[test]
+fn the_kit_tells_each_moves_area() {
+    let knight = World::kit_info(ClassId::Knight);
+    assert_eq!(knight[0].area, Some(Area::Arc { range: 3.0, half_angle: 0.96 }));
+    assert!(matches!(knight[1].area, Some(Area::Line { length, .. }) if length == 5.0));
+    assert_eq!(knight[2].area, Some(Area::Circle { radius: 3.6 }));
+    assert_eq!(knight[3].area, None, "Block covers no ground");
+    assert!(matches!(knight[4].area, Some(Area::Line { .. })), "the dodge");
+    assert_eq!(World::kit_info(ClassId::Mage)[0].area, None, "a shot covers no ground");
+}
