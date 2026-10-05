@@ -111,6 +111,8 @@ export class Situation {
       }
     }
 
+    // The fight that killed the player, or goes on over the body, is over once they rise.
+    if (me.dead) this.lastHit = Number.NEGATIVE_INFINITY;
     const fighting = now - this.lastHit < FIGHT_SECONDS;
     const intensity: Intensity = seen.tavern ? crowdLevel(players) : fighting ? 3 : danger ? 2 : 1;
     return { intensity, boss: this.boss !== null, dead: me.dead, victory };

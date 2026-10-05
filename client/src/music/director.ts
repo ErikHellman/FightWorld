@@ -28,14 +28,20 @@ export interface Actor {
 export class MusicDirector {
   private music: MusicOut;
   private map: AreaMap;
+  private onStage: (id: number) => boolean;
   private dwell = new AreaDwell();
   private situation = new Situation();
   /** When the player was last seen dead. */
   private deadAt = Number.NEGATIVE_INFINITY;
 
-  constructor(music: MusicOut, map: AreaMap) {
+  /**
+   * `onStage(id)` says whether someone is in the latest snapshot: the client keeps fighters it has
+   * never seen (at the origin) and ones gone out of view (where it last saw them), and neither counts.
+   */
+  constructor(music: MusicOut, map: AreaMap, onStage: (id: number) => boolean) {
     this.music = music;
     this.map = map;
+    this.onStage = onStage;
   }
 
   /** A hit somewhere; the player `myId` is at `at`; `now` in seconds. */
@@ -51,6 +57,7 @@ export class MusicDirector {
     const area = this.dwell.update(areaAt(this.map, at.x, at.z), now, now - this.deadAt <= RISE_SECONDS);
     const bodies: Body[] = [];
     for (const [id, a] of actors) {
+      if (id !== myId && !this.onStage(id)) continue;
       bodies.push({
         id,
         monster: a.info.body.type === "Monster" ? a.info.body.kind : null,

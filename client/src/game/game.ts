@@ -492,7 +492,8 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, sound: Soun
         statuses = new StatusFx(fx);
         ambience = new Ambience((id) => sound.bed(id));
         combatSound = new CombatSound(sound, stage);
-        music = new MusicDirector(sound.music, msg.world);
+        // Only fighters in the latest snapshot count: the rest stand where they were last seen, or at the origin.
+        music = new MusicDirector(sound.music, msg.world, (id) => id === myId || entities.get(id)?.view.object.visible === true);
         drops = new Drops(world.scene, world.heightAt, assets.props, () => items);
         hud = createHud(hudRoot, kit, maxResource);
         minimap = createMinimap(hudRoot, msg.world);

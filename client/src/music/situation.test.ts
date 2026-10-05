@@ -65,6 +65,15 @@ describe("Situation", () => {
     expect(s.update(seen(0, [...crowd(4), player(9, false), player(10, true, true)], { tavern: true })).intensity).toBe(2);
   });
 
+  it("rises calm: the fight that killed the player, or goes on over the body, is over", () => {
+    const s = new Situation();
+    s.hit({ attacker: 9, target: 1, x: 0, z: 0 }, ME, 0);
+    expect(s.update(seen(0, [], { me: { ...ME, dead: true } })).dead).toBe(true);
+    s.hit({ attacker: 9, target: 8, x: 3, z: 0 }, ME, 2);
+    s.update(seen(2.5, [], { me: { ...ME, dead: true } }));
+    expect(s.update(seen(5, [])).intensity).toBe(1);
+  });
+
   it("says whether the player is dead", () => {
     const s = new Situation();
     expect(s.update(seen(0, [], { me: { ...ME, dead: true } })).dead).toBe(true);
