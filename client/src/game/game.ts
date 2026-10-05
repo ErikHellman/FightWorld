@@ -1,6 +1,7 @@
 import type { Assets } from "../assets/load";
 import { Ambience } from "../audio/ambience";
 import { CombatSound } from "../audio/combat";
+import { BIG_STEP_RATE, BIG_STEP_SECONDS, Footsteps, STEP_RANGE, STEP_SECONDS, type SurfaceMap, stepSound } from "../audio/footsteps";
 import { drank, inventorySounds } from "../audio/interface";
 import type { Sound } from "../audio/sound";
 import { Connection } from "../net/connection";
@@ -17,6 +18,7 @@ import type { TavernData } from "../protocol/TavernData";
 import { burstShake, hitFeedback, healNumber, strongestShake, type DamageEvent } from "../feel/hits";
 import { browserStore, loadSettings, saveSettings, type Settings } from "../feel/settings";
 import { Shake } from "../feel/shake";
+import { MONSTER_SOUNDS } from "../feel/sounds";
 import { Drops } from "../render/drops";
 import { dodgeClip } from "../render/clips";
 import { Effects } from "../render/effects";
@@ -153,6 +155,9 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, sound: Soun
   /** Birds, crickets, rain, and the tavern's murmur and fire. */
   let ambience: Ambience | null = null;
   let combatSound: CombatSound | null = null;
+  const steps = new Footsteps();
+  /** What the ground is made of, once the world has arrived. */
+  let surfaces: SurfaceMap | null = null;
   /** The fighters as drawn, for the effects that follow them. */
   const stage: Stage = {
     get me() {
@@ -448,6 +453,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, sound: Soun
         env = moveEnvFromWorld(msg.world);
         world = createScene(canvas, msg.world, assets.props, assets.npc("Innkeeper"));
         tavern = msg.world.tavern;
+        surfaces = msg.world;
         day = msg.world.day;
         dayClock = new DayClock(day.dawn + day.day + day.dusk + day.night);
         dayClock.sync(sky.seconds, sky.heardAt);
@@ -526,6 +532,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, sound: Soun
         entities.delete(msg.id);
         combat?.forget(msg.id);
         combatSound?.forget(msg.id);
+        steps.forget(msg.id);
         statuses?.remove(msg.id);
         break;
       }
@@ -666,7 +673,8 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, sound: Soun
     me.x = p.x;
     me.z = p.z;
     if (!dead) me.view.object.rotation.y = Math.atan2(aim.x, aim.z);
-    me.view.setMoving(!dead && predictor.speedFactor > 0 && (move.x !== 0 || move.z !== 0));
+    const meMoving = !dead && predictor.speedFactor > 0 && (move.x !== 0 || move.z !== 0);
+    me.view.setMoving(meMoving);
     world.follow(p.x, p.z, shake.update(frameDt, now / 1000));
     sound.listen(p.x, p.z, world.yaw);
     const menuOpen = panel.open || shop.open || settingsPanel.open || chat.typing;
@@ -674,6 +682,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, sound: Soun
     hud?.setCaptured(input.captured || (input.device !== "keyboard" && !menuOpen), menuOpen);
 
     for (const [id, entity] of entities) {
+      let walking = id === myId && meMoving;
       if (id !== myId) {
         const s = entity.buffer.sample(now - INTERP_DELAY_MS);
         // Not in the latest snapshot means hidden from us (stealth).
@@ -683,11 +692,21 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, sound: Soun
           entity.z = s.z;
           entity.view.object.rotation.y = s.facing;
           entity.view.setMoving(s.moving);
+          walking = s.moving;
         }
       }
       const y = world.heightAt(entity.x, entity.z);
       entity.view.object.position.set(entity.x, y, entity.z);
       entity.view.setDead((entity.flags & FLAG_DEAD) !== 0);
+      const big = entity.info.body.type === "Monster" && MONSTER_SOUNDS[entity.info.body.kind].big;
+      const stepping = walking && entity.view.object.visible && (entity.flags & FLAG_DEAD) === 0;
+      if (steps.step(id, stepping, frameDt, big ? BIG_STEP_SECONDS : STEP_SECONDS) && surfaces && Math.hypot(entity.x - p.x, entity.z - p.z) <= STEP_RANGE) {
+        sound.play(stepSound(surfaces, entity.x, entity.z), {
+          at: { x: entity.x, z: entity.z },
+          mine: id === myId,
+          rate: big ? BIG_STEP_RATE : 1,
+        });
+      }
       statuses?.update(id, entity.view, entity.flags, frameDt, now / 1000);
       if (entity.view.object.visible) entity.view.update(frameDt);
       const plateAt = world.toScreen(entity.x, y + PLATE_HEIGHT, entity.z);
