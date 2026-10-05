@@ -1,3 +1,4 @@
+import { Bed } from "./bed";
 import { type Bus, type SoundId, busOf } from "./ids";
 
 /** Volume of the master and of each bus, 0 to 1. */
@@ -159,6 +160,11 @@ export class Mixer {
   /** The listener: the player at (x, z), the camera turned to `yaw`. */
   listen(x: number, z: number, yaw: number): void {
     this.listener = { x, z, yaw };
+  }
+
+  /** A looping ambience bed of `id` on the ambience bus, silent until given a level. */
+  bed(id: SoundId): Bed {
+    return new Bed(this.ctx, this.buses.ambience, () => this.buffers.pick(id, this.random));
   }
 
   /** Plays a variant of `id`, or nothing: before audio may start, too far to hear, no file, or no voice to spare. */

@@ -146,4 +146,15 @@ describe("Mixer", () => {
     expect(mixer.play("ui.chat")).toBeNull();
     expect(ctx.sources).toHaveLength(0);
   });
+
+  it("plays beds on the ambience bus", () => {
+    const { ctx, mixer } = setup();
+    mixer.setVolumes({ master: 1, effects: 0.2, ambience: 0.3, interface: 0.4 });
+    const bed = mixer.bed("amb.rain");
+    bed.setLevel(1);
+    bed.update();
+    const envelope = ctx.sources[0]!.connections[0] as FakeGain;
+    const level = envelope.connections[0] as FakeGain;
+    expect((level.connections[0] as FakeGain).gain.value).toBe(0.3);
+  });
 });
