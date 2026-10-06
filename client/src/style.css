@@ -85,6 +85,20 @@ button, input, select { font: inherit; }
 #menu a.provider { --face: var(--sky); --edge: var(--sky-edge); --text: var(--sky-ink); }
 .shop-leave { --face: var(--coral); --edge: var(--coral-edge); --text: var(--coral-ink); }
 #providers { display: flex; flex-direction: column; gap: 8px; }
+
+/* The sign-in pitch: what the game is and why it wants an account. */
+#signin { max-width: 420px; }
+#menu .features { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 15px; }
+#menu .features li { position: relative; padding-left: 22px; }
+#menu .features li::before {
+  content: ""; position: absolute; left: 2px; top: 0.4em; width: 10px; height: 10px; border-radius: 50%;
+  background: var(--sunny); border: 2px solid var(--outline); box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.6);
+}
+#menu .why {
+  background: var(--sand); border: 3px solid var(--sand-edge); border-radius: 14px; padding: 8px 12px; font-size: 14px;
+}
+#menu .why h2 { margin: 0 0 4px; font-size: 15px; font-weight: 700; }
+#menu .why p { text-align: left; font-weight: 400; }
 #error {
   align-self: center; color: var(--coral-ink); background: #ffe1dc; border: 2px solid var(--coral-edge); border-radius: 12px;
   padding: 4px 12px; margin-bottom: 10px !important; font-weight: 600;
