@@ -23,6 +23,8 @@ jobs:
       - uses: actions/checkout@v5
       - uses: superfly/flyctl-actions/setup-flyctl@master
       # The image is built on Fly's remote builder. --ha=false keeps the app on one Machine.
-      - run: flyctl deploy --remote-only --ha=false --image-label "${{ github.event.release.tag_name || github.sha }}"
+      # FIGHTWORLD_VERSION is the tag (or commit) the menus show; the Docker build has no .git to read it from.
+      - run: flyctl deploy --remote-only --ha=false --image-label "$VERSION" --build-arg "FIGHTWORLD_VERSION=$VERSION"
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+          VERSION: ${{ github.event.release.tag_name || github.sha }}
