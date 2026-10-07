@@ -10,7 +10,8 @@ export function buildBridges(world: WorldData, props: PropLibrary): THREE.Group 
     if (!template) continue;
     const copy = template.clone();
     copy.position.set(b.x, b.base, b.z);
-    copy.rotation.y = b.rot;
+    // The model's deck does not run along its own Z axis; model_rot lays it along rot.
+    copy.rotation.y = b.model_rot;
     copy.scale.setScalar(b.scale);
     group.add(copy);
   }

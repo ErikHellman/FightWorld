@@ -3,7 +3,7 @@ import type { Motion } from "../protocol/Motion";
 import type { SkillInfo } from "../protocol/SkillInfo";
 import type { TavernData } from "../protocol/TavernData";
 import type { WorldData } from "../protocol/WorldData";
-import { onBridge } from "../world/bridges";
+import { keepOffSides, onBridge } from "../world/bridges";
 import { distToCreeks } from "../world/math";
 import { inRoom, keepInside, passage } from "../world/tavern";
 
@@ -81,7 +81,8 @@ export function stepPosition(env: MoveEnv, pos: Vec2, dirX: number, dirZ: number
   const d = sanitizeDir(dirX, dirZ);
   const wading = distToCreeks(env.creeks, pos.x, pos.z) < env.wadeHalfWidth && !onBridge(env.bridges, pos.x, pos.z);
   const v = wading ? speed * env.wadeSpeedFactor : speed;
-  const p = resolve(env.colliders, pos.x + d.x * v * dt, pos.z + d.z * v * dt, env.playerRadius);
+  const hit = resolve(env.colliders, pos.x + d.x * v * dt, pos.z + d.z * v * dt, env.playerRadius);
+  const p = keepOffSides(env.bridges, pos.x, pos.z, hit.x, hit.z, env.playerRadius);
   if (inRoom(env.tavern, pos.x, pos.z)) return keepInside(env.tavern, p.x, p.z, env.playerRadius);
   const distance = Math.hypot(p.x, p.z);
   if (distance > env.radius) return { x: (p.x / distance) * env.radius, z: (p.z / distance) * env.radius };

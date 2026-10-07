@@ -1,6 +1,6 @@
 use fightworld_protocol::{Bridge, ModelDef, Placement, WorldData, ZoneInfo};
 
-use crate::bridges::{self, on_bridge};
+use crate::bridges::{self, keep_off_sides, on_bridge};
 use crate::clock::DAY_LENGTHS;
 use crate::collision::{Circle, ColliderGrid};
 use crate::creeks::{self, Creek, dist_to_creeks};
@@ -82,6 +82,7 @@ impl WorldMap {
         let (dx, dz) = sanitize_dir(dir_x, dir_z);
         let speed = if self.in_creek(x, z) { speed * WADE_SPEED_FACTOR } else { speed };
         let (nx, nz) = self.colliders.resolve(x + dx * speed * dt, z + dz * speed * dt, radius);
+        let (nx, nz) = keep_off_sides(&self.bridges, x, z, nx, nz, radius);
         // The room's walls hold whoever is in it; the world circle holds everyone else.
         if tavern::in_room(x, z) {
             return tavern::keep_inside(nx, nz, radius);

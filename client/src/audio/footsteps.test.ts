@@ -41,7 +41,7 @@ describe("Footsteps", () => {
 
 describe("surfaceAt", () => {
   // A bridge along X over a creek that runs along Z.
-  const bridge: Bridge = { model: 0, x: 0, z: 20, rot: Math.PI / 2, scale: 1, half_length: 6, half_width: 2, base: 0, rise: 0.5 };
+  const bridge: Bridge = { model: 0, x: 0, z: 20, rot: Math.PI / 2, model_rot: 1.047, scale: 1, half_length: 6, half_width: 2, base: 0, rise: 0.5 };
   const MAP: SurfaceMap = { tavern: TAVERN, bridges: [bridge], creeks: [[[0, -100], [0, 100]]], wade_half_width: 2 };
 
   it("hears boards in the tavern, stone on a bridge, water in a creek and grass elsewhere", () => {

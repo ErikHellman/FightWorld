@@ -670,8 +670,8 @@ pub struct TavernData {
     pub innkeeper_facing: f32,
 }
 
-/// A bridge over a creek: a rectangle lying along `rot` in which nobody wades, and whose deck
-/// rises from `base` at both ends to `base + rise` over the water.
+/// A bridge over a creek: its deck is a rectangle lying along `rot` in which nobody wades, which
+/// rises from `base` at both ends to `base + rise` over the water, and whose sides nobody crosses.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct Bridge {
@@ -679,10 +679,14 @@ pub struct Bridge {
     pub model: u16,
     pub x: f32,
     pub z: f32,
-    /// The way it runs; 0 is along +Z.
+    /// The way the deck runs; 0 is along +Z.
     pub rot: f32,
+    /// The rotation to draw the model with. Its deck need not run along its own Z axis.
+    pub model_rot: f32,
     pub scale: f32,
+    /// Half the length of the deck, from its middle to where it meets the ground.
     pub half_length: f32,
+    /// Half the width of the deck between its kerbs.
     pub half_width: f32,
     /// Height of the ground at its ends.
     pub base: f32,
@@ -934,11 +938,12 @@ mod tests {
                 x: 1.0,
                 z: 2.0,
                 rot: 0.5,
+                model_rot: -0.02,
                 scale: 6.0,
-                half_length: 5.8,
-                half_width: 3.4,
+                half_length: 5.4,
+                half_width: 0.7,
                 base: 1.0,
-                rise: 1.5,
+                rise: 1.2,
             }],
             day: DayLengths { dawn: 180.0, day: 720.0, dusk: 180.0, night: 360.0 },
             zones: vec![ZoneInfo { kind: ZoneKind::Village, x: 0.0, z: 0.0, radius: 40.0 }],
