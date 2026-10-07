@@ -1,0 +1,28 @@
+# Deploys to Fly.io when a GitHub release is published, or by hand from the Actions tab.
+# Each deploy restarts the server: everyone online is saved and disconnected, and the world
+# starts over, so publish releases when nobody is playing.
+#
+# Needs the repository secret FLY_API_TOKEN; see "Deploy from GitHub" in README.md.
+name: Release
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+# Never run two deploys at once, and never cancel one halfway.
+concurrency:
+  group: fly-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v5
+      - uses: superfly/flyctl-actions/setup-flyctl@master
+      # The image is built on Fly's remote builder. --ha=false keeps the app on one Machine.
+      - run: flyctl deploy --remote-only --ha=false --image-label "${{ github.event.release.tag_name || github.sha }}"
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
