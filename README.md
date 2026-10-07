@@ -84,6 +84,24 @@ The whole world runs in a single server process, so the app must run on exactly 
 
 Later deploys are just `fly deploy`. Each one restarts the server: everyone online is saved and disconnected, and the world starts over, so deploy when nobody is playing. If `fly status` ever shows more than one Machine, run `fly scale count 1`.
 
+### Deploy from GitHub
+
+`.github/workflows/release.yml` runs `fly deploy` each time a GitHub release is published, and can also be started by hand from the Actions tab. It needs a deploy token for the app, stored as the `FLY_API_TOKEN` secret of the `production` environment. Do the steps above once by hand first. The app's own secrets (`DATABASE_URL`, sign-in providers) stay in Fly and are not needed in GitHub.
+
+```bash
+gh api -X PUT repos/{owner}/{repo}/environments/production
+```
+
+```bash
+fly tokens create deploy -a <app> -n github-actions -x 8760h | gh secret set FLY_API_TOKEN --env production
+```
+
+The token lasts a year; run the same command again to replace it. To release, tag and publish:
+
+```bash
+gh release create v0.1.0 --generate-notes
+```
+
 Things to know:
 
 - **Idle stop.** When nobody has been connected for a few minutes, Fly stops the Machine, and it starts again on the next visit after a few seconds. Characters are saved on the way down; the monsters and anything on the ground start over. To keep the world running, set `auto_stop_machines = "off"` and `auto_start_machines = false` in `fly.toml`.
