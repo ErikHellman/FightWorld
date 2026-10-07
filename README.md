@@ -38,11 +38,15 @@ A provider shows on the sign-in screen only when both of its values are set. Aft
 1. In the [Google Cloud console](https://console.cloud.google.com/) create a project, then set up its **OAuth consent screen** for **External** users. While the app is in testing, add each player's Google account as a test user, or publish the app.
 2. Under **Credentials → Create credentials → OAuth client ID**, choose **Web application** and add `<PUBLIC_URL>/auth/google/callback` as an authorised redirect URI.
 3. Put the client ID and secret in `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`.
+4. Optionally, upload `client/public/brand/oauth-logo.png` as the app logo under **Branding**. Google may ask to verify the app before it shows a logo to users outside the test list.
 
 ### GitHub sign-in
 
 1. Under **GitHub → Settings → Developer settings → OAuth Apps → New OAuth App**, set the homepage URL to `PUBLIC_URL` and the authorization callback URL to `<PUBLIC_URL>/auth/github/callback`.
 2. Generate a client secret, then put the client ID and secret in `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET`.
+3. Optionally, upload `client/public/brand/oauth-logo.png` as the app logo.
+
+The logo artwork is in `client/public/brand`: the `.svg` files are the masters, `logo-small.svg` is the shield-only version for 16 px, and `logo-wordmark.svg` adds the name.
 
 ## Deploy to Fly.io
 
