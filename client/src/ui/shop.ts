@@ -8,6 +8,7 @@ import { button, itemCell, panelHeader, wareRow } from "./cells";
 import { BAG_COLUMNS, moveSelection, rowsOf } from "./grid";
 import type { ItemIcons } from "./itemIcons";
 import { buyable, forSale } from "./items";
+import { versionTag } from "./version";
 
 export interface ShopPanel {
   render(view: InventoryView, items: ItemInfo[], cls: ClassId): void;
@@ -82,7 +83,7 @@ export function createShopPanel(root: HTMLElement, send: (msg: ClientMsg) => voi
       leave.onclick = () => send({ type: "LeaveGame" });
       help = document.createElement("p");
       help.textContent = shopHelp(device);
-      panel.append(help);
+      panel.append(help, versionTag());
       buttons = [...waresButtons, ...sellCells, leave];
       rows = [...waresButtons.map(() => 1), ...rowsOf(sellCells.length, BAG_COLUMNS), 1];
       highlight();
