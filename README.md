@@ -77,12 +77,14 @@ The whole world runs in a single server process, so the app must run on exactly 
 5. Deploy. `--ha=false` stops Fly creating a second Machine on the first deploy.
 
    ```bash
-   fly deploy --ha=false
+   fly deploy --ha=false --build-arg FIGHTWORLD_VERSION=$(git describe --always --dirty)
    ```
+
+   The build arg names the commit in the version line at the foot of every menu and panel. Without it the line still shows when the build was made.
 
 6. Run `fly logs` and look for `database=true` and your providers in the startup line, then `fly open`.
 
-Later deploys are just `fly deploy`. Each one restarts the server: everyone online is saved and disconnected, and the world starts over, so deploy when nobody is playing. If `fly status` ever shows more than one Machine, run `fly scale count 1`.
+Later deploys are just `fly deploy --build-arg FIGHTWORLD_VERSION=$(git describe --always --dirty)`. Each one restarts the server: everyone online is saved and disconnected, and the world starts over, so deploy when nobody is playing. If `fly status` ever shows more than one Machine, run `fly scale count 1`.
 
 Things to know:
 

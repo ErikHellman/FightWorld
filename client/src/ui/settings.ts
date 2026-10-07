@@ -2,6 +2,7 @@ import type { Volumes } from "../audio/mixer";
 import { type Settings, stepVolume } from "../feel/settings";
 import type { Device, Dir } from "../game/gamepad";
 import { settingsHelp } from "./bindings";
+import { versionTag } from "./version";
 
 export interface SettingsPanel {
   readonly open: boolean;
@@ -91,7 +92,7 @@ export function createSettingsPanel(
     rows.push({ el: row, tick: () => set(!settings[key]) });
   }
   const help = document.createElement("p");
-  panel.append(help);
+  panel.append(help, versionTag());
   root.append(panel);
 
   let device: Device = "keyboard";

@@ -336,3 +336,8 @@ button, input, select { font: inherit; }
   #menu, .inv-panel, .hud-died, .pad-focus, .selected { animation: none !important; }
   #menu button, #menu a.provider, .shop-leave, .inv-cell, .shop-ware, .hud-bar i { transition: none; }
 }
+
+/* Which build is running, at the foot of the menu and each panel. */
+#menu p.version, .inv-panel p.version, .settings-panel p.version {
+  margin: 10px 0 0; font-size: 11px; font-weight: 500; color: #a08a6a; text-align: center; user-select: text;
+}

@@ -9,6 +9,7 @@ import { itemCell, panelHeader } from "./cells";
 import { INVENTORY_ROWS, WORN_CELLS, moveSelection } from "./grid";
 import type { ItemIcons } from "./itemIcons";
 import { slotAction } from "./items";
+import { versionTag } from "./version";
 
 export interface InventoryPanel {
   render(view: InventoryView, items: ItemInfo[], cls: ClassId): void;
@@ -103,7 +104,7 @@ export function createInventoryPanel(root: HTMLElement, send: (msg: ClientMsg) =
       });
       help = document.createElement("p");
       help.textContent = inventoryHelp(device);
-      panel.append(help);
+      panel.append(help, versionTag());
       highlight();
     },
     toggle: () => {

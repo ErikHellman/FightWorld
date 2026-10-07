@@ -5,6 +5,8 @@ RUN npm ci
 COPY client/ ./
 # The client tests type-check against collision vectors shared with the Rust tests.
 COPY crates/game/tests/fixtures /app/crates/game/tests/fixtures
+# The commit shown in the menus; .git is not copied, so the deploy passes it in.
+ARG FIGHTWORLD_VERSION
 RUN npm run build
 
 FROM rust:1.95-slim-trixie AS server

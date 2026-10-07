@@ -11,6 +11,7 @@ import type { Me } from "./protocol/Me";
 import { authErrorMessage } from "./ui/messages";
 import { padMenu } from "./ui/padMenu";
 import { type Preview, createPreview } from "./ui/preview";
+import { versionTag } from "./ui/version";
 
 const CLASSES: ClassId[] = ["Knight", "Barbarian", "Rogue", "Ranger", "Engineer", "Mage", "Druid"];
 
@@ -26,6 +27,8 @@ const headgear = $<HTMLInputElement>("headgear");
 const back = $<HTMLInputElement>("back");
 const createForm = $<HTMLFormElement>("create-form");
 const cancelCreate = $<HTMLButtonElement>("cancel-create");
+
+menu.append(versionTag());
 
 const assets = loadAssets();
 // The settings the game saves; sound starts with the first click or key press.
