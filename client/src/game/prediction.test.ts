@@ -63,12 +63,24 @@ describe("stepPosition", () => {
   });
 
   it("nobody wades on a bridge", () => {
-    const bridge = { model: 0, x: 0, z: 0, rot: Math.PI / 2, scale: 6, half_length: 6, half_width: 3, base: 0, rise: 1.5 };
+    const bridge = { model: 0, x: 0, z: 0, rot: Math.PI / 2, model_rot: 1.047, scale: 6, half_length: 6, half_width: 3, base: 0, rise: 1.5 };
     const env = field(100, { creeks: [[[0, -50], [0, 50]]], bridges: [bridge] });
     const onDeck = stepPosition(env, { x: 1, z: 0 }, 1, 0, 7, 0.05);
     expect(onDeck.x - 1).toBeCloseTo(0.35);
     const beside = stepPosition(env, { x: 1, z: 4 }, 1, 0, 7, 0.05);
     expect(beside.x - 1).toBeCloseTo(7 * 0.05 * 0.55);
+  });
+
+  it("the kerb of a bridge stops a step over its side", () => {
+    const bridge = { model: 0, x: 0, z: 0, rot: Math.PI / 2, model_rot: 1.047, scale: 6, half_length: 6, half_width: 3, base: 0, rise: 1.5 };
+    const env = field(100, { creeks: [[[0, -50], [0, 50]]], bridges: [bridge] });
+    // Sideways on the deck: the step is cut short at the kerb.
+    const kerb = stepPosition(env, { x: 1, z: -2.9 }, 0, -1, 7, 0.05);
+    expect(kerb.x).toBeCloseTo(1);
+    expect(kerb.z).toBeCloseTo(-3);
+    // Wading toward the bridge: the body meets its side.
+    const side = stepPosition(env, { x: 1, z: 3.6 }, 0, -1, 7, 0.05);
+    expect(side.z).toBeCloseTo(3.5);
   });
 });
 

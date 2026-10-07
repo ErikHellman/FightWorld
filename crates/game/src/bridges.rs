@@ -1,5 +1,7 @@
-//! Bridges over the creeks. A bridge is a rectangle in which nobody wades; its deck is only a
-//! matter of height, which the client draws.
+//! Bridges over the creeks. A bridge's deck is a rectangle in which nobody wades, whose sides
+//! nobody crosses; its height is the client's business.
+
+use std::f32::consts::FRAC_PI_6;
 
 use fightworld_protocol::Bridge;
 
@@ -9,12 +11,16 @@ use crate::terrain::{CREEK_OUTER, Heightmap};
 use crate::zones::{VILLAGE, ZONES};
 
 pub const BRIDGE_MODEL: &str = "building_bridge_A";
-/// The model at size 1 runs this far along +Z and -Z from its middle.
-const MODEL_HALF_LENGTH: f32 = 0.962;
-/// Half the width of the deck between its edges, at size 1.
-const MODEL_HALF_WIDTH: f32 = 0.33;
+// The deck of the hexagon-pack bridge joins two edges of a hexagon, so it runs diagonally through
+// the model, 30 degrees off its Z axis. The figures below were read off the model's mesh.
+/// The way the deck runs through the model at rest, measured as a `Bridge::rot`.
+const MODEL_DECK_YAW: f32 = FRAC_PI_6;
+/// The deck at size 1 runs this far from its middle to where it meets the ground.
+const MODEL_HALF_LENGTH: f32 = 0.9;
+/// Half the width of the deck between its kerbs, at size 1.
+const MODEL_HALF_WIDTH: f32 = 0.1125;
 /// How far the middle of the deck stands above its ends, at size 1.
-const MODEL_RISE: f32 = 0.15;
+const MODEL_RISE: f32 = 0.2;
 /// Nothing is placed this close to a bridge's ends, so the way on and off is open.
 pub const BRIDGE_CLEARANCE: f32 = 3.0;
 /// Bridges keep this far inside the world's edge, clear of the forest.
@@ -25,6 +31,12 @@ fn local(b: &Bridge, x: f32, z: f32) -> (f32, f32) {
     let (dx, dz) = (b.rot.sin(), b.rot.cos());
     let (px, pz) = (x - b.x, z - b.z);
     (px * dx + pz * dz, px * dz - pz * dx)
+}
+
+/// The point `along` a bridge from its middle and `across` to its side.
+fn world(b: &Bridge, along: f32, across: f32) -> (f32, f32) {
+    let (dx, dz) = (b.rot.sin(), b.rot.cos());
+    (b.x + along * dx + across * dz, b.z + along * dz - across * dx)
 }
 
 fn covers(b: &Bridge, x: f32, z: f32) -> bool {
@@ -43,6 +55,28 @@ pub fn height_on(bridges: &[Bridge], x: f32, z: f32) -> Option<f32> {
     let t = local(b, x, z).0 / b.half_length;
     // Nearly level over the water, falling away to the banks.
     Some(b.base + b.rise * (1.0 - t.powi(4)))
+}
+
+/// Where a body of radius `r` moving from (x, z) to (nx, nz) ends up, kept off the sides of every
+/// bridge: whoever is on a deck, or in line with it, stays between its kerbs, and whoever is
+/// beside it stops against its side. The ends are open. Mirrored by `keepOffSides` in
+/// client/src/world/bridges.ts.
+pub fn keep_off_sides(bridges: &[Bridge], x: f32, z: f32, nx: f32, nz: f32, r: f32) -> (f32, f32) {
+    for b in bridges {
+        let (along, across) = local(b, nx, nz);
+        if along.abs() >= b.half_length {
+            continue;
+        }
+        let was = local(b, x, z).1;
+        if was.abs() <= b.half_width {
+            if across.abs() > b.half_width {
+                return world(b, along, b.half_width.copysign(across));
+            }
+        } else if across.abs() < b.half_width + r {
+            return world(b, along, (b.half_width + r).copysign(was));
+        }
+    }
+    (nx, nz)
 }
 
 /// Whether a circle of radius `r` at (x, z) would crowd a bridge or the way onto it.
@@ -84,11 +118,13 @@ pub fn place(creeks: &[Creek], terrain: &Heightmap, radius: f32) -> Vec<Bridge> 
                 return None;
             }
             let base = ends.iter().map(|&(ex, ez)| terrain.height_at(ex, ez)).fold(f32::NEG_INFINITY, f32::max);
+            let rot = nx.atan2(nz);
             Some(Bridge {
                 model,
                 x,
                 z,
-                rot: nx.atan2(nz),
+                rot,
+                model_rot: rot - MODEL_DECK_YAW,
                 scale,
                 half_length,
                 half_width: MODEL_HALF_WIDTH * scale,
