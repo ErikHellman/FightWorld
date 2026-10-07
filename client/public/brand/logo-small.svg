@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
+  <title>FightWorld</title>
+  <!-- The mark reduced to its shield for 16 px favicons, where the swords would blur. Edges sit on the 16 px grid. -->
+  <defs>
+    <path id="shield" d="M8 5 H24 Q27 5 27 8 V15 C27 21 22.5 25 16 28 C9.5 25 5 21 5 15 V8 Q5 5 8 5 Z" />
+    <clipPath id="clip"><use href="#shield" /></clipPath>
+  </defs>
+  <use href="#shield" fill="#ffd23f" />
+  <rect x="0" y="14" width="32" height="4" fill="#ff9a8b" clip-path="url(#clip)" />
+  <use href="#shield" fill="none" stroke="#5b3a24" stroke-width="2" stroke-linejoin="round" />
+</svg>
