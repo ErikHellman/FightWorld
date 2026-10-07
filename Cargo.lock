@@ -450,7 +450,7 @@ dependencies = [
 
 [[package]]
 name = "fightworld-game"
-version = "0.1.0"
+version = "0.2.1"
 dependencies = [
  "fightworld-protocol",
  "serde_json",
@@ -458,7 +458,7 @@ dependencies = [
 
 [[package]]
 name = "fightworld-protocol"
-version = "0.1.0"
+version = "0.2.1"
 dependencies = [
  "rmp-serde",
  "serde",
@@ -469,7 +469,7 @@ dependencies = [
 
 [[package]]
 name = "fightworld-server"
-version = "0.1.0"
+version = "0.2.1"
 dependencies = [
  "axum",
  "base64 0.23.1",
