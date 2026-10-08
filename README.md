@@ -105,7 +105,7 @@ fly tokens create deploy -a <app> -n github-actions -x 8760h | gh secret set FLY
 The token lasts a year; run the same command again to replace it. To release, set `version` in `Cargo.toml` to the new number (and run `cargo update --workspace` so `Cargo.lock` follows), merge that to `main`, then tag and publish:
 
 ```bash
-gh release create v0.2.1 --generate-notes
+gh release create v0.2.2 --generate-notes
 ```
 
 Things to know:
