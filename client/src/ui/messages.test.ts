@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { authErrorMessage } from "./messages";
+import { authErrorMessage, authNoticeMessage } from "./messages";
 
 describe("authErrorMessage", () => {
   it("is empty when there is no error", () => {
@@ -18,5 +18,18 @@ describe("authErrorMessage", () => {
     const message = authErrorMessage("<img src=x onerror=alert(1)>");
     expect(message).not.toContain("<");
     expect(message.length).toBeGreaterThan(0);
+  });
+});
+
+describe("authNoticeMessage", () => {
+  it("explains what happened to a guest who signed in", () => {
+    expect(authNoticeMessage("linked")).toMatch(/saved/i);
+    expect(authNoticeMessage("existing")).toMatch(/guest character/i);
+  });
+
+  it("says nothing for a missing or unknown code", () => {
+    expect(authNoticeMessage(null)).toBe("");
+    expect(authNoticeMessage("<b>hi</b>")).toBe("");
+    expect(authNoticeMessage("toString")).toBe("");
   });
 });

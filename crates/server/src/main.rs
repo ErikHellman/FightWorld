@@ -11,13 +11,16 @@ async fn main() {
     let config = Config::from_env();
     let providers: Vec<&str> = config.providers.iter().map(|p| p.id.as_str()).collect();
     tracing::info!(
-        "dev_login={}, world_seed={:?}, database={}, public_url={}, providers={providers:?}, admins={}, pvp={:?}",
+        "dev_login={}, guest_play={}, world_seed={:?}, database={}, public_url={}, providers={providers:?}, admins={}, \
+         pvp={:?}, client_ip_header={:?}",
         config.dev_login,
+        config.guest_play,
         config.world_seed,
         config.database_url.is_some(),
         config.public_url,
         config.admins.len(),
-        config.pvp
+        config.pvp,
+        config.client_ip_header
     );
     if !config.static_dir.join("index.html").is_file() {
         // Without the client every page is a 404, which looks like a broken server.
@@ -41,7 +44,11 @@ async fn main() {
     let addr = SocketAddr::from(([0, 0, 0, 0], port));
     let listener = tokio::net::TcpListener::bind(addr).await.expect("bind port");
     tracing::info!("listening on {addr}");
-    axum::serve(listener, router).with_graceful_shutdown(shutdown_signal()).await.expect("server error");
+    // The connection's address counts guest sign-ups when no proxy header names the player's.
+    axum::serve(listener, router.into_make_service_with_connect_info::<SocketAddr>())
+        .with_graceful_shutdown(shutdown_signal())
+        .await
+        .expect("server error");
 
     let (reply, saved) = tokio::sync::oneshot::channel();
     if game.send(Command::SaveAll { reply }).await.is_ok() {

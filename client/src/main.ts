@@ -1,4 +1,4 @@
-import { devLogin, fetchMe, fetchProviders, logout, saveCharacter } from "./api";
+import { devLogin, fetchMe, fetchProviders, guestLogin, logout, saveCharacter } from "./api";
 import { loadAssets } from "./assets/load";
 import { createSound } from "./audio/sound";
 import { browserStore, loadSettings } from "./feel/settings";
@@ -8,7 +8,8 @@ import type { Character } from "./protocol/Character";
 import type { ClassId } from "./protocol/ClassId";
 import type { Gender } from "./protocol/Gender";
 import type { Me } from "./protocol/Me";
-import { authErrorMessage } from "./ui/messages";
+import type { ProviderInfo } from "./protocol/ProviderInfo";
+import { authErrorMessage, authNoticeMessage } from "./ui/messages";
 import { padMenu } from "./ui/padMenu";
 import { type Preview, createPreview } from "./ui/preview";
 import { versionTag } from "./ui/version";
@@ -18,6 +19,7 @@ const CLASSES: ClassId[] = ["Knight", "Barbarian", "Rogue", "Ranger", "Engineer"
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const menu = $("menu");
 const error = $("error");
+const notice = $("notice");
 const sections = { signin: $("signin"), create: $("create"), lobby: $("lobby") };
 const canvas = $<HTMLCanvasElement>("game");
 const nameInput = $<HTMLInputElement>("name");
@@ -62,6 +64,7 @@ function fail(err: unknown): void {
 /** Runs a UI action, showing whatever goes wrong instead of failing silently. */
 async function attempt(action: () => Promise<void>): Promise<void> {
   error.textContent = "";
+  notice.textContent = "";
   try {
     await action();
   } catch (err) {
@@ -79,19 +82,25 @@ function formAppearance(): Appearance {
   };
 }
 
-async function showSignIn(): Promise<void> {
-  show("signin");
-  const providers = await fetchProviders();
-  const list = $("providers");
+/** Fills `list` with a link for each OAuth provider and returns the links. */
+function providerLinks(list: HTMLElement, providers: ProviderInfo[]): HTMLAnchorElement[] {
   list.replaceChildren();
   for (const provider of providers) {
-    if (provider.id === "dev") continue;
+    if (provider.id === "dev" || provider.id === "guest") continue;
     const link = document.createElement("a");
     link.className = "provider";
     link.href = `/auth/${encodeURIComponent(provider.id)}/login`;
     link.textContent = `Sign in with ${provider.name}`;
     list.append(link);
   }
+  return [...list.querySelectorAll("a")];
+}
+
+async function showSignIn(): Promise<void> {
+  show("signin");
+  const providers = await fetchProviders();
+  providerLinks($("providers"), providers);
+  $("guest").hidden = !providers.some((p) => p.id === "guest");
   $("dev").hidden = !providers.some((p) => p.id === "dev");
   if (providers.length === 0) fail("No sign-in method is configured on this server.");
 }
@@ -113,18 +122,25 @@ async function showCreate(existing: Character | null): Promise<void> {
   preview.show(formAppearance());
 }
 
-function showLobby(me: Me): void {
+async function showLobby(me: Me): Promise<void> {
   show("lobby");
   const c = me.character!;
-  $("who").textContent = `${c.name} the ${c.appearance.class}, signed in as ${me.display_name}.`;
-  stopPad = padMenu([$("play"), $("reroll"), $("signout")]);
+  const guest = me.provider === "guest";
+  $("who").textContent = guest
+    ? `${c.name} the ${c.appearance.class}, playing as a guest.`
+    : `${c.name} the ${c.appearance.class}, signed in as ${me.display_name}.`;
+  // A guest is offered the sign-in that keeps their character: signing in from this session
+  // moves the character onto the account.
+  const links = guest ? providerLinks($("keep-providers"), await fetchProviders()) : [];
+  $("keep").hidden = links.length === 0;
+  stopPad = padMenu([$("play"), $("reroll"), $("signout"), ...links]);
 }
 
 async function refresh(): Promise<void> {
   current = await fetchMe();
   if (!current) await showSignIn();
   else if (!current.character) await showCreate(null);
-  else showLobby(current);
+  else await showLobby(current);
 }
 
 createForm.addEventListener("input", () => preview?.show(formAppearance()));
@@ -150,14 +166,28 @@ $("dev").addEventListener("submit", (e) => {
   });
 });
 
-$("reroll").addEventListener("click", () => void attempt(() => showCreate(current?.character ?? null)));
-
-$("signout").addEventListener("click", () =>
+$("guest-play").addEventListener("click", () =>
   void attempt(async () => {
-    await logout();
+    await guestLogin();
     await refresh();
   }),
 );
+
+$("reroll").addEventListener("click", () => void attempt(() => showCreate(current?.character ?? null)));
+
+$("signout").addEventListener("click", () => {
+  const c = current?.character;
+  if (
+    current?.provider === "guest" &&
+    c &&
+    !confirm(`You are playing as a guest: signing out loses ${c.name} for good. Sign out anyway?`)
+  )
+    return;
+  void attempt(async () => {
+    await logout();
+    await refresh();
+  });
+});
 
 $("play").addEventListener("click", () =>
   void attempt(async () => {
@@ -176,8 +206,10 @@ $("play").addEventListener("click", () =>
 
 const params = new URLSearchParams(location.search);
 const authError = authErrorMessage(params.get("auth_error"));
-if (params.has("auth_error")) history.replaceState(null, "", location.pathname);
+const authNotice = authNoticeMessage(params.get("auth_notice"));
+if (params.has("auth_error") || params.has("auth_notice")) history.replaceState(null, "", location.pathname);
 void attempt(async () => {
   await refresh();
   if (authError) fail(authError);
+  notice.textContent = authNotice;
 });

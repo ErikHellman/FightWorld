@@ -12,7 +12,8 @@ pub async fn start(config: Config) -> TestServer {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     let router = fightworld_server::app(config).await.unwrap();
-    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    let service = router.into_make_service_with_connect_info::<std::net::SocketAddr>();
+    tokio::spawn(async move { axum::serve(listener, service).await.unwrap() });
     TestServer { http: format!("http://{addr}"), ws: format!("ws://{addr}/ws") }
 }
 
@@ -43,6 +44,15 @@ pub async fn dev_login(server: &TestServer, name: &str) -> String {
         .unwrap();
     assert_eq!(response.status(), 204);
     cookie_from(&response, "fw_session").expect("session cookie")
+}
+
+/// Asks for a guest account, as if from `forwarded_for` when given.
+pub async fn guest_login(server: &TestServer, forwarded_for: Option<&str>) -> reqwest::Response {
+    let mut request = client().post(format!("{}/auth/guest", server.http));
+    if let Some(address) = forwarded_for {
+        request = request.header("x-forwarded-for", address);
+    }
+    request.send().await.unwrap()
 }
 
 pub fn character(name: &str, class: ClassId) -> Character {
