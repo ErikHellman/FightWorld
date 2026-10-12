@@ -18,6 +18,7 @@ import { DEFAULT_KEYS, type KeyAction, type KeyBindings, MOVES, actionFor, copyK
 import { MovementHold } from "./movementHold";
 import { toWorld } from "./orbit";
 import type { Vec2 } from "./prediction";
+import { type StickView, type TouchButton, TouchSticks, touchOnly, touchPress } from "./touch";
 
 /** Requests the game answers outside the input step. */
 export type GameCommand =
@@ -70,6 +71,8 @@ const PAD_COMMANDS: [number, GameCommand][] = [
   [PAD.WorldLog, "WorldLog"],
 ];
 const NO_MOVE: Vec2 = { x: 0, z: 0 };
+/** Browsers follow a tap with mouse events for old pages; those within this many milliseconds are not the mouse. */
+const TOUCH_MOUSE_MS = 1000;
 
 export class Input {
   private down = new Set<string>();
@@ -83,32 +86,35 @@ export class Input {
   /** The last lock request answered with a promise, which reports refusals itself. */
   private promised = false;
   private turn = { dx: 0, dy: 0 };
-  private mouseAttack = false;
-  private padAttack = false;
+  /** Whatever holds the attack down: the mouse button, the pad's trigger or the on-screen button. */
+  private attackers = new Set<"mouse" | "pad" | "touch">();
   /** The left stick, past its dead zone, in screen space like the keys. */
   private padMove: Vec2 = NO_MOVE;
   private edges = new ButtonEdges();
   private stickDir = new StickDir();
+  /** The fingers on the world: a stick on the left half, the camera on the right. */
+  private sticks = new TouchSticks();
+  /** When a finger last touched the screen, to tell the mouse events browsers make up after a tap. */
+  private touchedAt = -Infinity;
   /** What the player last played with. */
   device: Device;
-  /** While a menu is open, the pad drives it instead of the character. */
-  menuOpen = false;
+  private menuNow = false;
   /** While the player types in the chat, the keyboard is theirs, not the game's. */
   private typingNow = false;
   /** Which key does what, from the settings. */
   private bound: KeyBindings = copyKeys(DEFAULT_KEYS);
-  /** Called once per press of a command's key (F, I, 1, 2, L and so on, as bound), or the pad buttons for them. */
+  /** Called once per press of a command's key (F, I, 1, 2, L and so on, as bound), or the pad or on-screen buttons for them. */
   onCommand: (command: GameCommand) => void = () => {};
   /** Called for each pad press while a menu is open. */
   onMenu: (command: MenuCommand) => void = () => {};
-  /** Called when the player switches between keyboard and mouse and a pad, or between pads. */
+  /** Called when the player switches between keyboard and mouse, a touch screen and a pad, or between pads. */
   onDeviceChange: (device: Device) => void = () => {};
-  /** Called when a click on the game takes the mouse back, before it is captured. */
+  /** Called when a click on the game takes the mouse back, before it is captured, or a tap on it leaves a menu or the chat. */
   onCaptureClick: () => void = () => {};
 
   constructor(private canvas: HTMLCanvasElement) {
     const pad = readPad();
-    this.device = pad ? padFamily(pad.id) : "keyboard";
+    this.device = pad ? padFamily(pad.id) : touchOnly() ? "touch" : "keyboard";
     const signal = this.listeners.signal;
     window.addEventListener("keydown", (e) => this.typingNow || this.down.add(e.code), { signal });
     window.addEventListener("keyup", (e) => this.down.delete(e.code), { signal });
@@ -117,6 +123,7 @@ export class Input {
       () => {
         this.down.clear();
         this.forgetPad();
+        this.forgetTouch();
         this.release();
       },
       { signal },
@@ -171,7 +178,7 @@ export class Input {
     window.addEventListener(
       "mousemove",
       (e) => {
-        if (!this.held) return;
+        if (!this.held || this.fromTouch()) return;
         if (e.movementX !== 0 || e.movementY !== 0) this.use("keyboard");
         this.turn.dx += e.movementX;
         this.turn.dy += e.movementY;
@@ -181,6 +188,7 @@ export class Input {
     canvas.addEventListener(
       "mousedown",
       (e) => {
+        if (this.fromTouch()) return;
         this.use("keyboard");
         if (!this.held) {
           // The click that takes the mouse back does not also attack.
@@ -194,6 +202,77 @@ export class Input {
     );
     window.addEventListener("mouseup", (e) => e.button === 0 && this.attack("mouse", false), { signal });
     canvas.addEventListener("contextmenu", (e) => e.preventDefault(), { signal });
+
+    // Any finger anywhere, on the world or on a button, makes this a touch screen.
+    window.addEventListener(
+      "pointerdown",
+      (e) => {
+        if (e.pointerType !== "touch") return;
+        this.touchedAt = performance.now();
+        this.release();
+        this.use("touch");
+      },
+      { capture: true, signal },
+    );
+    canvas.addEventListener(
+      "pointerdown",
+      (e) => {
+        if (e.pointerType !== "touch") return;
+        // No made-up mouse events, which would take the mouse and attack.
+        e.preventDefault();
+        // A tap on the world leaves the menus and the chat, as a click does.
+        if (this.menuNow || this.typingNow) {
+          this.onCaptureClick();
+          return;
+        }
+        if (this.sticks.down(e.pointerId, { x: e.clientX, y: e.clientY }, canvas.clientWidth) === null) return;
+        // The finger keeps steering when it slides over a button or off the canvas.
+        try {
+          canvas.setPointerCapture(e.pointerId);
+        } catch {
+          // Already gone; its pointerup still lets go.
+        }
+      },
+      { signal },
+    );
+    const moved = (e: PointerEvent) => {
+      if (e.pointerType !== "touch") return;
+      this.touchedAt = performance.now();
+      this.sticks.moved(e.pointerId, { x: e.clientX, y: e.clientY });
+    };
+    const lifted = (e: PointerEvent) => {
+      if (e.pointerType !== "touch") return;
+      this.touchedAt = performance.now();
+      this.sticks.up(e.pointerId);
+    };
+    canvas.addEventListener("pointermove", moved, { signal });
+    window.addEventListener("pointerup", lifted, { signal });
+    window.addEventListener("pointercancel", lifted, { signal });
+  }
+
+  /** While a menu is open, the pad drives it instead of the character, and the fingers let go. */
+  get menuOpen(): boolean {
+    return this.menuNow;
+  }
+
+  set menuOpen(open: boolean) {
+    this.menuNow = open;
+    if (open) this.forgetTouch();
+  }
+
+  /** The on-screen stick to draw, or null while no thumb is on it. */
+  get touchStick(): StickView | null {
+    return this.sticks.stick;
+  }
+
+  /** An on-screen button goes down or comes up. Skills and the roll wait while a menu is open; the bags and potions do not. */
+  touchButton(button: TouchButton, down: boolean): void {
+    const press = touchPress(button);
+    if (press.kind === "hold") this.attack("touch", down && !this.menuNow);
+    else if (!down) return;
+    else if (press.kind === "action") {
+      if (!this.menuNow) this.actions.press(press.action);
+    } else this.onCommand(press.command);
   }
 
   /** Use these key bindings from now on. */
@@ -282,25 +361,27 @@ export class Input {
     return this.actions.take();
   }
 
-  /** Mouse movement in pixels, and the right stick's turning as if it were, spent on the camera since the last call. */
+  /** Mouse movement in pixels, and the right stick's and the finger's turning as if they were, spent on the camera since the last call. */
   takeTurn(): { dx: number; dy: number } {
-    const t = this.turn;
+    const finger = this.sticks.takeTurn();
+    const t = { dx: this.turn.dx + finger.dx, dy: this.turn.dy + finger.dy };
     this.turn = { dx: 0, dy: 0 };
     return t;
   }
 
   dispose(): void {
     this.forgetPad();
+    this.forgetTouch();
     this.release();
     this.listeners.abort();
   }
 
-  /** Send no movement until every movement key and the stick have been let go, as after a door turns the camera. */
+  /** Send no movement until every movement key and the sticks have been let go, as after a door turns the camera. */
   holdMovementUntilReleased(): void {
     this.movementHold.hold();
   }
 
-  /** Movement direction in world space; W, or the left stick pushed up, moves away from a camera at `yaw`. */
+  /** Movement direction in world space; W, or the left stick or the thumb pushed up, moves away from a camera at `yaw`. */
   moveDir(yaw: number): Vec2 {
     let x = 0;
     let z = 0;
@@ -313,12 +394,15 @@ export class Input {
         z += d.z;
       }
     }
-    const stickPushed = this.padMove.x !== 0 || this.padMove.z !== 0;
-    if (!this.movementHold.allows(anyDown || stickPushed)) return { x: 0, z: 0 };
+    const padPushed = this.padMove.x !== 0 || this.padMove.z !== 0;
+    const thumb = this.sticks.move;
+    const thumbPushed = thumb.x !== 0 || thumb.z !== 0;
+    if (!this.movementHold.allows(anyDown || padPushed || thumbPushed)) return { x: 0, z: 0 };
     const len = Math.hypot(x, z);
     if (len > 0) return toWorld({ x: x / len, z: z / len }, yaw);
-    // The stick keeps its tilt, so a light push walks slower.
-    if (stickPushed) return toWorld(this.padMove, yaw);
+    // The sticks keep their tilt, so a light push walks slower.
+    if (padPushed) return toWorld(this.padMove, yaw);
+    if (thumbPushed) return toWorld(thumb, yaw);
     return { x: 0, z: 0 };
   }
 
@@ -328,13 +412,24 @@ export class Input {
     this.onDeviceChange(device);
   }
 
-  /** Either the mouse button or the pad trigger holds the attack. */
-  private attack(source: "mouse" | "pad", held: boolean): void {
-    const before = this.mouseAttack || this.padAttack;
-    if (source === "mouse") this.mouseAttack = held;
-    else this.padAttack = held;
-    const after = this.mouseAttack || this.padAttack;
+  /** The mouse button, the pad trigger or the on-screen button holds the attack. */
+  private attack(source: "mouse" | "pad" | "touch", held: boolean): void {
+    const before = this.attackers.size > 0;
+    if (held) this.attackers.add(source);
+    else this.attackers.delete(source);
+    const after = this.attackers.size > 0;
     if (after !== before || held) this.actions.holdAttack(after);
+  }
+
+  /** Whether a mouse event is one the browser made up after a tap. */
+  private fromTouch(): boolean {
+    return performance.now() - this.touchedAt < TOUCH_MOUSE_MS;
+  }
+
+  /** Let go of the stick, the camera drag and the on-screen attack. */
+  private forgetTouch(): void {
+    this.sticks.reset();
+    this.attack("touch", false);
   }
 
   /** Let go of everything the pad holds; the next poll starts afresh, ignoring buttons already down. */

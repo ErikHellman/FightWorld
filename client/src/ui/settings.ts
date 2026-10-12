@@ -1,6 +1,6 @@
 import type { Volumes } from "../audio/mixer";
 import { type Settings, stepVolume } from "../feel/settings";
-import type { Device, Dir } from "../game/gamepad";
+import { type Device, type Dir, isPad } from "../game/gamepad";
 import { DEFAULT_KEYS, KEY_ACTIONS, type KeyAction, copyKeys, keyName, optional, rebind, unbind } from "../game/keymap";
 import { GRAPHICS, QUALITIES } from "../render/graphics";
 import { settingsHelp } from "./bindings";
@@ -218,7 +218,7 @@ export function createSettingsPanel(
   // The pad's ring shows only while a pad is in use; the mouse has its own pointer.
   const mark = () =>
     rows.forEach((row, i) => {
-      const focused = device !== "keyboard" && i === chosen;
+      const focused = isPad(device) && i === chosen;
       row.el.classList.toggle("pad-focus", focused);
       if (focused) row.el.scrollIntoView({ block: "nearest" });
     });

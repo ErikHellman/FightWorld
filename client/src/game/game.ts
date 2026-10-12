@@ -32,6 +32,7 @@ import { type GameScene, createScene } from "../render/scene";
 import { skyAt } from "../render/sky";
 import { keyLabel, label, setKeys } from "../ui/bindings";
 import { createChat } from "../ui/chat";
+import { createTouchControls } from "../ui/touchControls";
 import { clockText } from "../ui/clock";
 import { type Hud, createHud } from "../ui/hud";
 import { createInventoryPanel } from "../ui/inventory";
@@ -90,8 +91,8 @@ interface Entity {
 export function startGame(canvas: HTMLCanvasElement, assets: Assets, sound: Sound, onEnded: (reason: string) => void): void {
   const hudRoot = document.getElementById("hud") as HTMLElement;
   const input = new Input(canvas);
-  // The Play click may still count as a gesture; if not, the hint asks for a click.
-  input.capture();
+  // The Play click may still count as a gesture; if not, the hint asks for a click. A touch screen has no mouse to take.
+  if (input.device === "keyboard") input.capture();
   const overlay = new Overlay(hudRoot);
   let hud: Hud | null = null;
   const conn = new Connection();
@@ -173,6 +174,11 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, sound: Soun
       firstSteps?.refresh();
     }
   });
+  const touch = createTouchControls(
+    hudRoot,
+    (button, down) => input.touchButton(button, down),
+    (command) => input.onCommand(command),
+  );
   const settingsButton = document.createElement("button");
   settingsButton.className = "hud-settings";
   hudRoot.append(settingsButton);
@@ -211,6 +217,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, sound: Soun
     shop.dispose();
     settingsPanel.dispose();
     settingsButton.remove();
+    touch.dispose();
     statsOverlay?.dispose();
     fpsReadout.remove();
     chat.dispose();
@@ -442,7 +449,14 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, sound: Soun
       else if (command !== "Drop") settingsPanel.navigate(command);
     }
   };
+  /** A touch screen gets its stick and buttons; the HUD lays itself out for thumbs. */
+  const showTouch = (device: Device) => {
+    hudRoot.classList.toggle("touch", device === "touch");
+    touch.setActive(device === "touch");
+  };
+  showTouch(input.device);
   input.onDeviceChange = (device) => {
+    showTouch(device);
     nameSettings(device);
     hud?.setDevice(device);
     panel.setDevice(device);
@@ -847,6 +861,8 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, sound: Soun
     world.follow(p.x, p.z, shake.update(frameDt, now / 1000));
     sound.listen(p.x, p.z, world.yaw);
     const menuOpen = panel.open || shop.open || settingsPanel.open || chat.typing;
+    hudRoot.classList.toggle("menu-open", menuOpen || talentPanel.open);
+    touch.drawStick(input.touchStick);
     // A pad plays without the mouse.
     hud?.setCaptured(input.captured || (input.device !== "keyboard" && !menuOpen), menuOpen);
 

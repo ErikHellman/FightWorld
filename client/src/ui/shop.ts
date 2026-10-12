@@ -1,4 +1,4 @@
-import type { Device, Dir } from "../game/gamepad";
+import { type Device, type Dir, isPad } from "../game/gamepad";
 import type { ClassId } from "../protocol/ClassId";
 import type { ClientMsg } from "../protocol/ClientMsg";
 import type { InventoryView } from "../protocol/InventoryView";
@@ -42,9 +42,9 @@ export function createShopPanel(root: HTMLElement, send: (msg: ClientMsg) => voi
 
   const highlight = () => {
     selected = Math.min(selected, Math.max(0, buttons.length - 1));
-    buttons.forEach((b, i) => b.classList.toggle("selected", device !== "keyboard" && i === selected));
+    buttons.forEach((b, i) => b.classList.toggle("selected", isPad(device) && i === selected));
     // The wares scroll; keep the selection in view.
-    if (device !== "keyboard" && !panel.hidden) buttons[selected]?.scrollIntoView({ block: "nearest" });
+    if (isPad(device) && !panel.hidden) buttons[selected]?.scrollIntoView({ block: "nearest" });
   };
 
   return {

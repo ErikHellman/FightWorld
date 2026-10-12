@@ -4,7 +4,12 @@ import type { Vec2 } from "./prediction";
 /** Whose button names a controller wears; the buttons themselves follow the standard mapping. */
 export type PadFamily = "xbox" | "playstation" | "nintendo" | "generic";
 /** What the player last played with, so hints can name the right buttons. */
-export type Device = "keyboard" | PadFamily;
+export type Device = "keyboard" | "touch" | PadFamily;
+
+/** Whether the device is a controller, which walks menus with a selection instead of a pointer. */
+export function isPad(device: Device): device is PadFamily {
+  return device !== "keyboard" && device !== "touch";
+}
 
 /** Button indices of the W3C "standard" gamepad mapping, named by position on an Xbox pad. */
 export const BTN = {

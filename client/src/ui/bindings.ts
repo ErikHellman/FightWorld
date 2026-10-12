@@ -37,6 +37,24 @@ function keyboardLabel(command: Command): string {
   }
 }
 
+/** The words on the on-screen buttons, and the gestures for the rest. */
+const TOUCH: Record<Command, string> = {
+  Attack: "Attack",
+  Skill1: "Skill 1",
+  Skill2: "Skill 2",
+  Skill3: "Skill 3",
+  Dodge: "Dodge",
+  PickUp: "Use",
+  Inventory: "Bag",
+  HealthPotion: "Health",
+  ResourcePotion: "Resource",
+  WorldLog: "Tap",
+  Use: "Tap",
+  Drop: "Hold",
+  Close: "Tap the world",
+  Settings: "☰",
+};
+
 /** Face, shoulder and Start button names by family; Nintendo names its face buttons by letter, not place. */
 const FACES: Record<PadFamily, Record<number, string>> = {
   xbox: { [BTN.South]: "A", [BTN.East]: "B", [BTN.West]: "X", [BTN.North]: "Y" },
@@ -62,10 +80,12 @@ export function buttonName(button: number, family: PadFamily): string {
 
 /** What to press for a command on the device the player last used. */
 export function label(command: Command, device: Device): string {
-  return device === "keyboard" ? keyboardLabel(command) : buttonName(PAD[command], device);
+  if (device === "keyboard") return keyboardLabel(command);
+  if (device === "touch") return TOUCH[command];
+  return buttonName(PAD[command], device);
 }
 
-/** The hint shown while the game does not have the mouse; a pad needs no capturing. */
+/** The hint shown while the game does not have the mouse; a pad or a touch screen needs no capturing. */
 export function captureHint(device: Device): string {
   return device === "keyboard" ? "Click to play · Esc frees the mouse" : "";
 }
@@ -73,6 +93,7 @@ export function captureHint(device: Device): string {
 /** The line at the bottom of the bags. */
 export function inventoryHelp(device: Device): string {
   if (device === "keyboard") return `Click: wear or drink · Right-click: drop · ${keyLabel("Inventory")} or click the world: close`;
+  if (device === "touch") return "Tap: wear or drink · Hold: drop · Tap the world: close";
   const b = (c: Command) => label(c, device);
   return `D-pad: choose · ${b("Use")}: wear or drink · ${b("Drop")}: drop · ${b("Close")}: close`;
 }
@@ -80,12 +101,14 @@ export function inventoryHelp(device: Device): string {
 /** The line at the bottom of the innkeeper's panel. */
 export function shopHelp(device: Device): string {
   if (device === "keyboard") return `${keyLabel("PickUp")} or click the world: close`;
+  if (device === "touch") return "Tap: buy, sell or leave · Tap the world: close";
   return `D-pad: choose · ${label("Use", device)}: buy, sell or leave · ${label("Close", device)}: close`;
 }
 
 /** The line at the bottom of the settings. */
 export function settingsHelp(device: Device): string {
   if (device === "keyboard") return `${keyLabel("Settings")} or click the world: close`;
+  if (device === "touch") return "Tap the world: close";
   return `D-pad: choose · ←/→: volume or quality · ${label("Use", device)}: tick · ${label("Close", device)}: close`;
 }
 

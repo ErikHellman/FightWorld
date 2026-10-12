@@ -75,3 +75,52 @@ export function panelHeader(panel: HTMLElement, name: string, gold: number): voi
   span(header, "kk-gold", `${gold} gold`);
   panel.append(header);
 }
+
+/** A finger held this long on a cell counts as a right-click. */
+export const LONG_PRESS_MS = 500;
+
+/**
+ * Calls `onHold` when a finger stays on `el` for a long press, the touch screen's right-click.
+ * The finger lifting afterwards is not also a tap, and the browser's own long-press menu is kept away.
+ */
+export function onLongPress(el: HTMLElement, onHold: () => void): void {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let touching = false;
+  let fired = false;
+  const cancel = () => {
+    clearTimeout(timer);
+    touching = false;
+  };
+  el.addEventListener("pointerdown", (e) => {
+    fired = false;
+    if (e.pointerType !== "touch") return;
+    touching = true;
+    timer = setTimeout(() => {
+      fired = true;
+      onHold();
+    }, LONG_PRESS_MS);
+  });
+  el.addEventListener("pointerup", cancel);
+  el.addEventListener("pointercancel", cancel);
+  el.addEventListener("pointerleave", cancel);
+  // Capturing on the element itself runs before its own handlers.
+  el.addEventListener(
+    "click",
+    (e) => {
+      if (!fired) return;
+      fired = false;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    },
+    { capture: true },
+  );
+  el.addEventListener(
+    "contextmenu",
+    (e) => {
+      if (!touching && !fired) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    },
+    { capture: true },
+  );
+}
