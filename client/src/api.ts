@@ -39,5 +39,6 @@ async function send(method: string, url: string, body?: unknown): Promise<void> 
 }
 
 export const devLogin = (name: string) => send("POST", "/auth/dev", { name });
+export const guestLogin = () => send("POST", "/auth/guest");
 export const saveCharacter = (character: Character) => send("PUT", "/api/character", character);
 export const logout = () => send("POST", "/auth/logout");

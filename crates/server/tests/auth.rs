@@ -6,7 +6,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Form, Json, Router};
-use common::{TestServer, client, cookie_from};
+use common::{TestServer, client, cookie_from, guest_login};
 use fightworld_protocol::ProviderInfo;
 use fightworld_server::config::Config;
 use fightworld_server::oauth::Provider;
@@ -46,6 +46,10 @@ async fn mock_userinfo(headers: axum::http::HeaderMap) -> Result<Json<Value>, St
 }
 
 async fn start_with_mock() -> (TestServer, Mock) {
+    start_with_mock_and(false).await
+}
+
+async fn start_with_mock_and(dev_login: bool) -> (TestServer, Mock) {
     let mock = Mock::default();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
@@ -65,7 +69,7 @@ async fn start_with_mock() -> (TestServer, Mock) {
         subject_field: "id".into(),
         name_fields: vec!["name".into(), "login".into()],
     };
-    let server = common::start(Config { providers: vec![provider], dev_login: false, ..Config::for_tests() }).await;
+    let server = common::start(Config { providers: vec![provider], dev_login, ..Config::for_tests() }).await;
     (server, mock)
 }
 
@@ -100,17 +104,23 @@ async fn me(server: &TestServer, cookie: &str) -> reqwest::Response {
     client().get(format!("{}/api/me", server.http)).header("cookie", cookie).send().await.unwrap()
 }
 
-#[tokio::test]
-async fn providers_lists_configured_ones_and_dev_only_when_enabled() {
-    let (server, _) = start_with_mock().await;
-    let listed: Vec<ProviderInfo> =
-        client().get(format!("{}/auth/providers", server.http)).send().await.unwrap().json().await.unwrap();
-    assert_eq!(listed, vec![ProviderInfo { id: "mock".into(), name: "Mock".into() }]);
+async fn providers(server: &TestServer) -> Vec<ProviderInfo> {
+    client().get(format!("{}/auth/providers", server.http)).send().await.unwrap().json().await.unwrap()
+}
 
-    let dev = common::start(Config::for_tests()).await;
-    let listed: Vec<ProviderInfo> =
-        client().get(format!("{}/auth/providers", dev.http)).send().await.unwrap().json().await.unwrap();
-    assert_eq!(listed, vec![ProviderInfo { id: "dev".into(), name: "Dev login".into() }]);
+#[tokio::test]
+async fn providers_lists_configured_ones_and_guest_and_dev_only_when_enabled() {
+    let mock = ProviderInfo { id: "mock".into(), name: "Mock".into() };
+    let guest = ProviderInfo { id: "guest".into(), name: "Play as guest".into() };
+    let dev = ProviderInfo { id: "dev".into(), name: "Dev login".into() };
+    let (server, _) = start_with_mock().await;
+    assert_eq!(providers(&server).await, vec![mock, guest.clone()]);
+
+    let server = common::start(Config::for_tests()).await;
+    assert_eq!(providers(&server).await, vec![guest, dev.clone()]);
+
+    let server = common::start(Config { guest_play: false, ..Config::for_tests() }).await;
+    assert_eq!(providers(&server).await, vec![dev]);
 }
 
 #[tokio::test]
@@ -266,4 +276,133 @@ async fn the_dev_route_does_not_exist_when_disabled() {
     let url = format!("{}/auth/dev", disabled.http);
     assert_eq!(client().post(&url).body("not json").send().await.unwrap().status(), 404);
     assert_eq!(client().post(&url).send().await.unwrap().status(), 404);
+}
+
+#[tokio::test]
+async fn a_guest_gets_an_account_of_their_own_that_keeps_a_character() {
+    let server = common::start(Config::for_tests()).await;
+    let response = guest_login(&server, None).await;
+    assert_eq!(response.status(), 204);
+    let set_cookie = response.headers()["set-cookie"].to_str().unwrap().to_string();
+    assert!(set_cookie.contains("HttpOnly") && set_cookie.contains("Max-Age=2592000"), "{set_cookie}");
+    let session = cookie_from(&response, "fw_session").unwrap();
+    let body: Value = me(&server, &session).await.json().await.unwrap();
+    assert_eq!(body["provider"], "guest");
+    assert_eq!(body["display_name"], "Guest");
+    assert_eq!(body["character"], Value::Null);
+
+    let saved =
+        common::save_character(&server, &session, &common::character("Gus", fightworld_protocol::ClassId::Rogue)).await;
+    assert_eq!(saved.status(), 204);
+    let body: Value = me(&server, &session).await.json().await.unwrap();
+    assert_eq!(body["character"]["name"], "Gus");
+
+    // Every guest is a new account.
+    let other = cookie_from(&guest_login(&server, None).await, "fw_session").unwrap();
+    let body: Value = me(&server, &other).await.json().await.unwrap();
+    assert_eq!(body["character"], Value::Null);
+}
+
+#[tokio::test]
+async fn guest_sign_ups_are_limited_per_address() {
+    let config = Config { guests_per_hour: 2, client_ip_header: Some("X-Forwarded-For".into()), ..Config::for_tests() };
+    let server = common::start(config).await;
+    for _ in 0..2 {
+        assert_eq!(guest_login(&server, Some("203.0.113.1")).await.status(), 204);
+    }
+    let refused = guest_login(&server, Some("203.0.113.1")).await;
+    assert_eq!(refused.status(), 429);
+    assert!(cookie_from(&refused, "fw_session").is_none());
+    assert!(refused.json::<Value>().await.unwrap()["error"].as_str().unwrap().contains("Try again"));
+    // Another address still may.
+    assert_eq!(guest_login(&server, Some("203.0.113.2")).await.status(), 204);
+
+    // Without a proxy header, the connection's address counts, whatever the client claims.
+    let server = common::start(Config { guests_per_hour: 1, ..Config::for_tests() }).await;
+    assert_eq!(guest_login(&server, Some("203.0.113.1")).await.status(), 204);
+    assert_eq!(guest_login(&server, Some("203.0.113.2")).await.status(), 429);
+}
+
+#[tokio::test]
+async fn guest_play_can_be_turned_off() {
+    let server = common::start(Config { guest_play: false, ..Config::for_tests() }).await;
+    let response = guest_login(&server, None).await;
+    assert_eq!(response.status(), 404);
+    assert!(cookie_from(&response, "fw_session").is_none());
+}
+
+#[tokio::test]
+async fn guests_cannot_be_started_from_another_site() {
+    let server = common::start(Config::for_tests()).await;
+    let response = client()
+        .post(format!("{}/auth/guest", server.http))
+        .header("origin", "https://evil.example")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 403);
+    assert!(cookie_from(&response, "fw_session").is_none());
+}
+
+/// Completes a mock sign-in from a browser that holds `session`.
+async fn sign_in_holding(server: &TestServer, session: &str) -> reqwest::Response {
+    let (state, _, oauth_cookie) = begin_login(server).await;
+    callback(server, &format!("code=good-code&state={state}"), Some(&format!("{oauth_cookie}; {session}"))).await
+}
+
+#[tokio::test]
+async fn a_guest_who_signs_in_keeps_their_character() {
+    let (server, _) = start_with_mock().await;
+    let guest = cookie_from(&guest_login(&server, None).await, "fw_session").unwrap();
+    common::save_character(&server, &guest, &common::character("Gus", fightworld_protocol::ClassId::Rogue)).await;
+
+    let response = sign_in_holding(&server, &guest).await;
+    assert_eq!(location(&response), "/?auth_notice=linked");
+    let session = cookie_from(&response, "fw_session").unwrap();
+    let body: Value = me(&server, &session).await.json().await.unwrap();
+    assert_eq!(body["provider"], "mock");
+    assert_eq!(body["display_name"], "ada-l");
+    assert_eq!(body["character"]["name"], "Gus");
+    // The guest session is over.
+    assert_eq!(me(&server, &guest).await.status(), 401);
+
+    // Signing in again later reaches the same account and character.
+    let (state, _, oauth_cookie) = begin_login(&server).await;
+    let again = callback(&server, &format!("code=good-code&state={state}"), Some(&oauth_cookie)).await;
+    assert_eq!(location(&again), "/");
+    let body: Value = me(&server, &cookie_from(&again, "fw_session").unwrap()).await.json().await.unwrap();
+    assert_eq!(body["character"]["name"], "Gus");
+}
+
+#[tokio::test]
+async fn a_guest_whose_sign_in_already_has_an_account_is_signed_in_to_it() {
+    let (server, _) = start_with_mock().await;
+    let (state, _, oauth_cookie) = begin_login(&server).await;
+    let first = callback(&server, &format!("code=good-code&state={state}"), Some(&oauth_cookie)).await;
+    let owner = cookie_from(&first, "fw_session").unwrap();
+    common::save_character(&server, &owner, &common::character("Ada", fightworld_protocol::ClassId::Mage)).await;
+
+    let guest = cookie_from(&guest_login(&server, None).await, "fw_session").unwrap();
+    common::save_character(&server, &guest, &common::character("Gus", fightworld_protocol::ClassId::Rogue)).await;
+    let response = sign_in_holding(&server, &guest).await;
+    assert_eq!(location(&response), "/?auth_notice=existing");
+    let body: Value = me(&server, &cookie_from(&response, "fw_session").unwrap()).await.json().await.unwrap();
+    assert_eq!(body["provider"], "mock");
+    assert_eq!(body["character"]["name"], "Ada");
+    assert_eq!(me(&server, &guest).await.status(), 401);
+}
+
+#[tokio::test]
+async fn signing_in_over_another_session_leaves_that_account_alone() {
+    let (server, _) = start_with_mock_and(true).await;
+    // Only guests are taken over; any other session is simply replaced.
+    let dev = common::dev_login(&server, "Bo").await;
+    common::save_character(&server, &dev, &common::character("Bo", fightworld_protocol::ClassId::Knight)).await;
+    let response = sign_in_holding(&server, &dev).await;
+    assert_eq!(location(&response), "/");
+    let body: Value = me(&server, &cookie_from(&response, "fw_session").unwrap()).await.json().await.unwrap();
+    assert_eq!(body["character"], Value::Null);
+    let body: Value = me(&server, &dev).await.json().await.unwrap();
+    assert_eq!(body["provider"], "dev");
+    assert_eq!(body["character"]["name"], "Bo");
 }

@@ -22,7 +22,7 @@ Open http://localhost:8080 in two browser tabs.
 ## Host a playtest
 
 1. Choose the address players will open and set it as `PUBLIC_URL` in `.env`, for example `https://fightworld.example.com`. Sign-in cookies are marked secure when it starts with `https://`.
-2. Serve that address over HTTPS from something that forwards to port 8080 and passes WebSocket upgrades through; with Caddy that is `reverse_proxy localhost:8080`.
+2. Serve that address over HTTPS from something that forwards to port 8080 and passes WebSocket upgrades through; with Caddy that is `reverse_proxy localhost:8080`. Set `CLIENT_IP_HEADER=X-Forwarded-For` so the guest limit (see [Accounts and characters](#accounts-and-characters)) counts each player's address rather than the proxy's. Leave it empty when nothing sits in front of the server: players could then write the header themselves.
 3. Set `DEV_LOGIN=false`, choose a new `POSTGRES_PASSWORD`, and set up at least one sign-in provider (below).
 
    A `db-data` volume that already exists keeps the password it was created with, so a new `POSTGRES_PASSWORD` locks the server out of its database. Pick one of these:
@@ -122,9 +122,20 @@ The server generates the world (hills, creeks, forest edge, buildings) from `WOR
 
 ## Accounts and characters
 
-Players sign in with Google or GitHub (or the dev login when `DEV_LOGIN=true`) and create one character: name, class, pronoun, colour scheme and whether headgear and a cape or pack are shown. Accounts, sessions and characters are stored in PostgreSQL, which `docker compose` starts alongside the server. Without `DATABASE_URL` the server keeps them in memory and forgets them on restart.
+Players sign in with Google or GitHub (or the dev login when `DEV_LOGIN=true`), or press **Play as guest**, and create one character: name, class, pronoun, colour scheme and whether headgear and a cape or pack are shown. Accounts, sessions and characters are stored in PostgreSQL, which `docker compose` starts alongside the server. Without `DATABASE_URL` the server keeps them in memory and forgets them on restart.
 
 To offer Google or GitHub sign-in, see [Host a playtest](#host-a-playtest).
+
+### Guests
+
+**Play as guest** creates an account with provider `guest` and a random subject, and signs the browser in to it like any other sign-in. A guest's character is saved like anyone's, but only that browser's session cookie reaches it: sessions last 30 days, and signing out or clearing cookies loses the character (the lobby asks before signing a guest out).
+
+The lobby offers a guest the sign-in providers under **Keep your character**. Signing in from the guest session moves the guest account onto that Google or GitHub identity, character and all. If the identity already has an account, the player is signed in to that one instead and the guest character stays behind; the menu says which happened.
+
+- `GUEST_PLAY=false` removes the button and the `/auth/guest` route. It is on by default.
+- One address may start 5 guests an hour (`GUESTS_PER_HOUR` in `crates/server/src/config.rs`); the count is kept in memory and forgotten on restart. IPv6 addresses count per /64. Behind a reverse proxy set `CLIENT_IP_HEADER` to the header that carries the player's address (`Fly-Client-IP` on Fly.io, which `fly.toml` sets; `X-Forwarded-For` behind Caddy or nginx, whose last entry is used).
+- Every hour, and at startup, the server deletes guest accounts created over 30 days ago that have not played for 30 days and whose character is below level 5, with their characters and sessions (`crates/server/src/guest.rs`). Their session has expired by then, so nobody could have reached them. Guests at level 5 or above stay, so the leaderboard keeps them.
+- Moderation treats guests like everyone else: `/ban`, `/kick`, `/mute` and `/report` work by character name, and `ADMINS` could name one as `guest:<subject>`. A banned guest can start a new guest, but only as often as the limit above allows; turn `GUEST_PLAY` off if that is being abused.
 
 ## Moderation and new players
 
@@ -147,15 +158,17 @@ Chat commands, listed in the game by `/help`:
 | `/reports` | admins | The 10 latest reports |
 | `/stats` | admins | Players and sessions in the last day and week, median session length, and how many newcomers came back |
 
-Admins are named in `ADMINS` as comma-separated `provider:subject` pairs, for example `ADMINS=github:72444`. For GitHub the subject is the numeric user id (`https://api.github.com/users/<login>` shows it as `id`); for Google it is the account's `sub`; for the dev login it is the lowercased name. On Fly.io set it with `fly secrets set ADMINS=…`.
+Admins are named in `ADMINS` as comma-separated `provider:subject` pairs, for example `ADMINS=github:72444`. For GitHub the subject is the numeric user id (`https://api.github.com/users/<login>` shows it as `id`); for Google it is the account's `sub`; for the dev login it is the lowercased name; for a guest it is a random token. On Fly.io set it with `fly secrets set ADMINS=…`.
 
-The server also writes `telemetry` lines to its log (`fly logs`): `session_start` and `session_end` with the account, level and seconds played, `death` with the level and what killed the player, and `report` and `ban`. Sessions are also stored in the `play_sessions` table that `/stats` reads.
+The server also writes `telemetry` lines to its log (`fly logs`): `session_start` and `session_end` with the account, level and seconds played, `death` with the level and what killed the player, `report` and `ban`, and `guest_created` and `guest_linked` (a guest who signed in to keep their character). Sessions are also stored in the `play_sessions` table that `/stats` reads.
 
 The store tests also run against PostgreSQL when a database is given:
 
 ```bash
 TEST_DATABASE_URL=postgres://postgres:test@localhost:5433/postgres cargo test -p fightworld-server --test store
 ```
+
+They delete idle guest accounts, so point them at a database of their own, not one players use.
 
 ## Playing
 

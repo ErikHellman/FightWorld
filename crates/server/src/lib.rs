@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::Router;
 use axum::routing::get;
@@ -16,6 +17,7 @@ pub mod api;
 pub mod auth;
 pub mod config;
 pub mod game_loop;
+pub mod guest;
 pub mod moderation;
 pub mod oauth;
 pub mod progress;
@@ -40,6 +42,12 @@ pub struct AppState {
     /// Cookies get the `Secure` attribute when the site is served over HTTPS.
     pub secure_cookies: bool,
     pub http: reqwest::Client,
+    /// Whether "Play as guest" is offered.
+    pub guest_play: bool,
+    /// Limits how many guest accounts one address creates.
+    pub guest_limiter: Arc<guest::RateLimiter>,
+    /// Where a reverse proxy puts the player's address; see `Config::client_ip_header`.
+    pub client_ip_header: Option<String>,
 }
 
 /// The running server: its routes, and the game loop's command channel.
@@ -84,6 +92,7 @@ pub async fn build(config: Config) -> Result<App, String> {
         pvp: config.pvp,
     };
     let game = game_loop::spawn_game(map, options, saver::spawn_saver(store.clone()));
+    guest::spawn_pruner(store.clone());
     let http = reqwest::Client::builder().build().map_err(|error| format!("http client: {error}"))?;
     let state = AppState {
         game: game.clone(),
@@ -94,12 +103,15 @@ pub async fn build(config: Config) -> Result<App, String> {
         secure_cookies: config.public_url.starts_with("https://"),
         public_url: config.public_url,
         http,
+        guest_play: config.guest_play,
+        guest_limiter: Arc::new(guest::RateLimiter::new(config.guests_per_hour, Duration::from_secs(3600))),
+        client_ip_header: config.client_ip_header,
     };
     let index = config.static_dir.join("index.html");
     let router = Router::new()
         .route("/healthz", get(|| async { "ok" }))
         .route("/ws", get(ws::ws_handler))
-        .merge(auth::routes(config.dev_login))
+        .merge(auth::routes(config.dev_login, config.guest_play))
         .merge(api::routes())
         .fallback_service(ServeDir::new(&config.static_dir).fallback(ServeFile::new(index)))
         .with_state(state);

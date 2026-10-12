@@ -94,7 +94,9 @@ button, input, select { font: inherit; }
 #menu button.quiet { --face: var(--cream); --edge: var(--sand-edge); --text: var(--ink); font-weight: 600; font-size: 15px; }
 #menu a.provider { --face: var(--sky); --edge: var(--sky-edge); --text: var(--sky-ink); }
 .shop-leave { --face: var(--coral); --edge: var(--coral-edge); --text: var(--coral-ink); }
-#providers { display: flex; flex-direction: column; gap: 8px; }
+#providers, #keep-providers { display: flex; flex-direction: column; gap: 8px; }
+#guest .hint, #menu #keep p { font-size: 13px; text-align: center; margin: 4px 0 0; }
+#keep { margin-top: 8px; }
 
 /* The sign-in pitch: what the game is and why it wants an account. */
 #signin { max-width: 420px; }
@@ -114,6 +116,11 @@ button, input, select { font: inherit; }
   padding: 4px 12px; margin-bottom: 10px !important; font-weight: 600;
 }
 #error:empty { display: none; }
+#notice {
+  align-self: center; color: var(--sky-ink); background: #dff0ff; border: 2px solid var(--sky-edge); border-radius: 12px;
+  padding: 4px 12px; margin-bottom: 10px !important; font-weight: 600;
+}
+#notice:empty { display: none; }
 
 /* The pad's selection, in the menu and in the panels. */
 #menu button.pad-focus, .inv-cell.selected, .shop-ware.selected, .shop-leave.selected, .settings-panel label.pad-focus {

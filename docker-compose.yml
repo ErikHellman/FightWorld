@@ -15,6 +15,8 @@ services:
       ADMINS: "${ADMINS:-}"
       PVP_MIN_LEVEL: "${PVP_MIN_LEVEL:-}"
       PVP_MAX_LEVEL_GAP: "${PVP_MAX_LEVEL_GAP:-}"
+      GUEST_PLAY: "${GUEST_PLAY:-true}"
+      CLIENT_IP_HEADER: "${CLIENT_IP_HEADER:-}"
     depends_on:
       db:
         condition: service_healthy

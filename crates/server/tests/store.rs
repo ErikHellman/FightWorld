@@ -224,3 +224,60 @@ async fn play_is_counted_for_the_stats() {
         assert_eq!(store.identity(account.id).await.unwrap().map(|(p, _)| p), Some("dev".to_string()));
     }
 }
+
+/// In one test, because pruning with no idle time takes every low-level guest in the database.
+#[tokio::test]
+async fn guests_can_be_claimed_by_a_new_identity_and_idle_ones_pruned() {
+    use fightworld_server::store::GUEST_PROVIDER;
+    use std::time::Duration;
+
+    for store in stores().await {
+        // A new identity takes the guest account over, character and all.
+        let guest = store.upsert_account(GUEST_PROVIDER, &random_token(), "Guest").await.unwrap();
+        let name = unique("Gu");
+        store.save_character(guest.id, &character(&name)).await.unwrap();
+        let subject = unique("sub");
+        let claimed = store.claim_guest(guest.id, "github", &subject, "Gwen").await.unwrap().unwrap();
+        assert_eq!(
+            (claimed.id, claimed.provider.as_str(), claimed.display_name.as_str()),
+            (guest.id, "github", "Gwen")
+        );
+        assert_eq!(store.identity(guest.id).await.unwrap(), Some(("github".into(), subject.clone())));
+        assert_eq!(store.upsert_account("github", &subject, "Gwen").await.unwrap().id, guest.id);
+        assert_eq!(store.character(guest.id).await.unwrap().unwrap().name, name);
+        // It is no longer a guest, so it cannot be claimed again.
+        assert_eq!(store.claim_guest(guest.id, "google", &unique("sub"), "G").await.unwrap(), None);
+
+        // An identity that already has an account does not take a guest over.
+        let other = store.upsert_account(GUEST_PROVIDER, &random_token(), "Guest").await.unwrap();
+        assert_eq!(store.claim_guest(other.id, "github", &subject, "Gwen").await.unwrap(), None);
+        assert_eq!(store.identity(other.id).await.unwrap().unwrap().0, GUEST_PROVIDER);
+
+        // Pruning: recent guests stay; with no idle time, low-level guests go and everything else stays.
+        let idle = store.upsert_account(GUEST_PROVIDER, &random_token(), "Guest").await.unwrap();
+        let idle_name = unique("Id");
+        store.save_character(idle.id, &character(&idle_name)).await.unwrap();
+        let token = store.create_session(idle.id).await.unwrap();
+        let strong = store.upsert_account(GUEST_PROVIDER, &random_token(), "Guest").await.unwrap();
+        let strong_name = unique("St");
+        store.save_character(strong.id, &character(&strong_name)).await.unwrap();
+        let progress = StoredProgress { level: 7, ..StoredProgress::fresh() };
+        store.save_progress(strong.id, &name_key(&strong_name), &progress).await.unwrap();
+        let regular = store.upsert_account("dev", &unique("sub"), "Reg").await.unwrap();
+
+        store.prune_guests(Duration::from_secs(3600), 5).await.unwrap();
+        assert!(store.identity(idle.id).await.unwrap().is_some());
+
+        assert!(store.prune_guests(Duration::ZERO, 5).await.unwrap() >= 2);
+        assert_eq!(store.identity(idle.id).await.unwrap(), None);
+        assert_eq!(store.identity(other.id).await.unwrap(), None);
+        assert_eq!(store.account_for_session(&token).await.unwrap(), None);
+        assert_eq!(store.account_by_name(&idle_name).await.unwrap(), None);
+        assert!(store.identity(strong.id).await.unwrap().is_some());
+        assert!(store.identity(guest.id).await.unwrap().is_some());
+        assert!(store.identity(regular.id).await.unwrap().is_some());
+        // A freed name can be taken again.
+        let next = store.upsert_account("dev", &unique("sub"), "Next").await.unwrap();
+        store.save_character(next.id, &character(&idle_name)).await.unwrap();
+    }
+}

@@ -20,7 +20,17 @@ pub struct Config {
     pub admins: Vec<String>,
     /// Who may fight whom among players.
     pub pvp: PvpRules,
+    /// Whether "Play as guest" is offered.
+    pub guest_play: bool,
+    /// Guest accounts one address may create per hour.
+    pub guests_per_hour: u32,
+    /// The request header a reverse proxy puts the player's address in, e.g. `Fly-Client-IP`
+    /// or `X-Forwarded-For` (its last entry is used). `None` uses the connection's address.
+    pub client_ip_header: Option<String>,
 }
+
+/// Guest accounts one address may create per hour, unless configured otherwise.
+pub const GUESTS_PER_HOUR: u32 = 5;
 
 fn env(name: &str) -> Option<String> {
     std::env::var(name).ok().filter(|value| !value.trim().is_empty())
@@ -64,10 +74,13 @@ impl Config {
                     .and_then(|s| s.parse().ok())
                     .unwrap_or(fightworld_game::pvp::PUBLIC.max_gap),
             },
+            guest_play: env("GUEST_PLAY").is_none_or(|v| v != "false"),
+            guests_per_hour: GUESTS_PER_HOUR,
+            client_ip_header: env("CLIENT_IP_HEADER").map(|h| h.trim().to_string()),
         }
     }
 
-    /// Dev login on, empty flat world, in-memory store, no providers.
+    /// Dev login and guest play on, empty flat world, in-memory store, no providers.
     pub fn for_tests() -> Self {
         Self {
             static_dir: std::env::temp_dir(),
@@ -79,6 +92,9 @@ impl Config {
             linger_seconds: 1.0,
             admins: Vec::new(),
             pvp: fightworld_game::pvp::OPEN,
+            guest_play: true,
+            guests_per_hour: GUESTS_PER_HOUR,
+            client_ip_header: None,
         }
     }
 }
