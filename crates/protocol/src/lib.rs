@@ -248,6 +248,21 @@ pub struct ProviderInfo {
     pub name: String,
 }
 
+/// One of the server's worlds, as listed by `GET /api/worlds`. Each world is a copy of the same
+/// land with its own players, monsters, chat and parties; characters and the leaderboard are
+/// shared by all of them.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct WorldInfo {
+    /// What the game socket is opened with, as `/ws?world=<id>`.
+    pub id: u32,
+    pub name: String,
+    /// Characters in the world now, including those whose player has just dropped out.
+    pub online: u32,
+    /// How many it takes in; a full world refuses newcomers.
+    pub capacity: u32,
+}
+
 /// The signed-in account, as returned by `GET /api/me`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export)]

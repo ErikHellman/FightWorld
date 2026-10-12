@@ -1,8 +1,8 @@
 # Fly.io configuration. See "Deploy to Fly.io" in README.md for the full walkthrough.
 #
-# The whole world lives in one server process, so the app must run on exactly ONE Machine:
+# Every world lives in one server process, so the app must run on exactly ONE Machine:
 # deploy with `fly deploy --ha=false`, and never scale the count above 1. Two Machines
-# would be two separate worlds, with players split between them at random.
+# would be two separate servers, with players split between them at random.
 
 # Change to your own app name; it must be unique across Fly.io.
 app = "fightworld"
@@ -10,7 +10,9 @@ app = "fightworld"
 # Keep the database in the same region.
 primary_region = "ams"
 
-# The server saves every character on SIGTERM. Give it time to finish before it is killed.
+# On SIGTERM the server tells everyone it is restarting, saves every character and closes each
+# connection so the game reconnects by itself. That takes a few seconds at most; give it time
+# to finish before it is killed.
 kill_signal = "SIGTERM"
 kill_timeout = "30s"
 

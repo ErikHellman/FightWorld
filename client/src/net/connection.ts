@@ -5,14 +5,16 @@ import type { ServerMsg } from "../protocol/ServerMsg";
 export class Connection {
   private ws: WebSocket;
   onMessage: (msg: ServerMsg) => void = () => {};
-  onClose: () => void = () => {};
+  /** Called with the close code; `RESTART_CLOSE_CODE` means the server is restarting. */
+  onClose: (code: number) => void = () => {};
 
-  constructor() {
+  /** Opens the game socket for one of the server's worlds. */
+  constructor(world: number) {
     const scheme = location.protocol === "https:" ? "wss" : "ws";
-    this.ws = new WebSocket(`${scheme}://${location.host}/ws`);
+    this.ws = new WebSocket(`${scheme}://${location.host}/ws?world=${world}`);
     this.ws.binaryType = "arraybuffer";
     this.ws.onmessage = (ev) => this.onMessage(decode(new Uint8Array(ev.data as ArrayBuffer)) as ServerMsg);
-    this.ws.onclose = () => this.onClose();
+    this.ws.onclose = (ev) => this.onClose(ev.code);
   }
 
   send(msg: ClientMsg): void {

@@ -1,24 +1,27 @@
-import { devLogin, fetchMe, fetchProviders, logout, saveCharacter } from "./api";
+import { devLogin, fetchMe, fetchProviders, fetchWorlds, logout, saveCharacter } from "./api";
 import { loadAssets } from "./assets/load";
 import { createSound } from "./audio/sound";
 import { browserStore, loadSettings } from "./feel/settings";
 import { startGame } from "./game/game";
+import { type GameEnd, retryDelay, worthRetrying } from "./net/reconnect";
 import type { Appearance } from "./protocol/Appearance";
 import type { Character } from "./protocol/Character";
 import type { ClassId } from "./protocol/ClassId";
 import type { Gender } from "./protocol/Gender";
 import type { Me } from "./protocol/Me";
+import type { WorldInfo } from "./protocol/WorldInfo";
 import { authErrorMessage } from "./ui/messages";
 import { padMenu } from "./ui/padMenu";
 import { type Preview, createPreview } from "./ui/preview";
 import { versionTag } from "./ui/version";
+import { isFull, pickWorld, rememberWorld, rememberedWorld, worldLabel } from "./ui/worlds";
 
 const CLASSES: ClassId[] = ["Knight", "Barbarian", "Rogue", "Ranger", "Engineer", "Mage", "Druid"];
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const menu = $("menu");
 const error = $("error");
-const sections = { signin: $("signin"), create: $("create"), lobby: $("lobby") };
+const sections = { signin: $("signin"), create: $("create"), lobby: $("lobby"), reconnecting: $("reconnecting") };
 const canvas = $<HTMLCanvasElement>("game");
 const nameInput = $<HTMLInputElement>("name");
 const classSelect = $<HTMLSelectElement>("class");
@@ -27,6 +30,9 @@ const headgear = $<HTMLInputElement>("headgear");
 const back = $<HTMLInputElement>("back");
 const createForm = $<HTMLFormElement>("create-form");
 const cancelCreate = $<HTMLButtonElement>("cancel-create");
+const worldPick = $("world-pick");
+const worldSelect = $<HTMLSelectElement>("world");
+const playButton = $<HTMLButtonElement>("play");
 
 menu.append(versionTag());
 
@@ -41,6 +47,10 @@ let preview: Preview | null = null;
 let current: Me | null = null;
 /** Stops the pad from driving the lobby. */
 let stopPad = () => {};
+/** The worlds the lobby last heard of. */
+let worlds: WorldInfo[] = [];
+/** Counts up each time the player gives up on coming back, so a pending retry knows to stop. */
+let reconnects = 0;
 
 for (const cls of CLASSES) classSelect.add(new Option(cls, cls));
 
@@ -113,18 +123,42 @@ async function showCreate(existing: Character | null): Promise<void> {
   preview.show(formAppearance());
 }
 
-function showLobby(me: Me): void {
+async function showLobby(me: Me): Promise<void> {
   show("lobby");
   const c = me.character!;
   $("who").textContent = `${c.name} the ${c.appearance.class}, signed in as ${me.display_name}.`;
-  stopPad = padMenu([$("play"), $("reroll"), $("signout")]);
+  stopPad = padMenu([playButton, $("reroll"), $("signout")]);
+  // Without the list the first world is entered, as on a server that runs only one.
+  worlds = await fetchWorlds().catch(() => []);
+  showWorlds();
+}
+
+/** Fills the world picker, offering the last world played or the fullest with room. */
+function showWorlds(): void {
+  const chosen = pickWorld(worlds, rememberedWorld(browserStore()));
+  worldSelect.replaceChildren();
+  for (const world of worlds) {
+    const option = new Option(worldLabel(world), String(world.id));
+    option.disabled = isFull(world);
+    worldSelect.add(option);
+  }
+  if (chosen !== null) worldSelect.value = String(chosen);
+  // One world needs no choosing.
+  worldPick.hidden = worlds.length <= 1;
+  playButton.disabled = worlds.length > 0 && chosen === null;
+  if (playButton.disabled) fail("Every world is full. Try again in a little while.");
+}
+
+/** The world the player picked; the first when the server runs only one. */
+function chosenWorld(): number {
+  return worlds.length > 1 ? Number(worldSelect.value) : (worlds[0]?.id ?? 0);
 }
 
 async function refresh(): Promise<void> {
   current = await fetchMe();
   if (!current) await showSignIn();
   else if (!current.character) await showCreate(null);
-  else showLobby(current);
+  else await showLobby(current);
 }
 
 createForm.addEventListener("input", () => preview?.show(formAppearance()));
@@ -161,18 +195,64 @@ $("signout").addEventListener("click", () =>
 
 $("play").addEventListener("click", () =>
   void attempt(async () => {
-    const loaded = await assets;
-    stopPad();
-    menu.hidden = true;
-    startGame(canvas, loaded, sound, (reason) => {
-      // Back to the menu; the session may have ended, so ask the server again.
-      void attempt(async () => {
-        await refresh();
-        fail(reason);
-      });
-    });
+    const world = chosenWorld();
+    rememberWorld(browserStore(), world);
+    await play(world, null);
   }),
 );
+
+$("reconnect-cancel").addEventListener("click", () => {
+  reconnects++;
+  void attempt(refresh);
+});
+
+/** Back to the menu; the session may have ended, so ask the server again. */
+function backToMenu(reason: string): void {
+  void attempt(async () => {
+    await refresh();
+    fail(reason);
+  });
+}
+
+/**
+ * Plays in `world`. When the server restarts the game comes back by itself: `retrying` says when
+ * the current run of tries began and how many there have been.
+ */
+async function play(world: number, retrying: { since: number; tries: number } | null): Promise<void> {
+  const loaded = await assets;
+  stopPad();
+  menu.hidden = true;
+  startGame(canvas, loaded, sound, world, (end: GameEnd) => {
+    if (!worthRetrying(end, retrying !== null)) backToMenu(end.reason);
+    // A game that got in and later restarts again starts a new run of tries.
+    else if (retrying && !end.joined) void reconnect(world, retrying.since, retrying.tries + 1);
+    else void reconnect(world, Date.now(), 0);
+  });
+}
+
+/** Waits, then tries to enter `world` again, showing that it is on its way back. */
+async function reconnect(world: number, since: number, tries: number): Promise<void> {
+  const wait = retryDelay(tries, since, Date.now());
+  if (wait === null) return backToMenu("The server did not come back in time. Try again in a moment.");
+  const run = reconnects;
+  show("reconnecting");
+  $("reconnect-detail").textContent =
+    tries === 0 ? "The server is restarting. You'll be back in a moment." : "Still waiting for the server\u2026";
+  stopPad = padMenu([$("reconnect-cancel")]);
+  await new Promise((resolve) => setTimeout(resolve, wait));
+  if (run !== reconnects) return;
+  // Asking who is signed in tells a server still down from one that is up again.
+  let me: Me | null;
+  try {
+    me = await fetchMe();
+  } catch {
+    return reconnect(world, since, tries + 1);
+  }
+  if (run !== reconnects) return;
+  // A server without a database forgets sessions and characters as it restarts.
+  if (!me?.character) return backToMenu("The server restarted. Sign in and enter the world again.");
+  await play(world, { since, tries });
+}
 
 const params = new URLSearchParams(location.search);
 const authError = authErrorMessage(params.get("auth_error"));

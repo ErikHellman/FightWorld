@@ -132,8 +132,8 @@ async fn logout(State(state): State<AppState>, headers: HeaderMap) -> Response {
     }
     // Signing out also leaves the world: a connection must not outlive its session.
     if let Ok(Some(account)) = current_account(&state, &headers).await {
-        let _ =
-            state.game.send(Command::Kick { account_id: account.id, reason: "You signed out.", forfeit: true }).await;
+        let kick = || Command::Kick { account_id: account.id, reason: "You signed out.", forfeit: true };
+        state.worlds.send_all(kick).await;
     }
     if let Some(token) = cookie_value(&headers, SESSION_COOKIE)
         && let Err(error) = state.store.delete_session(&token).await

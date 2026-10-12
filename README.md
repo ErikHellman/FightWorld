@@ -52,7 +52,7 @@ The logo artwork is in `client/public/brand`: the `.svg` files are the masters, 
 
 `fly.toml` runs the Docker image on one [Fly.io](https://fly.io) Machine, served over HTTPS, and keeps characters in Fly Managed Postgres. You need [flyctl](https://fly.io/docs/flyctl/install/) and a Fly.io account (`fly auth login`).
 
-The whole world runs in a single server process, so the app must run on exactly one Machine. Two Machines would be two separate worlds, with players sent to either at random.
+Every world runs in a single server process (see [Worlds](#worlds)), so the app must run on exactly one Machine. Two Machines would be two separate servers, with players sent to either at random and the same character able to play on both at once.
 
 1. Choose an app name; it must be unique across Fly.io. In `fly.toml`, set `app` to it and `PUBLIC_URL` to `https://<app>.fly.dev`. Then create the app:
 
@@ -88,7 +88,7 @@ The whole world runs in a single server process, so the app must run on exactly 
 
 6. Run `fly logs` and look for `database=true` and your providers in the startup line, then `fly open`.
 
-Later deploys are just `fly deploy --build-arg FIGHTWORLD_VERSION=$(git describe --always --dirty)`. Each one restarts the server: everyone online is saved and disconnected, and the world starts over, so deploy when nobody is playing. If `fly status` ever shows more than one Machine, run `fly scale count 1`.
+Later deploys are just `fly deploy --build-arg FIGHTWORLD_VERSION=$(git describe --always --dirty)`. Each one restarts the server. Players online are told "The server is restarting. You'll be back in a moment.", saved where they stand (nobody pays the price of quitting), and disconnected with WebSocket close code 1012. Their game then shows "Reconnecting…" and keeps trying to come back with the same character into the same world, waiting from 1 up to 10 seconds between tries, for up to two minutes; most deploys are back well within that. What is not saved still starts over: the monsters, anything lying on the ground, parties, mutes, the champion and the world log, and characters return to where a saved character starts. A player who was mid-fight comes back with what they had at that moment. Without a database the restart also forgets every account, so players land at the sign-in screen instead. `kill_timeout` in `fly.toml` (30 s) leaves ample time for the saves; the server waits at most 5 seconds for them and 3 more for the goodbyes. If `fly status` ever shows more than one Machine, run `fly scale count 1`.
 
 ### Deploy from GitHub
 
@@ -119,6 +119,14 @@ Things to know:
 ## The world
 
 The server generates the world (hills, creeks, forest edge, buildings) from `WORLD_SEED` and sends it to each client on join. The same seed always gives the same world. Movement rules exist twice, in `crates/game/src/map.rs` and `client/src/game/prediction.ts`; change them together.
+
+## Worlds
+
+One server can run several worlds side by side: `WORLDS` (1 to 8, default 1) sets how many. Each is the same land from `WORLD_SEED` with a game loop of its own, so it has its own players, monsters, champion, chat, parties and world log. They are named, in order, Ashvale, Brightmoor, Cinderfell, Dewhollow, Emberglen, Frostmere, Goldmeadow and Hollowbrook. Accounts, characters and saves are shared, and so is the leaderboard: it ranks every character, and its dot marks those online in any world.
+
+With more than one world the lobby shows a picker with each world's name and how many are in it, and offers the world this browser last entered, or else the fullest one that still has room, so players find each other. `WORLD_CAPACITY` (default 60) is how many characters a world takes in; a full world cannot be picked, and the server turns away anyone who tries, except a character already in it. `GET /api/worlds` lists the worlds as `[{ id, name, online, capacity }]`, and the game socket is opened as `/ws?world=<id>` (the first world when no id is given; an unknown one is refused).
+
+A character is in one world at a time. A second window in the same world takes the character over, as before; a window that asks for another world is refused while the character is still in the first, whether played or lingering after a dropped connection. Leaving from the tavern, or letting the 10-second grace run out, frees it; the next world then starts from exactly what it left with, even before that save has been written. The moderation commands reach a player in whichever world they are, and a mute holds in every world. With one world nothing of this shows: there is no picker, and everything works as it always has. The worlds live in `crates/server/src/worlds.rs`.
 
 ## Accounts and characters
 
@@ -193,7 +201,7 @@ The tavern on the south side of the village plaza is a safe place: walk in throu
 
 A bridge crosses each creek near the village; on it nobody wades. A day lasts 24 minutes (dawn 3, day 12, dusk 3, night 6): the sky, the sun and the fog follow it, lanterns glow on the buildings after dark, and the clock at the top left shows the time, a day counted as 24 hours from dawn at 05:00. A few times an hour it rains for three to six minutes, which changes only how the world looks. The server keeps the time and the weather and tells every client. Day lengths live in `crates/game/src/clock.rs`, the weather in `crates/game/src/weather.rs`, bridges in `crates/game/src/bridges.rs`.
 
-The minimap at the top right shows the whole world: hills, creeks, bridges, buildings (the tavern in gold), you as an arrow, and the players (white) and monsters (red) near you. Deaths are told at the top left: every player's, and the Necromancer's, the Skeleton Golem's and the Black Knight's when a player brings one down. The leaderboard lists the 20 highest characters by level and then XP, with class, player kills and a dot for those in the world now, whether or not they are online; it updates as it changes. Chat is one channel for everyone: messages are cut to 200 characters, stripped of control and invisible characters, and limited to four at once and one more every two seconds (`crates/game/src/chat.rs`).
+The minimap at the top right shows the whole world: hills, creeks, bridges, buildings (the tavern in gold), you as an arrow, and the players (white) and monsters (red) near you. Deaths are told at the top left: every player's, and the Necromancer's, the Skeleton Golem's and the Black Knight's when a player brings one down. The leaderboard lists the 20 highest characters by level and then XP, with class, player kills and a dot for those in a world now, whether or not they are online; it updates as it changes. Chat is one channel for everyone in the world: messages are cut to 200 characters, stripped of control and invisible characters, and limited to four at once and one more every two seconds (`crates/game/src/chat.rs`).
 
 ## Monsters
 

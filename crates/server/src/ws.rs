@@ -1,10 +1,12 @@
-use axum::extract::State;
-use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
+use std::collections::HashMap;
+
+use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade};
+use axum::extract::{Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use fightworld_game::world::{MoveInput, Order, Progress};
 use fightworld_protocol::{Character, ClientMsg, ServerMsg, decode, encode};
-use futures_util::stream::SplitStream;
+use futures_util::stream::{SplitSink, SplitStream};
 use futures_util::{SinkExt, StreamExt};
 use std::time::{Duration, Instant};
 
@@ -16,14 +18,21 @@ use crate::game_loop::{Command, Joined, OUT_QUEUE};
 use crate::moderation;
 use crate::progress::to_game;
 use crate::store::StoredProgress;
+use crate::worlds::RESTART_CLOSE_CODE;
 
 const MAX_FRAME_BYTES: usize = 1024;
 /// A chat command may follow the last one after this long; quicker ones are ignored.
 const COMMAND_GAP: Duration = Duration::from_secs(1);
 
 /// The game socket. The session cookie says who is connecting, and the stored
-/// character says what they play, so nothing is asked of the client.
-pub async fn ws_handler(ws: WebSocketUpgrade, State(state): State<AppState>, headers: HeaderMap) -> Response {
+/// character says what they play; the client only says which world, as `?world=<id>`
+/// (the first when it says nothing).
+pub async fn ws_handler(
+    ws: WebSocketUpgrade,
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(params): Query<HashMap<String, String>>,
+) -> Response {
     if !origin_allowed(&state, &headers) {
         return (StatusCode::FORBIDDEN, FOREIGN_ORIGIN).into_response();
     }
@@ -65,33 +74,95 @@ pub async fn ws_handler(ws: WebSocketUpgrade, State(state): State<AppState>, hea
             let _ = socket.close().await;
         });
     }
+    let world = match params.get("world") {
+        None => Some(0),
+        Some(id) => id.parse::<usize>().ok().filter(|&id| id < state.worlds.len()),
+    };
+    let Some(world) = world else {
+        return ws.on_upgrade(|mut socket| async move {
+            let reason = "There is no such world. Pick another one.".to_string();
+            let _ = socket.send(Message::Binary(encode(&ServerMsg::Rejected { reason }).into())).await;
+            let _ = socket.close().await;
+        });
+    };
     let progress = to_game(&stored, character.appearance.class);
     ws.max_message_size(MAX_FRAME_BYTES)
-        .on_upgrade(move |socket| handle_socket(socket, state, account.id, character, progress))
+        .on_upgrade(move |socket| handle_socket(socket, state, world, account.id, character, progress))
 }
 
-async fn handle_socket(socket: WebSocket, state: AppState, account_id: i64, character: Character, progress: Progress) {
+/// Ends a connection because the server is restarting, which tells the client to come back.
+async fn restart_close(sink: &mut SplitSink<WebSocket, Message>) {
+    let frame = CloseFrame { code: RESTART_CLOSE_CODE, reason: "restarting".into() };
+    let _ = sink.send(Message::Close(Some(frame))).await;
+}
+
+/// Turns the connection away with a reason the game shows.
+async fn refuse(sink: &mut SplitSink<WebSocket, Message>, reason: String) {
+    let _ = sink.send(Message::Binary(encode(&ServerMsg::Rejected { reason }).into())).await;
+    let _ = sink.close().await;
+}
+
+async fn handle_socket(
+    socket: WebSocket,
+    state: AppState,
+    world: usize,
+    account_id: i64,
+    character: Character,
+    progress: Progress,
+) {
+    let _open = state.worlds.socket();
     let (mut sink, mut stream) = socket.split();
+    let game = state.worlds.get(world).expect("checked on upgrade").game.clone();
+    if state.worlds.draining() {
+        return restart_close(&mut sink).await;
+    }
 
     let (out_tx, mut out_rx) = mpsc::channel::<Vec<u8>>(OUT_QUEUE);
     // Answers to chat commands go straight to this player. Weak, so the writer still ends when
     // the game drops the player.
     let notices = out_tx.downgrade();
-    let (reply_tx, reply_rx) = oneshot::channel();
-    let (level, class) = (progress.level, character.appearance.class);
-    if state.game.send(Command::Join { account_id, character, progress, out: out_tx, reply: reply_tx }).await.is_err() {
-        return;
-    }
-    let Ok(Joined { conn, .. }) = reply_rx.await else { return };
+    let class = character.appearance.class;
+    let name = character.name.clone();
+    let (joined, level) = {
+        // One connection at a time finds where its character is and enters, so no character is
+        // ever in two worlds.
+        let _turn = state.worlds.lock_joins().await;
+        let progress = match state.worlds.release_elsewhere(world, account_id).await {
+            // It left another world moments ago: what it left with may not be saved yet.
+            Ok(Some(carried)) => carried,
+            Ok(None) => progress,
+            Err(elsewhere) => {
+                let reason = format!("{name} is still in {elsewhere}. Go back there, or leave from its tavern first.");
+                return refuse(&mut sink, reason).await;
+            }
+        };
+        let level = progress.level;
+        let (reply_tx, reply_rx) = oneshot::channel();
+        let join = Command::Join { account_id, character, progress, out: out_tx, reply: reply_tx };
+        if game.send(join).await.is_err() {
+            // The world has stopped: the server is on its way down.
+            return restart_close(&mut sink).await;
+        }
+        (reply_rx.await, level)
+    };
+    let conn = match joined {
+        Ok(Ok(Joined { conn, .. })) => conn,
+        Ok(Err(reason)) => return refuse(&mut sink, reason).await,
+        Err(_) => return restart_close(&mut sink).await,
+    };
     let started = Instant::now();
-    tracing::info!(target: "telemetry", event = "session_start", account = account_id, level, class = class.name());
+    tracing::info!(target: "telemetry", event = "session_start", account = account_id, level, class = class.name(), world);
 
     // Ends when the game loop drops this client's sender.
+    let worlds = state.worlds.clone();
     let writer = tokio::spawn(async move {
         while let Some(bytes) = out_rx.recv().await {
             if sink.send(Message::Binary(bytes.into())).await.is_err() {
                 break;
             }
+        }
+        if worlds.draining() {
+            restart_close(&mut sink).await;
         }
         let _ = sink.close().await;
     });
@@ -118,7 +189,7 @@ async fn handle_socket(socket: WebSocket, state: AppState, account_id: i64, char
                     }
                 }
                 None => {
-                    if state.game.send(Command::Slash { conn, text: text.trim().to_string() }).await.is_err() {
+                    if game.send(Command::Slash { conn, text: text.trim().to_string() }).await.is_err() {
                         break;
                     }
                 }
@@ -142,12 +213,12 @@ async fn handle_socket(socket: WebSocket, state: AppState, account_id: i64, char
             ClientMsg::LeaveGame => Command::Quit { conn },
             ClientMsg::Chat { text } => Command::Chat { conn, text },
         };
-        if state.game.send(cmd).await.is_err() {
+        if game.send(cmd).await.is_err() {
             break;
         }
     }
 
-    let _ = state.game.send(Command::Leave { conn }).await;
+    let _ = game.send(Command::Leave { conn }).await;
     let _ = writer.await;
     let seconds = u32::try_from(started.elapsed().as_secs()).unwrap_or(u32::MAX);
     tracing::info!(target: "telemetry", event = "session_end", account = account_id, seconds);

@@ -20,6 +20,10 @@ pub struct Config {
     pub admins: Vec<String>,
     /// Who may fight whom among players.
     pub pvp: PvpRules,
+    /// How many worlds the server runs, from 1 to `worlds::MAX_WORLDS`.
+    pub worlds: usize,
+    /// Characters each world takes in before it counts as full.
+    pub world_capacity: usize,
 }
 
 fn env(name: &str) -> Option<String> {
@@ -64,6 +68,11 @@ impl Config {
                     .and_then(|s| s.parse().ok())
                     .unwrap_or(fightworld_game::pvp::PUBLIC.max_gap),
             },
+            worlds: crate::worlds::world_count(env("WORLDS").as_deref()),
+            world_capacity: env("WORLD_CAPACITY")
+                .and_then(|s| s.parse().ok())
+                .filter(|&n: &usize| n > 0)
+                .unwrap_or(crate::worlds::DEFAULT_CAPACITY),
         }
     }
 
@@ -79,6 +88,8 @@ impl Config {
             linger_seconds: 1.0,
             admins: Vec::new(),
             pvp: fightworld_game::pvp::OPEN,
+            worlds: 1,
+            world_capacity: crate::worlds::DEFAULT_CAPACITY,
         }
     }
 }

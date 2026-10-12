@@ -1,4 +1,6 @@
 use std::collections::{HashMap, VecDeque};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use fightworld_game::chat::{ChatBudget, clean_message};
@@ -26,7 +28,8 @@ pub enum Command {
         character: Character,
         progress: Progress,
         out: mpsc::Sender<Vec<u8>>,
-        reply: oneshot::Sender<Joined>,
+        /// The refusal, when the world is full, is a sentence for the player.
+        reply: oneshot::Sender<Result<Joined, String>>,
     },
     Input {
         conn: u64,
@@ -71,6 +74,43 @@ pub enum Command {
     SaveAll {
         reply: oneshot::Sender<()>,
     },
+    /// Says where the account's character is before it enters another world, and hands over
+    /// the progress of one that departed from here lately, forgetting it here.
+    Release {
+        account_id: i64,
+        reply: oneshot::Sender<Presence>,
+    },
+    /// The server is going down: tells everyone `notice`, saves everyone, and stops the world
+    /// without letting anyone depart, so nobody pays for a restart. Every connection is dropped;
+    /// the answer comes once the saves are written.
+    Drain {
+        notice: String,
+        reply: oneshot::Sender<()>,
+    },
+}
+
+/// Where an account's character is, as one world knows it.
+#[derive(Debug)]
+pub enum Presence {
+    /// Neither here nor lately departed from here.
+    Absent,
+    /// In this world, played or lingering. It cannot enter another world until it leaves this one,
+    /// or what it carries could be in two places at once.
+    Here,
+    /// It departed from here lately, with this progress, whose save may not be written yet.
+    Departed(Progress),
+}
+
+/// The leaderboard every world keeps up to date and shows.
+pub type SharedBoard = Arc<Mutex<Board>>;
+
+/// A leaderboard that starts from these stored characters, by account.
+pub fn shared_board(standings: Vec<(i64, LeaderboardEntry)>) -> SharedBoard {
+    let mut board = Board::default();
+    for (account_id, entry) in standings {
+        board.upsert(account_id, LeaderboardEntry { online: false, ..entry });
+    }
+    Arc::new(Mutex::new(board))
 }
 
 /// What a connection learns on joining: whom it plays, and its own number.
@@ -83,10 +123,14 @@ pub struct GameOptions {
     /// Whether the world fills itself with monsters.
     pub monsters: bool,
     pub linger_seconds: f32,
-    /// The stored characters the leaderboard starts from, by account.
-    pub standings: Vec<(i64, LeaderboardEntry)>,
+    /// The leaderboard, shared with the other worlds.
+    pub board: SharedBoard,
     /// Who may fight whom among players.
     pub pvp: PvpRules,
+    /// Characters the world takes in; joiners beyond it are refused.
+    pub capacity: usize,
+    /// Where the world keeps its count of characters, for the world list.
+    pub online: Arc<AtomicUsize>,
 }
 
 /// Capacity of each client's outgoing queue.
@@ -161,8 +205,8 @@ struct Game {
     /// The weather everyone was last told of.
     raining: bool,
     /// Every character whose standing is known: those stored when the server started, and
-    /// everyone who has played since.
-    board: Board,
+    /// everyone who has played since, in any world.
+    board: SharedBoard,
     /// The leaderboard everyone was last told of.
     board_sent: Vec<LeaderboardEntry>,
     /// Accounts whose chat is silenced, until the tick given. Kept across rejoins.
@@ -172,6 +216,8 @@ struct Game {
     next_party: u32,
     /// Open invitations, by the invited player: who asked, and the tick it lapses.
     invites: HashMap<EntityId, (EntityId, u32)>,
+    capacity: usize,
+    online: Arc<AtomicUsize>,
 }
 
 /// Players who fight together. The first member leads.
@@ -189,6 +235,10 @@ pub fn spawn_game(map: WorldMap, options: GameOptions, saves: mpsc::Sender<SaveJ
         loop {
             tokio::select! {
                 cmd = rx.recv() => match cmd {
+                    Some(Command::Drain { notice, reply }) => {
+                        game.drain(notice, reply);
+                        break;
+                    }
                     Some(cmd) => game.handle(cmd),
                     None => break,
                 },
@@ -206,11 +256,8 @@ impl Game {
         world.set_spawning(options.monsters);
         world.set_linger(options.linger_seconds);
         world.set_pvp(options.pvp);
-        let mut board = Board::default();
-        for (account_id, entry) in &options.standings {
-            board.upsert(*account_id, LeaderboardEntry { online: false, ..entry.clone() });
-        }
-        let board_sent = board.top(BOARD_SIZE);
+        let board = options.board.clone();
+        let board_sent = board.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).top(BOARD_SIZE);
         Self {
             world,
             clients: HashMap::new(),
@@ -227,13 +274,48 @@ impl Game {
             parties: HashMap::new(),
             next_party: 1,
             invites: HashMap::new(),
+            capacity: options.capacity,
+            online: options.online.clone(),
         }
+    }
+
+    /// The shared leaderboard. A world that panicked while holding it left nothing half-done
+    /// that matters, so a poisoned lock is used all the same.
+    fn board(&self) -> MutexGuard<'_, Board> {
+        self.board.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// Updates the count the world list shows.
+    fn count_online(&self) {
+        self.online.store(self.clients.len(), Ordering::Relaxed);
+    }
+
+    /// Whether the account would be turned away: the world is full, and it has no character
+    /// here to take over.
+    fn full_for(&self, account_id: i64) -> bool {
+        self.clients.len() >= self.capacity && self.character_of(account_id).is_none()
+    }
+
+    /// Tells everyone `notice`, then saves everyone, as the server stops. The characters stay
+    /// where they are, so nobody departs and nothing is lost; the world itself is not kept.
+    fn drain(&mut self, notice: String, reply: oneshot::Sender<()>) {
+        self.broadcast(&ServerMsg::Notice { text: notice });
+        for id in self.clients.keys().copied().collect::<Vec<_>>() {
+            self.save(id);
+        }
+        let _ = self.saves.try_send(SaveJob::Flush(reply));
+        self.clients.clear();
+        self.count_online();
     }
 
     fn handle(&mut self, cmd: Command) {
         match cmd {
             Command::Join { account_id, character, progress, out, reply } => {
-                let joined = self.join(account_id, &character, progress, out);
+                let joined = if self.full_for(account_id) {
+                    Err("This world is full. Pick another one.".to_string())
+                } else {
+                    Ok(self.join(account_id, &character, progress, out))
+                };
                 let _ = reply.send(joined);
             }
             Command::Input { conn, input } => {
@@ -309,6 +391,18 @@ impl Game {
                 }
                 let _ = self.saves.try_send(SaveJob::Flush(reply));
             }
+            Command::Release { account_id, reply } => {
+                let presence = if self.character_of(account_id).is_some() {
+                    Presence::Here
+                } else {
+                    match self.recent.remove(&account_id) {
+                        Some((_, progress, _)) => Presence::Departed(progress),
+                        None => Presence::Absent,
+                    }
+                };
+                let _ = reply.send(presence);
+            }
+            Command::Drain { notice, reply } => self.drain(notice, reply),
         }
     }
 
@@ -361,10 +455,11 @@ impl Game {
             chat: ChatBudget::default(),
         };
         self.clients.insert(id, client);
+        self.count_online();
         let (level, xp, kills) = self.world.standing(id).expect("player was just added");
         let class = character.appearance.class;
         let name = self.world.info(id).expect("player was just added").name;
-        self.board.upsert(account_id, LeaderboardEntry { name, class, level, xp, kills, online: true });
+        self.board().upsert(account_id, LeaderboardEntry { name, class, level, xp, kills, online: true });
         self.welcome(id, character);
         let info = self.world.info(id).expect("player was just added");
         self.broadcast_except(id, &ServerMsg::Spawned { info });
@@ -383,7 +478,7 @@ impl Game {
             items: self.items.clone(),
             pvp: self.world.pvp(),
         };
-        let board = ServerMsg::Leaderboard { entries: self.board.top(BOARD_SIZE) };
+        let board = ServerMsg::Leaderboard { entries: self.board().top(BOARD_SIZE) };
         let mut messages = vec![encode(&welcome), self.world_msg.clone(), encode(&self.sky()), encode(&board)];
         let standing: Vec<Event> =
             self.world.deployed().into_iter().chain(self.world.drop_events()).chain(self.world.champion()).collect();
@@ -410,12 +505,15 @@ impl Game {
     /// Brings the leaderboard up to date with what everyone in the world has earned, and tells
     /// everyone if its top rows changed.
     fn publish_board(&mut self) {
-        for (&id, client) in &self.clients {
-            if let Some((level, xp, kills)) = self.world.standing(id) {
-                self.board.record(client.account_id, level, xp, kills);
+        let top = {
+            let mut board = self.board();
+            for (&id, client) in &self.clients {
+                if let Some((level, xp, kills)) = self.world.standing(id) {
+                    board.record(client.account_id, level, xp, kills);
+                }
             }
-        }
-        let top = self.board.top(BOARD_SIZE);
+            board.top(BOARD_SIZE)
+        };
         if top != self.board_sent {
             self.board_sent = top.clone();
             self.broadcast(&ServerMsg::Leaderboard { entries: top });
@@ -439,7 +537,7 @@ impl Game {
         if !forfeit {
             // The character is being replaced: what it had is not to be carried over.
             self.recent.remove(&account_id);
-            self.board.remove(account_id);
+            self.board().remove(account_id);
             self.publish_board();
         }
         let Some(id) = self.character_of(account_id) else { return };
@@ -462,6 +560,7 @@ impl Game {
             if self.world.remove_player(id) {
                 self.broadcast(&ServerMsg::Despawned { id });
             }
+            self.count_online();
         }
     }
 
@@ -534,13 +633,16 @@ impl Game {
             self.invites.retain(|invited, (by, _)| *invited != id && *by != id);
             if let Some(client) = self.clients.remove(&id) {
                 self.queue_save(&client, &progress);
-                self.board.record(client.account_id, progress.level, progress.xp, progress.kills);
-                self.board.set_online(client.account_id, false);
+                let mut board = self.board();
+                board.record(client.account_id, progress.level, progress.xp, progress.kills);
+                board.set_online(client.account_id, false);
+                drop(board);
                 self.recent.insert(client.account_id, (client.name_key, progress, tick));
             }
             self.broadcast(&ServerMsg::Despawned { id });
         }
         if any {
+            self.count_online();
             self.publish_board();
         }
     }
@@ -853,16 +955,18 @@ mod tests {
 
     fn game() -> Game {
         let (saves, _) = mpsc::channel(64);
-        Game::new(
-            WorldMap::empty(WORLD_RADIUS),
-            &GameOptions {
-                monsters: false,
-                linger_seconds: 0.5,
-                standings: Vec::new(),
-                pvp: fightworld_game::pvp::OPEN,
-            },
-            saves,
-        )
+        Game::new(WorldMap::empty(WORLD_RADIUS), &options(Vec::new()), saves)
+    }
+
+    fn options(standings: Vec<(i64, LeaderboardEntry)>) -> GameOptions {
+        GameOptions {
+            monsters: false,
+            linger_seconds: 0.5,
+            board: shared_board(standings),
+            pvp: fightworld_game::pvp::OPEN,
+            capacity: 60,
+            online: Arc::default(),
+        }
     }
 
     fn knight() -> Character {
@@ -1053,11 +1157,7 @@ mod tests {
             online: false,
         };
         let standings = vec![(7, old("Old Hand", 9)), (1, old("Ada", 4))];
-        Game::new(
-            WorldMap::empty(WORLD_RADIUS),
-            &GameOptions { monsters: false, linger_seconds: 0.5, standings, pvp: fightworld_game::pvp::OPEN },
-            saves,
-        )
+        Game::new(WorldMap::empty(WORLD_RADIUS), &options(standings), saves)
     }
 
     #[test]
@@ -1426,5 +1526,80 @@ mod tests {
         assert!(game.world.party_of(bo).is_none());
         slash(&mut game, ada, "/dance");
         assert_eq!(notices(&received(&mut a)), vec!["There is no /dance command. Type /help for the list."]);
+    }
+
+    fn release(game: &mut Game, account_id: i64) -> Presence {
+        let (reply, mut answer) = oneshot::channel();
+        game.handle(Command::Release { account_id, reply });
+        answer.try_recv().expect("answered at once")
+    }
+
+    #[test]
+    fn a_world_says_whether_a_character_is_in_it_and_hands_over_one_that_just_left() {
+        let mut game = game();
+        assert!(matches!(release(&mut game, 1), Presence::Absent));
+        let (id, _kept) = join(&mut game, 1, Progress::new(ClassId::Knight));
+        assert!(matches!(release(&mut game, 1), Presence::Here));
+        game.disconnect(id);
+        assert!(matches!(release(&mut game, 1), Presence::Here), "lingering is still here");
+        game.world.give_gold(id, 300);
+        game.world.place(id, TAVERN.x, TAVERN.z, 0.0);
+        game.kick(1, FAREWELL, true);
+        match release(&mut game, 1) {
+            Presence::Departed(progress) => assert_eq!(progress.inventory.gold, 300),
+            other => panic!("expected the departure, got {other:?}"),
+        }
+        assert!(game.recent.is_empty(), "handed over, so this world cannot hand it out again");
+        assert!(matches!(release(&mut game, 1), Presence::Absent));
+    }
+
+    #[test]
+    fn a_full_world_turns_away_newcomers_but_not_a_character_already_in_it() {
+        let (saves, _) = mpsc::channel(64);
+        let mut game =
+            Game::new(WorldMap::empty(WORLD_RADIUS), &GameOptions { capacity: 1, ..options(Vec::new()) }, saves);
+        let (_, _kept) = join(&mut game, 1, Progress::new(ClassId::Knight));
+        assert!(game.full_for(2));
+        assert!(!game.full_for(1), "a second window takes over");
+        assert_eq!(game.online.load(Ordering::Relaxed), 1);
+    }
+
+    #[test]
+    fn worlds_share_one_leaderboard() {
+        let shared = shared_board(Vec::new());
+        let (saves, _) = mpsc::channel(64);
+        let world = || {
+            Game::new(
+                WorldMap::empty(WORLD_RADIUS),
+                &GameOptions { board: shared.clone(), ..options(Vec::new()) },
+                saves.clone(),
+            )
+        };
+        let (mut east, mut west) = (world(), world());
+        let (_, mut a) = join_as(&mut east, 1, "Ada");
+        let (bo, _b) = join_as(&mut west, 2, "Bo");
+        received(&mut a);
+        west.world.grant_xp(bo, 1_000_000);
+        west.publish_board();
+        east.publish_board();
+        assert_eq!(board(&received(&mut a)).unwrap()[0], row("Bo", 30, true), "Ada sees Bo from another world");
+    }
+
+    #[test]
+    fn draining_tells_everyone_saves_them_and_lets_them_go() {
+        let (saves, mut saved) = mpsc::channel(64);
+        let mut game = Game::new(WorldMap::empty(WORLD_RADIUS), &options(Vec::new()), saves);
+        let (id, mut kept) = join(&mut game, 1, Progress::new(ClassId::Knight));
+        game.world.give_gold(id, 300);
+        received(&mut kept);
+        let (reply, _done) = oneshot::channel();
+        game.handle(Command::Drain { notice: "Back soon.".into(), reply });
+        assert_eq!(notices(&received(&mut kept)), vec!["Back soon."]);
+        assert!(kept.try_recv().is_err() && kept.is_closed(), "the connection is let go");
+        match saved.try_recv() {
+            Ok(SaveJob::Save { account_id: 1, progress, .. }) => assert_eq!(progress.gold, 300),
+            _ => panic!("expected the save"),
+        }
+        assert!(matches!(saved.try_recv(), Ok(SaveJob::Flush(_))));
     }
 }
