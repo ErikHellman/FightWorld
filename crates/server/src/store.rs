@@ -100,6 +100,9 @@ pub struct StoredItems {
     pub weapon: Option<String>,
     pub offhand: Option<String>,
     pub trinket: Option<String>,
+    /// The talent chosen at each tier by its key, or null; missing from saves made before talents.
+    #[serde(default)]
+    pub talents: Vec<Option<String>>,
 }
 
 /// A character's earnings as stored.

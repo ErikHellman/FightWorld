@@ -363,3 +363,10 @@ button, input, select { font: inherit; }
 #menu p.version, .inv-panel p.version, .settings-panel p.version {
   margin: 10px 0 0; font-size: 11px; font-weight: 500; color: #a08a6a; text-align: center; user-select: text;
 }
+.talent-panel .talent-tier { margin: 6px 0; }
+.talent-panel h3 { margin: 4px 0; font-size: 14px; }
+.talent-panel button { display: block; width: 100%; margin: 3px 0; padding: 5px 8px; font: inherit; font-size: 13px; text-align: left;
+  background: #fff; border: 2px solid #c9a97c; border-radius: 8px; color: #4a3520; cursor: pointer; }
+.talent-panel button.chosen { border-color: var(--grass-edge); background: #eaf7dc; font-weight: 700; }
+.talent-panel button:disabled { cursor: default; opacity: 0.6; }
+.talent-panel button.chosen:disabled { opacity: 1; }

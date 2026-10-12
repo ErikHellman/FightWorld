@@ -13,6 +13,7 @@ use crate::items::inventory::Inventory;
 use crate::map::PLAYER_RADIUS;
 use crate::movement::TICK_DT;
 use crate::progress::{LEVEL_CAP, player_max_hp};
+use crate::talents::Talents;
 use crate::tavern::in_room;
 
 /// Seconds a disconnected character stays in the world before it is forfeited.
@@ -28,12 +29,13 @@ pub struct Progress {
     pub xp: u32,
     pub kills: u32,
     pub inventory: Inventory,
+    pub talents: Talents,
 }
 
 impl Progress {
     /// A brand new character of `class`.
     pub fn new(class: ClassId) -> Self {
-        Self { level: 1, xp: 0, kills: 0, inventory: Inventory::starter(class) }
+        Self { level: 1, xp: 0, kills: 0, inventory: Inventory::starter(class), talents: [None; 2] }
     }
 }
 
@@ -67,6 +69,7 @@ impl World {
                 xp: progress.xp,
                 kills: progress.kills,
                 inventory: progress.inventory,
+                talents: progress.talents,
                 potion_cooldown: 0.0,
                 linger: None,
             },
@@ -81,7 +84,13 @@ impl World {
     /// A player's progress as it would be saved now.
     pub fn progress(&self, id: EntityId) -> Option<Progress> {
         let (f, pilot) = (self.fighters.get(&id)?, self.pilots.get(&id)?);
-        Some(Progress { level: f.level, xp: pilot.xp, kills: pilot.kills, inventory: pilot.inventory.clone() })
+        Some(Progress {
+            level: f.level,
+            xp: pilot.xp,
+            kills: pilot.kills,
+            inventory: pilot.inventory.clone(),
+            talents: pilot.talents,
+        })
     }
 
     /// How long disconnected characters stay. Tests shorten it.

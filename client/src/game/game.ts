@@ -58,6 +58,7 @@ import { mayFight, shelterNotice } from "./pvp";
 import type { PvpRules } from "../protocol/PvpRules";
 import { BlockList, localCommand } from "../ui/blockList";
 import { createPartyPanel } from "../ui/partyPanel";
+import { TALENT_LEVELS, createTalentPanel } from "../ui/talents";
 import { FIRST_STEPS_UNTIL_LEVEL, FirstSteps, type StepId, createFirstStepsPanel, gained } from "../ui/firstSteps";
 import { type MoveEnv, type Press, Predictor, SLOT_DODGE, type Vec2, moveDef, moveEnvFromWorld } from "./prediction";
 
@@ -122,6 +123,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, sound: Soun
   /** The viewer's party: its leader first. Empty when there is none. */
   let party: number[] = [];
   const partyPanel = createPartyPanel(hudRoot);
+  const talentPanel = createTalentPanel(hudRoot, (tier, talent) => conn.send({ type: "ChooseTalent", tier, talent }));
   /** Marks the players the viewer cannot fight at their levels, and the party's members. */
   const markSheltered = () => {
     const mine = entities.get(myId)?.info.level;
@@ -183,6 +185,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, sound: Soun
     chat.dispose();
     firstSteps?.dispose();
     partyPanel.dispose();
+    talentPanel.dispose();
     board.dispose();
     minimap?.dispose();
     icons.dispose();
@@ -282,6 +285,11 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, sound: Soun
       shop.render(inventory, items, cls);
     }
   };
+  const renderTalents = () => {
+    const level = entities.get(myId)?.info.level ?? 1;
+    const inTavern = tavern !== null && inRoom(tavern, here.x, here.z);
+    talentPanel.render(level, inventory?.talents ?? [], inTavern);
+  };
 
   /** The bars and skill bar, counting moves the server has not reported yet. */
   const showSelf = (now: number) => {
@@ -331,10 +339,11 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, sound: Soun
 
   /** Close the bags and the shop; with the mouse, the game takes it back. */
   const closeMenus = () => {
-    if (panel.open || shop.open || settingsPanel.open) sound.play("ui.close");
+    if (panel.open || shop.open || settingsPanel.open || talentPanel.open) sound.play("ui.close");
     panel.close();
     shop.close();
     settingsPanel.close();
+    talentPanel.close();
     input.menuOpen = false;
     if (input.device === "keyboard") input.capture();
   };
@@ -343,6 +352,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, sound: Soun
     panel.close();
     shop.close();
     settingsPanel.close();
+    talentPanel.close();
     menu.toggle();
     sound.play("ui.open");
     input.menuOpen = true;
@@ -354,6 +364,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, sound: Soun
     panel.close();
     shop.close();
     settingsPanel.close();
+    talentPanel.close();
     input.menuOpen = false;
   };
   input.onCommand = (command) => {
@@ -373,6 +384,13 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, sound: Soun
     } else if (command === "HealthPotion") conn.send({ type: "UsePotion", kind: "Health" });
     else if (command === "ResourcePotion") conn.send({ type: "UsePotion", kind: "Resource" });
     else if (command === "WorldLog") log.toggle();
+    else if (command === "Talents") {
+      if (talentPanel.open) closeMenus();
+      else {
+        renderTalents();
+        openMenu(talentPanel);
+      }
+    }
     else if (command === "Settings") {
       if (settingsPanel.open) closeMenus();
       else openMenu(settingsPanel);
@@ -606,6 +624,10 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, sound: Soun
           const told = shelterNotice(pvp, msg.info.level, levelBefore);
           if (told) chat.notice(told);
           if (msg.info.level >= 2) takeStep("level");
+          renderTalents();
+          if (TALENT_LEVELS.some((at) => levelBefore < at && msg.info.level >= at)) {
+            chat.notice("A talent opened up. Press T to choose it.");
+          }
         }
         markSheltered();
         const after = heldFor(msg.info);
@@ -625,6 +647,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, sound: Soun
         hud?.setInventory(msg.inventory, items);
         inventory = msg.inventory;
         renderPanel();
+        renderTalents();
         break;
       case "Despawned": {
         const entity = entities.get(msg.id);

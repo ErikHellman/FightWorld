@@ -19,6 +19,7 @@ pub mod party;
 pub mod progress;
 pub mod pvp;
 pub mod rng;
+pub mod talents;
 pub mod tavern;
 pub mod terrain;
 pub mod weather;

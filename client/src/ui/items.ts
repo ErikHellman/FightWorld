@@ -4,7 +4,7 @@ import type { ItemInfo } from "../protocol/ItemInfo";
 import type { PotionKind } from "../protocol/PotionKind";
 import type { Rarity } from "../protocol/Rarity";
 
-export const RARITY_COLORS: Record<Rarity, string> = { Common: "#c9a36b", Rare: "#4fa3e0", Epic: "#b56be0" };
+export const RARITY_COLORS: Record<Rarity, string> = { Common: "#c9a36b", Rare: "#4fa3e0", Epic: "#b56be0", Legendary: "#ff9f1a" };
 
 /** How many potions of `kind` the bags hold. */
 export function potionCount(inventory: InventoryView, items: ItemInfo[], kind: PotionKind): number {

@@ -9,6 +9,7 @@ use crate::combat::defs::{MAX_RESOURCE, RESOURCE_REGEN};
 use crate::movement::TICK_DT;
 use crate::party::PARTY_XP_RANGE;
 use crate::progress::{COMBAT_MEMORY, gain_xp, monster_xp_base, player_max_hp, player_power, player_xp_base, xp_share};
+use crate::talents;
 
 /// Who has hurt a fighter lately, and how much.
 #[derive(Default)]
@@ -104,10 +105,11 @@ impl World {
         let (Some(f), Some(pilot)) = (self.fighters.get_mut(&id), self.pilots.get(&id)) else { return false };
         let Body::Player { appearance } = f.body else { return false };
         let bonus = pilot.inventory.bonus();
+        let talent = talents::bonus(&pilot.talents, f.level);
         let old_max = f.max_hp;
-        f.max_hp = (player_max_hp(appearance.class, f.level) + bonus.health).max(1.0);
-        f.power = player_power(f.level) * (1.0 + bonus.damage);
-        f.regen = RESOURCE_REGEN + bonus.regen;
+        f.max_hp = ((player_max_hp(appearance.class, f.level) + bonus.health) * talent.health).max(1.0);
+        f.power = player_power(f.level) * (1.0 + bonus.damage) * talent.damage;
+        f.regen = RESOURCE_REGEN + bonus.regen + talent.regen;
         if f.alive() {
             f.hp = (f.hp + (f.max_hp - old_max)).min(f.max_hp).max(1.0);
         }

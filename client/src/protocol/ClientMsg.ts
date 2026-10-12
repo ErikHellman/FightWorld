@@ -2,5 +2,6 @@
 import type { Action } from "./Action";
 import type { EquipSlot } from "./EquipSlot";
 import type { PotionKind } from "./PotionKind";
+import type { Talent } from "./Talent";
 
-export type ClientMsg = { "type": "Input", seq: number, move_x: number, move_z: number, aim_x: number, aim_z: number, action: Action, } | { "type": "PickUp" } | { "type": "Equip", slot: number, } | { "type": "Unequip", slot: EquipSlot, } | { "type": "DropItem", slot: number, } | { "type": "UsePotion", kind: PotionKind, } | { "type": "Buy", item: number, } | { "type": "Sell", slot: number, } | { "type": "LeaveGame" } | { "type": "Chat", text: string, };
+export type ClientMsg = { "type": "Input", seq: number, move_x: number, move_z: number, aim_x: number, aim_z: number, action: Action, } | { "type": "PickUp" } | { "type": "Equip", slot: number, } | { "type": "Unequip", slot: EquipSlot, } | { "type": "DropItem", slot: number, } | { "type": "UsePotion", kind: PotionKind, } | { "type": "Buy", item: number, } | { "type": "Sell", slot: number, } | { "type": "LeaveGame" } | { "type": "Chat", text: string, } | { "type": "ChooseTalent", tier: number, talent: Talent, };

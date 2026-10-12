@@ -150,6 +150,8 @@ pub enum Rarity {
     Common,
     Rare,
     Epic,
+    /// Only bosses drop these, and rarely.
+    Legendary,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
@@ -199,6 +201,20 @@ pub struct InventoryView {
     pub weapon: Option<ItemId>,
     pub offhand: Option<ItemId>,
     pub trinket: Option<ItemId>,
+    /// The talent chosen at each tier, lowest first; `None` where none is chosen yet.
+    pub talents: Vec<Option<Talent>>,
+}
+
+/// A lasting bonus a character picks at levels 10 and 20.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub enum Talent {
+    /// More damage.
+    Might,
+    /// More health.
+    Vigor,
+    /// Faster resource regeneration.
+    Focus,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -586,6 +602,12 @@ pub enum ClientMsg {
     /// Says something to everyone.
     Chat {
         text: String,
+    },
+    /// Picks the talent for a tier (0 for level 10, 1 for level 20). Changing a choice is only
+    /// heeded in the tavern.
+    ChooseTalent {
+        tier: u8,
+        talent: Talent,
     },
 }
 
@@ -1194,7 +1216,14 @@ mod tests {
         };
         let mut slots = vec![None; INVENTORY_SLOTS];
         slots[2] = Some(ItemStack { item: 50, count: 4 });
-        let inventory = InventoryView { gold: 1234, slots, weapon: Some(3), offhand: None, trinket: Some(44) };
+        let inventory = InventoryView {
+            gold: 1234,
+            slots,
+            weapon: Some(3),
+            offhand: None,
+            trinket: Some(44),
+            talents: vec![Some(Talent::Focus), None],
+        };
         for msg in [
             ServerMsg::Inventory { inventory },
             ServerMsg::Welcome {

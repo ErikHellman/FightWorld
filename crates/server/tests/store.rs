@@ -123,6 +123,7 @@ async fn progress_is_saved_loaded_and_reset_by_a_new_character() {
                 weapon: Some("hunters_bow".into()),
                 offhand: None,
                 trinket: Some("lucky_coin".into()),
+                talents: vec![None, Some("vigor".into())],
             }),
         };
         store.save_progress(account.id, &name_key(&name), &saved).await.unwrap();

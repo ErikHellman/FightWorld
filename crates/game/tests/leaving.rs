@@ -35,7 +35,7 @@ fn rich_progress() -> Progress {
     inventory.gold = 500;
     inventory.add(find("gem").unwrap(), 3);
     inventory.weapon = find("dawnblade");
-    Progress { level: 7, xp: 120, kills: 4, inventory }
+    Progress { level: 7, xp: 120, kills: 4, inventory, talents: [None; 2] }
 }
 
 #[test]

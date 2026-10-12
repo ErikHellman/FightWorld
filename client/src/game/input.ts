@@ -35,6 +35,7 @@ export type GameCommand =
   | "Leaderboard"
   | "Minimap"
   | "WorldLog"
+  | "Talents"
   | "Settings";
 /** Pad presses while a menu is open. */
 export type MenuCommand = Dir | "Use" | "Drop" | "Close";
@@ -50,6 +51,7 @@ const KEY_COMMANDS: Record<string, GameCommand> = {
   KeyM: "Minimap",
   KeyL: "WorldLog",
   KeyO: "Settings",
+  KeyT: "Talents",
 };
 const PAD_ACTIONS: [number, Action][] = [
   [PAD.Skill1, "Skill1"],

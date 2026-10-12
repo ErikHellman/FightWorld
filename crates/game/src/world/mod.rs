@@ -23,6 +23,7 @@ use crate::map::WorldMap;
 use crate::movement::{PLAYER_SPEED, TICK_DT};
 use crate::progress::xp_to_next;
 use crate::rng::Rng;
+use crate::talents::Talents;
 use crate::weather::Weather;
 use combat::{Deployable, Projectile};
 use drops::GroundDrop;
@@ -116,6 +117,7 @@ struct Pilot {
     /// Players this one has slain.
     kills: u32,
     inventory: Inventory,
+    talents: Talents,
     /// Seconds before another potion may be drunk.
     potion_cooldown: f32,
     /// Seconds left before a disconnected player's character is forfeited; None while connected.

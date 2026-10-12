@@ -30,7 +30,7 @@ describe("first steps", () => {
 });
 
 describe("a pick-up", () => {
-  const bag = (gold: number, count: number) => ({ gold, slots: [count ? { item: 1, count } : null, null], weapon: null, offhand: null, trinket: null });
+  const bag = (gold: number, count: number) => ({ gold, slots: [count ? { item: 1, count } : null, null], weapon: null, offhand: null, trinket: null, talents: [] });
   it("is gold or items gained", () => {
     expect(gained(bag(0, 0), bag(5, 0))).toBe(true);
     expect(gained(bag(5, 1), bag(5, 2))).toBe(true);
