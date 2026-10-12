@@ -1,11 +1,11 @@
-import type { Device, Dir } from "../game/gamepad";
+import { type Device, type Dir, isPad } from "../game/gamepad";
 import type { ClassId } from "../protocol/ClassId";
 import type { ClientMsg } from "../protocol/ClientMsg";
 import type { EquipSlot } from "../protocol/EquipSlot";
 import type { InventoryView } from "../protocol/InventoryView";
 import type { ItemInfo } from "../protocol/ItemInfo";
 import { inventoryHelp } from "./bindings";
-import { itemCell, panelHeader } from "./cells";
+import { itemCell, onLongPress, panelHeader } from "./cells";
 import { INVENTORY_ROWS, WORN_CELLS, moveSelection } from "./grid";
 import type { ItemIcons } from "./itemIcons";
 import { slotAction } from "./items";
@@ -46,7 +46,7 @@ interface Cell {
 }
 
 /**
- * Bags, worn gear and gold. Click to wear or drink, right-click to drop, click worn gear to take it off.
+ * Bags, worn gear and gold. Click to wear or drink, right-click (or hold a finger) to drop, click worn gear to take it off.
  * A pad moves a selection over the same cells instead.
  */
 export function createInventoryPanel(root: HTMLElement, send: (msg: ClientMsg) => void, icons: ItemIcons): InventoryPanel {
@@ -61,7 +61,7 @@ export function createInventoryPanel(root: HTMLElement, send: (msg: ClientMsg) =
   let selected = WORN_CELLS;
 
   const highlight = () => {
-    cells.forEach((c, i) => c.el.classList.toggle("selected", device !== "keyboard" && i === selected));
+    cells.forEach((c, i) => c.el.classList.toggle("selected", isPad(device) && i === selected));
   };
 
   return {
@@ -101,6 +101,7 @@ export function createInventoryPanel(root: HTMLElement, send: (msg: ClientMsg) =
           e.preventDefault();
           c.drop?.();
         };
+        onLongPress(el, () => c.drop?.());
       });
       help = document.createElement("p");
       help.textContent = inventoryHelp(device);

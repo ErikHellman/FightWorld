@@ -5,9 +5,9 @@ export type StepId = "move" | "slay" | "loot" | "level" | "tavern";
 
 /** The first things a newcomer does, in the order they are shown. */
 export const STEPS: { id: StepId; text: string }[] = [
-  { id: "move", text: "Walk around: W A S D, or the left stick" },
-  { id: "slay", text: "Defeat a monster: hold left click, or RT / R2" },
-  { id: "loot", text: "Pick up what it dropped: F, or X / □" },
+  { id: "move", text: "Walk around: W A S D, the left stick, or a thumb on the left of the screen" },
+  { id: "slay", text: "Defeat a monster: hold left click, RT / R2, or Attack" },
+  { id: "loot", text: "Pick up what it dropped: F, X / □, or Use" },
   { id: "level", text: "Reach level 2" },
   { id: "tavern", text: "Find the tavern on the plaza's south side: the safe place to rest, trade and leave" },
 ];

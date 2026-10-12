@@ -30,6 +30,7 @@ export function createChat(root: HTMLElement, onSend: (text: string) => void, on
   input.maxLength = MAX_CHARS;
   input.placeholder = "Say something to everyone (/help for commands)";
   input.autocomplete = "off";
+  input.enterKeyHint = "send";
   input.hidden = true;
   box.append(log, input);
   root.append(box);
@@ -49,7 +50,8 @@ export function createChat(root: HTMLElement, onSend: (text: string) => void, on
     e.stopPropagation();
     // The Enter that opened the field is still held: its repeats are not a send.
     if (e.repeat && input.value === "") return;
-    if (e.code === "Enter" || e.code === "NumpadEnter") {
+    // Phones' on-screen keyboards may name the key without a code.
+    if (e.code === "Enter" || e.code === "NumpadEnter" || e.key === "Enter") {
       const text = input.value.trim();
       if (text) onSend(text);
       close();

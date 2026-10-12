@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ButtonEdges, DEADZONE, PITCH_RATE, StickDir, YAW_RATE, deadzone, padFamily, stickTurn } from "./gamepad";
+import { ButtonEdges, DEADZONE, PITCH_RATE, StickDir, YAW_RATE, deadzone, isPad, padFamily, stickTurn } from "./gamepad";
 import { TURN_SPEED } from "./orbit";
 
 describe("padFamily", () => {
@@ -95,5 +95,14 @@ describe("StickDir", () => {
 
   it("ignores a small push", () => {
     expect(new StickDir().update(0.5, 0)).toBeNull();
+  });
+});
+
+describe("isPad", () => {
+  it("tells the pads from the keyboard and the touch screen", () => {
+    expect(isPad("xbox")).toBe(true);
+    expect(isPad("generic")).toBe(true);
+    expect(isPad("keyboard")).toBe(false);
+    expect(isPad("touch")).toBe(false);
   });
 });

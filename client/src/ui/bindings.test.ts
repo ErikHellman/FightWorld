@@ -18,7 +18,7 @@ const COMMANDS: Command[] = [
   "Close",
   "Settings",
 ];
-const DEVICES: Device[] = ["keyboard", "xbox", "playstation", "nintendo", "generic"];
+const DEVICES: Device[] = ["keyboard", "touch", "xbox", "playstation", "nintendo", "generic"];
 
 describe("label", () => {
   it("names a printed button for every command on every device", () => {
@@ -53,6 +53,11 @@ describe("label", () => {
     expect(label("WorldLog", "keyboard")).toBe("L");
     expect(label("WorldLog", "xbox")).toBe("↓");
   });
+  it("names the on-screen buttons on a touch screen", () => {
+    expect(label("Attack", "touch")).toBe("Attack");
+    expect(label("PickUp", "touch")).toBe("Use");
+    expect(label("Inventory", "touch")).toBe("Bag");
+  });
   it("names the button that opens the settings as each pad prints it", () => {
     expect(label("Settings", "keyboard")).toBe("O");
     expect(label("Settings", "xbox")).toBe("Menu");
@@ -70,16 +75,20 @@ describe("hints", () => {
   it("asks for a click only with the mouse", () => {
     expect(captureHint("keyboard")).toContain("Click");
     expect(captureHint("xbox")).toBe("");
+    expect(captureHint("touch")).toBe("");
   });
 
   it("explains the bags with the pad's buttons", () => {
     expect(inventoryHelp("keyboard")).toContain("Right-click");
     expect(inventoryHelp("playstation")).toContain("✕: wear or drink");
     expect(inventoryHelp("playstation")).toContain("○: close");
+    expect(inventoryHelp("touch")).toContain("Hold: drop");
   });
 
   it("explains the shop with the pad's buttons", () => {
     expect(shopHelp("keyboard")).toBe("F or click the world: close");
     expect(shopHelp("xbox")).toContain("A: buy, sell or leave");
+    expect(shopHelp("touch")).toContain("Tap: buy, sell or leave");
+    expect(settingsHelp("touch")).toBe("Tap the world: close");
   });
 });

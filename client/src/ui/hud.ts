@@ -56,19 +56,30 @@ export function createHud(root: HTMLElement, kit: SkillInfo[], maxResource: numb
   const row = element("div", "hud-skills", panel);
   const slots = kit.map((skill, i) => {
     const slot = element("div", "hud-skill", row);
+    // On a touch screen the slots are the buttons; `data-touch` names what each one presses.
+    const command = SKILL_COMMANDS[i];
+    if (command) slot.dataset.touch = command;
     slot.title = skill.cost > 0 ? `${skill.name} (${skill.cost})` : skill.name;
     const shade = element("i", "", slot);
     const key = element("b", "", slot);
     element("span", "", slot, skill.name);
     const lock = element("em", "", slot, `Lv ${skill.unlock_level}`);
-    return { slot, shade, skill, lock, key, command: SKILL_COMMANDS[i] };
+    return { slot, shade, skill, lock, key, command };
   });
   const potions = (["Health", "Resource"] as const).map((kind, i) => {
     const slot = element("div", `hud-skill potion ${kind.toLowerCase()}`, row);
+    slot.dataset.touch = POTION_COMMANDS[i];
     const shade = element("i", "", slot);
     const key = element("b", "", slot);
     const count = element("span", "", slot, `${kind} ×0`);
     return { kind, slot, shade, count, key, command: POTION_COMMANDS[i]! };
+  });
+  // Buttons only a touch screen needs: what F and I do.
+  const touchButtons = (["PickUp", "Inventory"] as const).map((command) => {
+    const button = element("div", "hud-skill touch-only", row);
+    button.dataset.touch = command;
+    element("span", "", button, label(command, "touch"));
+    return button;
   });
   const died = element("div", "hud-died", root, "You died. Respawning…");
   died.hidden = true;
@@ -77,8 +88,15 @@ export function createHud(root: HTMLElement, kit: SkillInfo[], maxResource: numb
   const capture = element("div", "hud-capture", root);
   capture.hidden = true;
   const setDevice = (device: Device) => {
-    for (const { key, command } of [...slots, ...potions]) key.textContent = command ? label(command, device) : "";
+    const touch = device === "touch";
+    // The buttons say what they do; no key to name.
+    for (const { key, command } of [...slots, ...potions]) key.textContent = command && !touch ? label(command, device) : "";
     capture.textContent = captureHint(device);
+    for (const button of touchButtons) button.hidden = !touch;
+    // On a touch screen the skill bar leaves the bars for the right thumb's corner.
+    row.classList.toggle("touch-skills", touch);
+    if (touch && row.parentElement !== root) root.append(row);
+    else if (!touch && row.parentElement !== panel) panel.append(row);
   };
   setDevice("keyboard");
 
@@ -131,6 +149,7 @@ export function createHud(root: HTMLElement, kit: SkillInfo[], maxResource: numb
     setDevice,
     dispose: () => {
       panel.remove();
+      row.remove();
       notice.remove();
       clock.remove();
       died.remove();

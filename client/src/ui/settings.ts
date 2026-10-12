@@ -1,6 +1,6 @@
 import type { Volumes } from "../audio/mixer";
 import { type Settings, stepVolume } from "../feel/settings";
-import type { Device, Dir } from "../game/gamepad";
+import { type Device, type Dir, isPad } from "../game/gamepad";
 import { settingsHelp } from "./bindings";
 import { versionTag } from "./version";
 
@@ -98,7 +98,7 @@ export function createSettingsPanel(
   let device: Device = "keyboard";
   let chosen = 0;
   // The pad's ring shows only while a pad is in use; the mouse has its own pointer.
-  const mark = () => rows.forEach((row, i) => row.el.classList.toggle("pad-focus", device !== "keyboard" && i === chosen));
+  const mark = () => rows.forEach((row, i) => row.el.classList.toggle("pad-focus", isPad(device) && i === chosen));
   const setDevice = (next: Device) => {
     device = next;
     help.textContent = settingsHelp(next);
