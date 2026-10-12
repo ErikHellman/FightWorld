@@ -4,7 +4,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, put};
 use axum::{Json, Router};
 use fightworld_game::world::clean_name;
-use fightworld_protocol::{COLOR_SCHEMES, Character, Me};
+use fightworld_protocol::{COLOR_SCHEMES, Character, Me, WorldInfo};
 use serde_json::json;
 
 use crate::AppState;
@@ -13,7 +13,10 @@ use crate::game_loop::Command;
 use crate::store::{Account, StoreError};
 
 pub fn routes() -> Router<AppState> {
-    Router::new().route("/api/me", get(me)).route("/api/character", put(save_character))
+    Router::new()
+        .route("/api/me", get(me))
+        .route("/api/character", put(save_character))
+        .route("/api/worlds", get(worlds))
 }
 
 /// An error the client can show: a status and a sentence.
@@ -59,6 +62,12 @@ async fn me(State(state): State<AppState>, headers: HeaderMap) -> Result<Json<Me
     Ok(Json(Me { display_name: account.display_name, provider: account.provider, character }))
 }
 
+/// The worlds and how full they are. Open to anyone: the lobby asks before choosing, and a
+/// client waiting out a restart asks to learn when the server is back.
+async fn worlds(State(state): State<AppState>) -> Json<Vec<WorldInfo>> {
+    Json(state.worlds.list())
+}
+
 async fn save_character(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -70,12 +79,13 @@ async fn save_character(
     let account = require_account(&state, &headers).await?;
     let character = validate_character(character).map_err(|reason| ApiError(StatusCode::BAD_REQUEST, reason))?;
     state.store.save_character(account.id, &character).await?;
-    // A character already in the world is the old one; it has to come back in as the new one.
-    let kick = Command::Kick {
+    // A character already in a world is the old one; it has to come back in as the new one.
+    // Every world forgets the old one, wherever it was.
+    let kick = || Command::Kick {
         account_id: account.id,
         reason: "Your character changed. Enter the world again.",
         forfeit: false,
     };
-    let _ = state.game.send(kick).await;
+    state.worlds.send_all(kick).await;
     Ok(StatusCode::NO_CONTENT)
 }

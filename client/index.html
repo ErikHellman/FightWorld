@@ -68,6 +68,7 @@
 
       <section id="lobby" hidden>
         <p id="who"></p>
+        <label id="world-pick" hidden>World <select id="world"></select></label>
         <button id="play" type="button">Enter the world</button>
         <button id="reroll" type="button" class="quiet">Create a new character</button>
         <button id="signout" type="button" class="quiet">Sign out</button>
@@ -76,6 +77,12 @@
           <p>You are playing as a guest, so your character lives only in this browser. Sign in to save it for good.</p>
           <div id="keep-providers"></div>
         </div>
+      </section>
+
+      <section id="reconnecting" hidden>
+        <p class="reconnecting" role="status">Reconnecting…</p>
+        <p id="reconnect-detail"></p>
+        <button id="reconnect-cancel" type="button" class="quiet">Back to the menu</button>
       </section>
     </main>
     <script type="module" src="/src/main.ts"></script>

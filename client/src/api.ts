@@ -1,6 +1,7 @@
 import type { Character } from "./protocol/Character";
 import type { Me } from "./protocol/Me";
 import type { ProviderInfo } from "./protocol/ProviderInfo";
+import type { WorldInfo } from "./protocol/WorldInfo";
 
 /** The server's `{ "error": "…" }` sentence, or a generic one. */
 async function errorOf(response: Response): Promise<Error> {
@@ -27,6 +28,13 @@ export async function fetchProviders(): Promise<ProviderInfo[]> {
   const response = await fetch("/auth/providers");
   if (!response.ok) throw await errorOf(response);
   return (await response.json()) as ProviderInfo[];
+}
+
+/** The server's worlds and how full each is. */
+export async function fetchWorlds(): Promise<WorldInfo[]> {
+  const response = await fetch("/api/worlds");
+  if (!response.ok) throw await errorOf(response);
+  return (await response.json()) as WorldInfo[];
 }
 
 async function send(method: string, url: string, body?: unknown): Promise<void> {

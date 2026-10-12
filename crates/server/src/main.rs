@@ -1,7 +1,6 @@
 use std::net::SocketAddr;
 
 use fightworld_server::config::Config;
-use fightworld_server::game_loop::Command;
 use fightworld_server::{App, build};
 
 #[tokio::main]
@@ -12,7 +11,7 @@ async fn main() {
     let providers: Vec<&str> = config.providers.iter().map(|p| p.id.as_str()).collect();
     tracing::info!(
         "dev_login={}, guest_play={}, world_seed={:?}, database={}, public_url={}, providers={providers:?}, admins={}, \
-         pvp={:?}, client_ip_header={:?}",
+         pvp={:?}, client_ip_header={:?}, worlds={}, world_capacity={}",
         config.dev_login,
         config.guest_play,
         config.world_seed,
@@ -20,7 +19,9 @@ async fn main() {
         config.public_url,
         config.admins.len(),
         config.pvp,
-        config.client_ip_header
+        config.client_ip_header,
+        config.worlds,
+        config.world_capacity
     );
     if !config.static_dir.join("index.html").is_file() {
         // Without the client every page is a 404, which looks like a broken server.
@@ -34,7 +35,7 @@ async fn main() {
         );
         std::process::exit(1);
     }
-    let App { router, game } = match build(config).await {
+    let App { router, worlds } = match build(config).await {
         Ok(app) => app,
         Err(error) => {
             tracing::error!("could not start: {error}");
@@ -44,22 +45,19 @@ async fn main() {
     let addr = SocketAddr::from(([0, 0, 0, 0], port));
     let listener = tokio::net::TcpListener::bind(addr).await.expect("bind port");
     tracing::info!("listening on {addr}");
+    // Everyone is told, saved and sent off to come back by themselves before the server stops
+    // listening; connections that arrive meanwhile are sent off the same way.
+    let drained = async move {
+        shutdown_signal().await;
+        tracing::info!("stopping: saving everyone and asking them to come back shortly");
+        worlds.drain().await;
+    };
     // The connection's address counts guest sign-ups when no proxy header names the player's.
     axum::serve(listener, router.into_make_service_with_connect_info::<SocketAddr>())
-        .with_graceful_shutdown(shutdown_signal())
+        .with_graceful_shutdown(drained)
         .await
         .expect("server error");
-
-    let (reply, saved) = tokio::sync::oneshot::channel();
-    if game.send(Command::SaveAll { reply }).await.is_ok() {
-        match tokio::time::timeout(std::time::Duration::from_secs(5), saved).await {
-            Ok(Ok(())) => tracing::info!("saved and stopped"),
-            Ok(Err(_)) => tracing::error!("stopped, but saves may not have been written"),
-            Err(_) => tracing::error!("saving everyone at shutdown took too long"),
-        }
-    } else {
-        tracing::error!("stopped, but saves may not have been written");
-    }
+    tracing::info!("stopped");
 }
 
 /// Resolves on Ctrl-C, or on SIGTERM, which is what Docker sends to stop a container.

@@ -17,6 +17,8 @@ services:
       PVP_MAX_LEVEL_GAP: "${PVP_MAX_LEVEL_GAP:-}"
       GUEST_PLAY: "${GUEST_PLAY:-true}"
       CLIENT_IP_HEADER: "${CLIENT_IP_HEADER:-}"
+      WORLDS: "${WORLDS:-}"
+      WORLD_CAPACITY: "${WORLD_CAPACITY:-}"
     depends_on:
       db:
         condition: service_healthy

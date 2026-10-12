@@ -97,6 +97,8 @@ button, input, select { font: inherit; }
 #providers, #keep-providers { display: flex; flex-direction: column; gap: 8px; }
 #guest .hint, #menu #keep p { font-size: 13px; text-align: center; margin: 4px 0 0; }
 #keep { margin-top: 8px; }
+#menu button:disabled { opacity: 0.55; cursor: not-allowed; translate: none; }
+#menu p.reconnecting { font-size: 22px; font-weight: 700; animation: kk-bounce 0.8s ease-in-out infinite; }
 
 /* The sign-in pitch: what the game is and why it wants an account. */
 #signin { max-width: 420px; }
@@ -388,7 +390,7 @@ button, input, select { font: inherit; }
   border-radius: 10px; font-size: 12px; font-variant-numeric: tabular-nums; white-space: pre; text-align: right; }
 
 @media (prefers-reduced-motion: reduce) {
-  #menu, .inv-panel, .hud-died, .pad-focus, .selected { animation: none !important; }
+  #menu, #menu p.reconnecting, .inv-panel, .hud-died, .pad-focus, .selected { animation: none !important; }
   #menu button, #menu a.provider, .shop-leave, .inv-cell, .shop-ware, .hud-bar i { transition: none; }
 }
 

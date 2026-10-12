@@ -5,6 +5,7 @@ import { BIG_STEP_RATE, BIG_STEP_SECONDS, Footsteps, STEP_RANGE, STEP_SECONDS, t
 import { drank, inventorySounds } from "../audio/interface";
 import type { Sound } from "../audio/sound";
 import { Connection } from "../net/connection";
+import { type GameEnd, RESTART_CLOSE_CODE } from "../net/reconnect";
 import type { DayLengths } from "../protocol/DayLengths";
 import type { EntityInfo } from "../protocol/EntityInfo";
 import type { Event } from "../protocol/Event";
@@ -88,14 +89,23 @@ interface Entity {
   z: number;
 }
 
-export function startGame(canvas: HTMLCanvasElement, assets: Assets, sound: Sound, onEnded: (reason: string) => void): void {
+/** Plays in the server's world `worldId` until the game ends, then says how through `onEnded`. */
+export function startGame(
+  canvas: HTMLCanvasElement,
+  assets: Assets,
+  sound: Sound,
+  worldId: number,
+  onEnded: (end: GameEnd) => void,
+): void {
   const hudRoot = document.getElementById("hud") as HTMLElement;
   const input = new Input(canvas);
   // The Play click may still count as a gesture; if not, the hint asks for a click. A touch screen has no mouse to take.
   if (input.device === "keyboard") input.capture();
   const overlay = new Overlay(hudRoot);
   let hud: Hud | null = null;
-  const conn = new Connection();
+  const conn = new Connection(worldId);
+  /** Whether the server has welcomed us; a connection that fails before then never got in. */
+  let joined = false;
   const icons = createItemIcons(assets.props);
   const panel = createInventoryPanel(hudRoot, (msg) => conn.send(msg), icons);
   const shop = createShopPanel(hudRoot, (msg) => conn.send(msg), icons);
@@ -208,7 +218,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, sound: Soun
   let stopped = false;
   // The server closes the socket right after a rejection; keep the first reason.
   // Tear everything down so a later login starts from a clean canvas.
-  const end = firstOnly((reason: string) => {
+  const end = firstOnly((how: Omit<GameEnd, "joined">) => {
     stopped = true;
     input.dispose();
     overlay.dispose();
@@ -232,7 +242,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, sound: Soun
     sound.music.stop();
     drops?.dispose();
     world?.dispose();
-    onEnded(reason);
+    onEnded({ ...how, joined });
   });
   let world: GameScene | null = null;
   let tavern: TavernData | null = null;
@@ -582,6 +592,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, sound: Soun
   conn.onMessage = (msg: ServerMsg) => {
     switch (msg.type) {
       case "Welcome":
+        joined = true;
         myId = msg.your_id;
         dt = 1 / msg.tick_rate;
         speed = msg.player_speed;
@@ -639,7 +650,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, sound: Soun
         board.render(msg.entries);
         break;
       case "Rejected":
-        end(msg.reason);
+        end({ reason: msg.reason, rejected: true, restart: false });
         break;
       case "Spawned": {
         if (!world) break;
@@ -793,7 +804,12 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, sound: Soun
       }
     }
   };
-  conn.onClose = () => end("Disconnected from the server.");
+  conn.onClose = (code) =>
+    end(
+      code === RESTART_CLOSE_CODE
+        ? { reason: "The server restarted.", rejected: false, restart: true }
+        : { reason: "Disconnected from the server.", rejected: false, restart: false },
+    );
 
   let last = performance.now();
   let acc = 0;
