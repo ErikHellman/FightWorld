@@ -291,6 +291,17 @@ button, input, select { font: inherit; }
 .world-log.collapsed .world-log-lines div { display: none; }
 .world-log.collapsed .world-log-lines div.news { display: block; animation: chat-fade 1s 7s forwards; }
 .world-log.collapsed .world-log-lines div.news:last-child { padding-bottom: 6px; }
+.first-steps {
+  position: absolute; top: 230px; left: 16px; width: 280px; padding: 6px 10px 8px; background: rgba(42, 28, 18, 0.8);
+  color: #fff8e7; border-radius: 8px; font-size: 13px; pointer-events: auto;
+}
+.first-steps[hidden] { display: none; }
+.first-steps h3 { margin: 0 0 4px; font-size: 13px; color: #ffe08a; }
+.first-steps ol { margin: 0; padding-left: 18px; line-height: 1.4; }
+.first-steps li.done { text-decoration: line-through; opacity: 0.6; }
+.first-steps button { margin-top: 6px; font-size: 12px; padding: 1px 10px; border-radius: 6px; border: 2px solid #7a5230;
+  background: #fff8e7; color: #4a3520; cursor: pointer; }
+.plate.sheltered span::after { content: " · safe"; color: #bfe8ff; font-weight: 400; }
 .hud-clock { position: absolute; top: 16px; left: 16px; padding: 4px 12px; background: rgba(42, 28, 18, 0.8);
   color: #fff8e7; border-radius: 8px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .hud-clock:empty { display: none; }
@@ -300,6 +311,7 @@ button, input, select { font: inherit; }
 .chat-line { padding: 1px 6px; font-size: 13px; color: #fff8e7; text-shadow: 0 1px 2px #000, 0 0 3px #000;
   overflow-wrap: anywhere; animation: chat-fade 1s 14s forwards; }
 .chat-line b { color: #ffe08a; }
+.chat-line.notice { color: #bfe8ff; font-style: italic; }
 .chat-line.faded { animation: none; opacity: 0; }
 .chat.typing .chat-line.faded { opacity: 1; }
 @keyframes chat-fade { to { opacity: 0; } }

@@ -6,6 +6,8 @@ const MAX_CHARS = 200;
 export interface Chat {
   /** Adds what `from` said to the log. */
   add(from: string, text: string): void;
+  /** Adds a line from the game itself: answers to commands, warnings, tips. */
+  notice(text: string): void;
   /** Shows the input and gives it the keyboard. */
   open(): void;
   /** Throws away what was typed and hands the keyboard back. */
@@ -26,7 +28,7 @@ export function createChat(root: HTMLElement, onSend: (text: string) => void, on
   const input = document.createElement("input");
   input.className = "chat-input";
   input.maxLength = MAX_CHARS;
-  input.placeholder = "Say something to everyone";
+  input.placeholder = "Say something to everyone (/help for commands)";
   input.autocomplete = "off";
   input.hidden = true;
   box.append(log, input);
@@ -57,6 +59,14 @@ export function createChat(root: HTMLElement, onSend: (text: string) => void, on
   // Losing focus ends the typing, as Esc does. (A click on the game does not take focus; it closes the chat itself.)
   input.addEventListener("blur", close);
 
+  const append = (line: HTMLElement) => {
+    // Faded lines stay faded when the field closes again; while typing, the whole log shows.
+    line.addEventListener("animationend", () => line.classList.add("faded"));
+    log.append(line);
+    while (log.childElementCount > MAX_LINES) log.firstElementChild?.remove();
+    log.scrollTop = log.scrollHeight;
+  };
+
   return {
     add: (from, text) => {
       const line = document.createElement("div");
@@ -65,11 +75,13 @@ export function createChat(root: HTMLElement, onSend: (text: string) => void, on
       // Text only: what players write is never read as markup.
       name.textContent = `${from}: `;
       line.append(name, document.createTextNode(text));
-      // Faded lines stay faded when the field closes again; while typing, the whole log shows.
-      line.addEventListener("animationend", () => line.classList.add("faded"));
-      log.append(line);
-      while (log.childElementCount > MAX_LINES) log.firstElementChild?.remove();
-      log.scrollTop = log.scrollHeight;
+      append(line);
+    },
+    notice: (text) => {
+      const line = document.createElement("div");
+      line.className = "chat-line notice";
+      line.textContent = text;
+      append(line);
     },
     open: () => {
       if (typing) return;

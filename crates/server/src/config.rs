@@ -1,5 +1,7 @@
 use std::path::PathBuf;
 
+use fightworld_protocol::PvpRules;
+
 use crate::oauth::Provider;
 
 pub struct Config {
@@ -14,6 +16,10 @@ pub struct Config {
     pub providers: Vec<Provider>,
     /// Seconds a disconnected character stays in the world.
     pub linger_seconds: f32,
+    /// Accounts that may use the moderation commands, as `provider:subject`.
+    pub admins: Vec<String>,
+    /// Who may fight whom among players.
+    pub pvp: PvpRules,
 }
 
 fn env(name: &str) -> Option<String> {
@@ -49,6 +55,15 @@ impl Config {
                 .to_string(),
             providers,
             linger_seconds: fightworld_game::world::LINGER_SECONDS,
+            admins: env("ADMINS").map(|s| crate::moderation::parse_admins(&s)).unwrap_or_default(),
+            pvp: PvpRules {
+                min_level: env("PVP_MIN_LEVEL")
+                    .and_then(|s| s.parse().ok())
+                    .unwrap_or(fightworld_game::pvp::PUBLIC.min_level),
+                max_gap: env("PVP_MAX_LEVEL_GAP")
+                    .and_then(|s| s.parse().ok())
+                    .unwrap_or(fightworld_game::pvp::PUBLIC.max_gap),
+            },
         }
     }
 
@@ -62,6 +77,8 @@ impl Config {
             public_url: "http://localhost:8080".into(),
             providers: Vec::new(),
             linger_seconds: 1.0,
+            admins: Vec::new(),
+            pvp: fightworld_game::pvp::OPEN,
         }
     }
 }

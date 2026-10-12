@@ -11,11 +11,13 @@ async fn main() {
     let config = Config::from_env();
     let providers: Vec<&str> = config.providers.iter().map(|p| p.id.as_str()).collect();
     tracing::info!(
-        "dev_login={}, world_seed={:?}, database={}, public_url={}, providers={providers:?}",
+        "dev_login={}, world_seed={:?}, database={}, public_url={}, providers={providers:?}, admins={}, pvp={:?}",
         config.dev_login,
         config.world_seed,
         config.database_url.is_some(),
-        config.public_url
+        config.public_url,
+        config.admins.len(),
+        config.pvp
     );
     if !config.static_dir.join("index.html").is_file() {
         // Without the client every page is a 404, which looks like a broken server.

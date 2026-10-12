@@ -755,6 +755,14 @@ pub struct WorldData {
     pub zones: Vec<ZoneInfo>,
 }
 
+/// Who may fight whom among players: both at least `min_level`, and at most `max_gap` levels apart.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct PvpRules {
+    pub min_level: u32,
+    pub max_gap: u32,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export)]
 #[serde(tag = "type")]
@@ -766,6 +774,7 @@ pub enum ServerMsg {
         max_resource: f32,
         kit: Vec<SkillInfo>,
         items: Vec<ItemInfo>,
+        pvp: PvpRules,
     },
     World {
         // Boxed: it is sent once per connection and is far larger than every other message.
@@ -809,6 +818,10 @@ pub enum ServerMsg {
     /// Someone said something to everyone.
     Chat {
         from: String,
+        text: String,
+    },
+    /// The server tells this player something: the answer to a command, a warning, a mute.
+    Notice {
         text: String,
     },
     /// The highest characters, best first. Sent on joining and whenever it changes.
@@ -1020,6 +1033,7 @@ mod tests {
             max_resource: 100.0,
             kit: vec![blink, fan],
             items: vec![],
+            pvp: PvpRules { min_level: 5, max_gap: 10 },
         };
         assert_eq!(decode::<ServerMsg>(&encode(&msg)).unwrap(), msg);
         let dash = serde_json::to_value(Motion::Dash { distance: 5.0, duration: 0.25 }).unwrap();
@@ -1193,7 +1207,9 @@ mod tests {
                     volley: None,
                 }],
                 items: vec![sword],
+                pvp: PvpRules { min_level: 1, max_gap: u32::MAX },
             },
+            ServerMsg::Notice { text: "You are muted.".into() },
         ] {
             assert_eq!(decode::<ServerMsg>(&encode(&msg)).unwrap(), msg);
         }

@@ -521,3 +521,82 @@ async fn joiners_learn_the_sky_and_the_standings_and_hear_each_other_chat() {
         }
     }
 }
+
+/// Reads until a notice arrives, returning its text.
+async fn notice(ws: &mut Ws) -> String {
+    loop {
+        match recv(ws).await {
+            Some(ServerMsg::Notice { text }) => return text,
+            Some(_) => continue,
+            None => panic!("closed while waiting for a notice"),
+        }
+    }
+}
+
+/// Sends a chat command, waiting out the one-a-second limit first.
+async fn command(ws: &mut Ws, text: &str) -> String {
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    send(ws, &ClientMsg::Chat { text: text.into() }).await;
+    notice(ws).await
+}
+
+async fn start_with_admin(admin: &str) -> TestServer {
+    common::start(Config { admins: vec![format!("dev:{admin}")], ..Config::for_tests() }).await
+}
+
+#[tokio::test]
+async fn players_can_report_and_only_admins_can_moderate() {
+    let server = start_with_admin("mod").await;
+    let (mut bo, _, _) = join(&server, "bo", ClassId::Knight).await;
+    let (mut admin, _, _) = join(&server, "mod", ClassId::Knight).await;
+    assert!(command(&mut bo, "/report nobody hi").await.contains("Nobody here is called"));
+    assert!(command(&mut bo, "/report mod spamming the plaza").await.starts_with("Thank you."));
+    assert_eq!(command(&mut bo, "/kick mod").await, "Only moderators can use /kick.");
+    assert!(command(&mut bo, "/frobnicate").await.contains("/help"));
+    assert!(command(&mut admin, "/reports").await.contains("bo about mod: spamming the plaza"));
+    assert!(command(&mut admin, "/stats").await.starts_with("Last 24 hours:"));
+}
+
+#[tokio::test]
+async fn a_muted_player_is_told_and_heard_by_nobody() {
+    let server = start_with_admin("mod").await;
+    let (mut bo, _, _) = join(&server, "bo", ClassId::Knight).await;
+    let (mut admin, _, _) = join(&server, "mod", ClassId::Knight).await;
+    assert_eq!(command(&mut admin, "/mute bo 5").await, "bo is muted for 5 minutes.");
+    assert_eq!(notice(&mut bo).await, "A moderator muted you.");
+    send(&mut bo, &ClientMsg::Chat { text: "hello?".into() }).await;
+    assert_eq!(notice(&mut bo).await, "You are muted for 5 more minutes.");
+    assert_eq!(command(&mut admin, "/unmute bo").await, "bo may speak again.");
+    send(&mut bo, &ClientMsg::Chat { text: "back".into() }).await;
+    loop {
+        if let Some(ServerMsg::Chat { from, text }) = recv(&mut admin).await {
+            assert_eq!((from.as_str(), text.as_str()), ("bo", "back"));
+            break;
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_banned_player_is_removed_and_kept_out_until_unbanned() {
+    let server = start_with_admin("mod").await;
+    let (mut bo, _, bo_cookie) = join(&server, "bo", ClassId::Knight).await;
+    let (mut admin, _, _) = join(&server, "mod", ClassId::Knight).await;
+    assert_eq!(command(&mut admin, "/ban bo 2 griefing").await, "bo is banned for 2 hours.");
+    loop {
+        match recv(&mut bo).await {
+            Some(ServerMsg::Rejected { reason }) => {
+                assert_eq!(reason, "A moderator banned you from the game.");
+                break;
+            }
+            Some(_) => continue,
+            None => panic!("closed without a reason"),
+        }
+    }
+    let mut again = open(&server, Some(&bo_cookie)).await.expect("upgrade");
+    match recv(&mut again).await {
+        Some(ServerMsg::Rejected { reason }) => assert_eq!(reason, "You are banned for 2 hours. Reason: griefing"),
+        other => panic!("expected the ban, got {other:?}"),
+    }
+    assert_eq!(command(&mut admin, "/unban bo").await, "bo may play again.");
+    let _ = connect(&server, &bo_cookie).await;
+}
