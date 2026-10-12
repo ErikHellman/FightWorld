@@ -4,8 +4,8 @@ const MAX_LINES = 50;
 const MAX_CHARS = 200;
 
 export interface Chat {
-  /** Adds what `from` said to the log. */
-  add(from: string, text: string): void;
+  /** Adds what `from` said to the log; `party` marks talk meant for the party alone. */
+  add(from: string, text: string, party?: boolean): void;
   /** Adds a line from the game itself: answers to commands, warnings, tips. */
   notice(text: string): void;
   /** Shows the input and gives it the keyboard. */
@@ -68,12 +68,12 @@ export function createChat(root: HTMLElement, onSend: (text: string) => void, on
   };
 
   return {
-    add: (from, text) => {
+    add: (from, text, party = false) => {
       const line = document.createElement("div");
-      line.className = "chat-line";
+      line.className = party ? "chat-line party" : "chat-line";
       const name = document.createElement("b");
       // Text only: what players write is never read as markup.
-      name.textContent = `${from}: `;
+      name.textContent = party ? `[Party] ${from}: ` : `${from}: `;
       line.append(name, document.createTextNode(text));
       append(line);
     },

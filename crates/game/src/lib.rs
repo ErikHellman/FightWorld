@@ -15,6 +15,7 @@ pub mod models;
 pub mod monsters;
 pub mod movement;
 pub mod noise;
+pub mod party;
 pub mod progress;
 pub mod pvp;
 pub mod rng;

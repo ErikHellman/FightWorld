@@ -57,6 +57,7 @@ import { EventDelay, playsNow } from "./eventDelay";
 import { mayFight, shelterNotice } from "./pvp";
 import type { PvpRules } from "../protocol/PvpRules";
 import { BlockList, localCommand } from "../ui/blockList";
+import { createPartyPanel } from "../ui/partyPanel";
 import { FIRST_STEPS_UNTIL_LEVEL, FirstSteps, type StepId, createFirstStepsPanel, gained } from "../ui/firstSteps";
 import { type MoveEnv, type Press, Predictor, SLOT_DODGE, type Vec2, moveDef, moveEnvFromWorld } from "./prediction";
 
@@ -118,15 +119,27 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, sound: Soun
   /** The newcomer's checklist, for characters still learning. */
   let firstSteps: ReturnType<typeof createFirstStepsPanel> | null = null;
   const takeStep = (id: StepId) => firstSteps?.take(id);
-  /** Marks the players the viewer cannot fight at their levels. */
+  /** The viewer's party: its leader first. Empty when there is none. */
+  let party: number[] = [];
+  const partyPanel = createPartyPanel(hudRoot);
+  /** Marks the players the viewer cannot fight at their levels, and the party's members. */
   const markSheltered = () => {
     const mine = entities.get(myId)?.info.level;
     if (mine === undefined) return;
     for (const [id, entity] of entities) {
       if (id === myId || entity.info.body.type !== "Player") continue;
-      overlay.setSheltered(id, !mayFight(pvp, mine, entity.info.level));
+      const ally = party.includes(id);
+      overlay.setAlly(id, ally);
+      overlay.setSheltered(id, !ally && !mayFight(pvp, mine, entity.info.level));
     }
   };
+  /** Party members' names and health, as far as this client can see them. */
+  const partyRows = () =>
+    party.map((id, i) => {
+      const entity = entities.get(id);
+      const seen = entity !== undefined && (id === myId || entity.seen === snapshots);
+      return { name: entity?.info.name ?? "?", hp: seen && entity ? entity.hp / Math.max(1, entity.info.max_hp) : null, leader: i === 0 };
+    });
   let settings: Settings = loadSettings(store, window.matchMedia("(prefers-reduced-motion: reduce)").matches);
   const settingsPanel = createSettingsPanel(hudRoot, settings, (next) => {
     const ticked = next.shake !== settings.shake || next.allNumbers !== settings.allNumbers || next.muteHidden !== settings.muteHidden;
@@ -169,6 +182,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, sound: Soun
     statsOverlay?.dispose();
     chat.dispose();
     firstSteps?.dispose();
+    partyPanel.dispose();
     board.dispose();
     minimap?.dispose();
     icons.dispose();
@@ -532,6 +546,16 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, sound: Soun
       case "Notice":
         chat.notice(msg.text);
         break;
+      case "Party":
+        party = msg.members;
+        markSheltered();
+        partyPanel.render(partyRows());
+        break;
+      case "PartyChat":
+        if (blocks.has(msg.from)) break;
+        chat.add(msg.from, msg.text, true);
+        if (msg.from !== entities.get(myId)?.info.name) sound.play("ui.chat");
+        break;
       case "Chat":
         if (blocks.has(msg.from)) break;
         chat.add(msg.from, msg.text);
@@ -802,10 +826,11 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, sound: Soun
     for (const [id, entity] of entities) {
       const dead = (entity.flags & FLAG_DEAD) !== 0;
       if (id !== myId && !dead && entity.view.object.visible) {
-        dots.push({ x: entity.x, z: entity.z, monster: entity.info.body.type === "Monster" });
+        dots.push({ x: entity.x, z: entity.z, monster: entity.info.body.type === "Monster", ally: party.includes(id) });
       }
     }
     minimap?.draw(p.x, p.z, aim.x, aim.z, dots);
+    if (party.length > 0) partyPanel.render(partyRows());
 
     effects?.update(frameDt);
     combat?.update(now / 1000, frameDt);

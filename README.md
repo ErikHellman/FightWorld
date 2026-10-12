@@ -130,10 +130,15 @@ To offer Google or GitHub sign-in, see [Host a playtest](#host-a-playtest).
 
 Players under level 5 cannot hurt other players or be hurt by them, and players more than 10 levels apart cannot hurt each other; attacks and shots pass them by, and their nameplates read "safe". Monsters fight everyone. `PVP_MIN_LEVEL` and `PVP_MAX_LEVEL_GAP` change the numbers (`crates/game/src/pvp.rs`). A new character also gets a short "First steps" checklist, kept in the browser, until it reaches level 5 or the player hides it.
 
+## Parties
+
+Up to 4 players fight as a party: `/invite <name>` asks someone in, they `/accept` or `/decline` within a minute, `/p <message>` talks to the party alone, `/party` lists it and `/leave` leaves it. The first member leads; when they leave, the next one does, and a party left with one member ends. Members cannot hurt each other, see each other green on the minimap and their nameplates, and follow each other's health in a list under the minimap. The XP a member earns from a kill is pooled and split evenly among the members within 40 m of it (`crates/game/src/party.rs`), so a party earns what its members would alone, and the one who stayed back to heal gets a share too. Loot stays free for all. Parties last while their members are in the world; a member who leaves the game leaves the party.
+
 Chat commands, listed in the game by `/help`:
 
 | Command | Who | What it does |
 |---|---|---|
+| `/invite`, `/accept`, `/decline`, `/p`, `/party`, `/leave` | everyone | Parties, above |
 | `/report <name> <what happened>` | everyone | Stores a report for the admins |
 | `/block <name>`, `/unblock <name>`, `/blocked` | everyone | Hides a player's chat in this browser |
 | `/kick <name>` | admins | Removes the player as if they quit outside the tavern |

@@ -301,6 +301,16 @@ button, input, select { font: inherit; }
 .first-steps li.done { text-decoration: line-through; opacity: 0.6; }
 .first-steps button { margin-top: 6px; font-size: 12px; padding: 1px 10px; border-radius: 6px; border: 2px solid #7a5230;
   background: #fff8e7; color: #4a3520; cursor: pointer; }
+.plate.ally span { color: #9ff0a2; }
+.plate.ally.sheltered span::after { content: ""; }
+.party-panel { position: absolute; top: 250px; right: 16px; width: 170px; padding: 6px 8px; background: rgba(42, 28, 18, 0.8);
+  color: #fff8e7; border-radius: 8px; font-size: 12px; }
+.party-panel[hidden] { display: none; }
+.party-row span { display: block; font-weight: 700; color: #9ff0a2; }
+.party-row div { height: 5px; margin: 2px 0 5px; background: #3b1d1d; border-radius: 3px; overflow: hidden; }
+.party-row div.unseen { opacity: 0.4; }
+.party-row i { display: block; height: 100%; background: var(--grass); }
+.chat-line.party b { color: #9ff0a2; }
 .plate.sheltered span::after { content: " · safe"; color: #bfe8ff; font-weight: 400; }
 .hud-clock { position: absolute; top: 16px; left: 16px; padding: 4px 12px; background: rgba(42, 28, 18, 0.8);
   color: #fff8e7; border-radius: 8px; font-weight: 700; font-variant-numeric: tabular-nums; }

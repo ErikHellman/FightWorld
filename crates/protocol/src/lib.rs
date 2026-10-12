@@ -824,6 +824,16 @@ pub enum ServerMsg {
     Notice {
         text: String,
     },
+    /// The player's party, sent whenever it changes; no members means no party.
+    Party {
+        leader: EntityId,
+        members: Vec<EntityId>,
+    },
+    /// A party member said something to the party.
+    PartyChat {
+        from: String,
+        text: String,
+    },
     /// The highest characters, best first. Sent on joining and whenever it changes.
     Leaderboard {
         entries: Vec<LeaderboardEntry>,
@@ -1210,6 +1220,8 @@ mod tests {
                 pvp: PvpRules { min_level: 1, max_gap: u32::MAX },
             },
             ServerMsg::Notice { text: "You are muted.".into() },
+            ServerMsg::Party { leader: 3, members: vec![3, 9] },
+            ServerMsg::PartyChat { from: "Ada".into(), text: "left!".into() },
         ] {
             assert_eq!(decode::<ServerMsg>(&encode(&msg)).unwrap(), msg);
         }
