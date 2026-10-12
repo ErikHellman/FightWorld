@@ -27,9 +27,10 @@ import { CombatFx, type Stage } from "../render/fx/combat";
 import { FxKit } from "../render/fx/kit";
 import { StatusFx } from "../render/fx/statusFx";
 import type { EntityView, Held } from "../render/entityView";
+import { fpsText, pickQuality } from "../render/graphics";
 import { type GameScene, createScene } from "../render/scene";
 import { skyAt } from "../render/sky";
-import { label } from "../ui/bindings";
+import { keyLabel, label, setKeys } from "../ui/bindings";
 import { createChat } from "../ui/chat";
 import { clockText } from "../ui/clock";
 import { type Hud, createHud } from "../ui/hud";
@@ -145,13 +146,32 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, sound: Soun
       const seen = entity !== undefined && (id === myId || entity.seen === snapshots);
       return { name: entity?.info.name ?? "?", hp: seen && entity ? entity.hp / Math.max(1, entity.info.max_hp) : null, leader: i === 0 };
     });
-  let settings: Settings = loadSettings(store, window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  let settings: Settings = loadSettings(
+    store,
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+    pickQuality(window.devicePixelRatio, navigator.hardwareConcurrency),
+  );
+  setKeys(settings.keys);
+  input.keys = settings.keys;
   const settingsPanel = createSettingsPanel(hudRoot, settings, (next) => {
-    const ticked = next.shake !== settings.shake || next.allNumbers !== settings.allNumbers || next.muteHidden !== settings.muteHidden;
+    const ticked =
+      next.shake !== settings.shake ||
+      next.allNumbers !== settings.allNumbers ||
+      next.muteHidden !== settings.muteHidden ||
+      next.showFps !== settings.showFps;
+    const rebound = JSON.stringify(next.keys) !== JSON.stringify(settings.keys);
     settings = next;
     saveSettings(store, next);
     sound.apply(next);
     if (ticked) sound.play("ui.toggle");
+    world?.setQuality(next.quality);
+    if (rebound) {
+      setKeys(next.keys);
+      input.keys = next.keys;
+      // Every hint names the keys anew.
+      input.onDeviceChange(input.device);
+      firstSteps?.refresh();
+    }
   });
   const settingsButton = document.createElement("button");
   settingsButton.className = "hud-settings";
@@ -166,6 +186,13 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, sound: Soun
   const frameStats = statsWanted(location.search) ? new FrameStats() : null;
   const statsOverlay = frameStats ? createStatsOverlay(hudRoot) : null;
   let statsShownAt = 0;
+  /** The frame rate in a corner, when the settings ask for it. */
+  const fpsStats = new FrameStats(1000);
+  const fpsReadout = document.createElement("div");
+  fpsReadout.className = "hud-fps";
+  fpsReadout.hidden = true;
+  hudRoot.append(fpsReadout);
+  let fpsShownAt = 0;
   if (frameStats) {
     (window as unknown as { fightworldStats?: () => unknown }).fightworldStats = () => ({
       ...frameStats.read(),
@@ -185,6 +212,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, sound: Soun
     settingsPanel.dispose();
     settingsButton.remove();
     statsOverlay?.dispose();
+    fpsReadout.remove();
     chat.dispose();
     firstSteps?.dispose();
     partyPanel.dispose();
@@ -551,7 +579,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, sound: Soun
         break;
       case "World":
         env = moveEnvFromWorld(msg.world);
-        world = createScene(canvas, msg.world, assets.props, assets.npc("Innkeeper"));
+        world = createScene(canvas, msg.world, assets.props, assets.npc("Innkeeper"), settings.quality);
         tavern = msg.world.tavern;
         surfaces = msg.world;
         day = msg.world.day;
@@ -640,7 +668,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, sound: Soun
           if (msg.info.level >= 2) takeStep("level");
           renderTalents();
           if (TALENT_LEVELS.some((at) => levelBefore < at && msg.info.level >= at)) {
-            chat.notice("A talent opened up. Press T to choose it.");
+            chat.notice(`A talent opened up. Press ${keyLabel("Talents")} to choose it.`);
           }
         }
         markSheltered();
@@ -876,7 +904,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, sound: Soun
     effects?.update(frameDt);
     combat?.update(now / 1000, frameDt);
     combatSound?.update(now / 1000);
-    fx?.update(frameDt, world.camera, window.innerHeight * Math.min(window.devicePixelRatio, 2));
+    fx?.update(frameDt, world.camera, window.innerHeight * world.pixelRatio);
     drops?.update(frameDt);
     const near = dead ? null : drops?.nearest(p.x, p.z);
     const key = label("PickUp", input.device);
@@ -899,6 +927,14 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, sound: Soun
       if (now - statsShownAt >= 500) {
         statsShownAt = now;
         statsOverlay.show(statsText(frameStats.read(), world.drawStats()));
+      }
+    }
+    fpsReadout.hidden = !settings.showFps;
+    if (settings.showFps) {
+      fpsStats.add(now, frameDt * 1000);
+      if (now - fpsShownAt >= 500) {
+        fpsShownAt = now;
+        fpsReadout.textContent = fpsText(fpsStats.read().fps);
       }
     }
   };

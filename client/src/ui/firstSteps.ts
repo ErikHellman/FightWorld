@@ -1,15 +1,16 @@
 import type { SettingsStore } from "../feel/settings";
 import type { InventoryView } from "../protocol/InventoryView";
+import { keyLabel, moveKeysLabel } from "./bindings";
 
 export type StepId = "move" | "slay" | "loot" | "level" | "tavern";
 
-/** The first things a newcomer does, in the order they are shown. */
-export const STEPS: { id: StepId; text: string }[] = [
-  { id: "move", text: "Walk around: W A S D, or the left stick" },
-  { id: "slay", text: "Defeat a monster: hold left click, or RT / R2" },
-  { id: "loot", text: "Pick up what it dropped: F, or X / □" },
-  { id: "level", text: "Reach level 2" },
-  { id: "tavern", text: "Find the tavern on the plaza's south side: the safe place to rest, trade and leave" },
+/** The first things a newcomer does, in the order they are shown; the text names the player's own keys. */
+export const STEPS: { id: StepId; text: () => string }[] = [
+  { id: "move", text: () => `Walk around: ${moveKeysLabel()}, or the left stick` },
+  { id: "slay", text: () => "Defeat a monster: hold left click, or RT / R2" },
+  { id: "loot", text: () => `Pick up what it dropped: ${keyLabel("PickUp")}, or X / □` },
+  { id: "level", text: () => "Reach level 2" },
+  { id: "tavern", text: () => "Find the tavern on the plaza's south side: the safe place to rest, trade and leave" },
 ];
 
 /** Shown to characters below this level who have not finished or hidden the steps. */
@@ -86,7 +87,7 @@ export function createFirstStepsPanel(root: HTMLElement, steps: FirstSteps) {
     list.replaceChildren(
       ...STEPS.map((s) => {
         const item = document.createElement("li");
-        item.textContent = s.text;
+        item.textContent = s.text();
         if (steps.has(s.id)) item.className = "done";
         return item;
       }),
@@ -97,6 +98,8 @@ export function createFirstStepsPanel(root: HTMLElement, steps: FirstSteps) {
     take(id: StepId) {
       if (steps.take(id)) render();
     },
+    /** Name the keys again, after they were rebound. */
+    refresh: render,
     dispose: () => box.remove(),
   };
 }

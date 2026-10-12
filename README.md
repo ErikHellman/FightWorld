@@ -175,7 +175,7 @@ TEST_DATABASE_URL=postgres://postgres:test@localhost:5433/postgres cargo test -p
 | Enter | n/a | Chat with everyone: type, Enter sends, Esc cancels. `/help` lists the chat commands |
 | Tab | View / Share | Show or hide the leaderboard |
 | M | n/a | Minimap: small, large, hidden |
-| O | Menu / Options | Settings: volume (master, music, effects, ambience, interface), mute when the tab is hidden, screen shake, damage numbers. On a pad the D-pad picks a row, ← / → turns a volume, A / ✕ ticks a box, B / ○ closes |
+| O | Menu / Options | Settings: volume (master, music, effects, ambience, interface), mute when the tab is hidden, screen shake, damage numbers; **Graphics**: quality Low / Medium / High (how sharp the picture is, how far you see before the fog; changes at once, except smoothed edges, which change on the next load; the first visit picks Low on a device with few cores, Medium otherwise) and a frames-per-second readout; **Controls**: click an action, then press its new key (Esc cancels). Every key in this table can be moved except Esc and the mouse buttons; a key another action has swaps with it, and the right-click skill can also get a key of its own (Backspace takes it off again). **Reset keys to defaults** puts them all back, and every hint on screen names your keys. On a pad the D-pad picks a row, ← / → turns a volume or the quality, A / ✕ ticks a box, B / ○ closes |
 | T | n/a | Talents, which frees the mouse: click one to choose it |
 | L, or click its header | D-pad ↓ | Collapse or open the world log, which lists who slew whom. Collapsed, it still shows each player's death and each boss brought down for a few seconds |
 

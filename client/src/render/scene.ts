@@ -9,6 +9,7 @@ import { buildBridges } from "./bridges";
 import type { EntityView } from "./entityView";
 import { updateFade } from "./fade";
 import { buildFlowers } from "./flowers";
+import { GRAPHICS, type Quality, pixelRatioFor } from "./graphics";
 import { buildNightLights } from "./nightLights";
 import { type PropLibrary, buildProps } from "./props";
 import { buildRain } from "./rain";
@@ -45,6 +46,10 @@ export interface GameScene {
   toScreen(x: number, y: number, z: number): { x: number; y: number; visible: boolean };
   /** What the renderer drew in its last frame, and what it holds. */
   drawStats(): DrawReading;
+  /** Draw at another quality from the next frame; smoothed edges change only on the next load. */
+  setQuality(quality: Quality): void;
+  /** Device pixels drawn per CSS pixel. */
+  readonly pixelRatio: number;
   dispose(): void;
 }
 
@@ -53,9 +58,9 @@ export function createScene(
   world: WorldData,
   props: PropLibrary,
   innkeeper: EntityView,
+  quality: Quality,
 ): GameScene {
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: GRAPHICS[quality].antialias });
 
   const scene = new THREE.Scene();
   // Noon on a clear day, until the server says what time it is.
@@ -64,7 +69,7 @@ export function createScene(
   let rain = 0;
   let indoors = false;
   const background = new THREE.Color(look.sky);
-  const outdoorFog = new THREE.Fog(look.sky, 90, 230);
+  const outdoorFog = new THREE.Fog(look.sky, GRAPHICS[quality].fogNear, GRAPHICS[quality].fogFar);
   const indoorFog = new THREE.Fog(INDOORS, 30, 70);
   scene.background = background;
   scene.fog = outdoorFog;
@@ -104,7 +109,7 @@ export function createScene(
     water.setLight(Math.min(1, 0.25 + (0.75 * (look.sun + look.ambient)) / noon));
   };
 
-  const camera = new THREE.PerspectiveCamera(55, 1, 0.1, 400);
+  const camera = new THREE.PerspectiveCamera(55, 1, 0.1, GRAPHICS[quality].drawDistance);
   const orbit = new Orbit();
   let zoom = 1;
   const onWheel = (e: WheelEvent) => {
@@ -114,6 +119,8 @@ export function createScene(
   canvas.addEventListener("wheel", onWheel, { passive: false });
 
   const resize = () => {
+    // The ratio follows the screen too: a window dragged to another monitor may change it.
+    renderer.setPixelRatio(pixelRatioFor(quality, window.devicePixelRatio));
     renderer.setSize(window.innerWidth, window.innerHeight, false);
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
@@ -190,6 +197,17 @@ export function createScene(
       geometries: renderer.info.memory.geometries,
       textures: renderer.info.memory.textures,
     }),
+    setQuality: (next) => {
+      quality = next;
+      const look = GRAPHICS[next];
+      outdoorFog.near = look.fogNear;
+      outdoorFog.far = look.fogFar;
+      camera.far = look.drawDistance;
+      resize();
+    },
+    get pixelRatio() {
+      return renderer.getPixelRatio();
+    },
     dispose: () => {
       window.removeEventListener("resize", resize);
       canvas.removeEventListener("wheel", onWheel);

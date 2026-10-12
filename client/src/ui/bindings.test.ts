@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import type { Command, Device } from "../game/gamepad";
-import { captureHint, inventoryHelp, label, settingsHelp, shopHelp } from "./bindings";
+import { DEFAULT_KEYS } from "../game/keymap";
+import { captureHint, inventoryHelp, keyLabel, label, moveKeysLabel, setKeys, settingsHelp, shopHelp, talentsHelp } from "./bindings";
 
 const COMMANDS: Command[] = [
   "Attack",
@@ -65,7 +66,7 @@ describe("label", () => {
 describe("hints", () => {
   it("explains the settings with the pad's buttons", () => {
     expect(settingsHelp("keyboard")).toBe("O or click the world: close");
-    expect(settingsHelp("playstation")).toBe("D-pad: choose · ←/→: volume · ✕: tick · ○: close");
+    expect(settingsHelp("playstation")).toBe("D-pad: choose · ←/→: volume or quality · ✕: tick · ○: close");
   });
   it("asks for a click only with the mouse", () => {
     expect(captureHint("keyboard")).toContain("Click");
@@ -81,5 +82,46 @@ describe("hints", () => {
   it("explains the shop with the pad's buttons", () => {
     expect(shopHelp("keyboard")).toBe("F or click the world: close");
     expect(shopHelp("xbox")).toContain("A: buy, sell or leave");
+  });
+});
+
+describe("rebound keys", () => {
+  afterEach(() => setKeys(DEFAULT_KEYS));
+
+  it("names the player's own keys in every keyboard hint", () => {
+    setKeys({
+      ...DEFAULT_KEYS,
+      Skill2: "KeyZ",
+      Dodge: "ShiftLeft",
+      PickUp: "KeyG",
+      Inventory: "KeyB",
+      Settings: "F10",
+      Talents: "KeyN",
+      MoveForward: "ArrowUp",
+      MoveLeft: "ArrowLeft",
+      MoveBack: "ArrowDown",
+      MoveRight: "ArrowRight",
+    });
+    expect(label("Skill2", "keyboard")).toBe("Z");
+    expect(label("Dodge", "keyboard")).toBe("Shift");
+    expect(label("Close", "keyboard")).toBe("B");
+    expect(label("Skill2", "xbox")).toBe("LB");
+    expect(shopHelp("keyboard")).toBe("G or click the world: close");
+    expect(settingsHelp("keyboard")).toBe("F10 or click the world: close");
+    expect(inventoryHelp("keyboard")).toContain("B or click the world");
+    expect(talentsHelp()).toBe("N or click the world: close");
+    expect(moveKeysLabel()).toBe("↑ ← ↓ →");
+    expect(keyLabel("PickUp")).toBe("G");
+  });
+
+  it("adds a key given to the right-click skill", () => {
+    expect(label("Skill1", "keyboard")).toBe("RMB");
+    setKeys({ ...DEFAULT_KEYS, Skill1: "KeyR" });
+    expect(label("Skill1", "keyboard")).toBe("RMB/R");
+  });
+
+  it("starts from the defaults", () => {
+    expect(moveKeysLabel()).toBe("W A S D");
+    expect(talentsHelp()).toBe("T or click the world: close");
   });
 });

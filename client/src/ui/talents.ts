@@ -1,4 +1,5 @@
 import type { Talent } from "../protocol/Talent";
+import { talentsHelp } from "./bindings";
 
 /** The level each tier opens at. Mirrors TALENT_LEVELS in crates/game/src/talents.rs. */
 export const TALENT_LEVELS = [10, 20];
@@ -56,7 +57,7 @@ export function createTalentPanel(
     return { openAt, buttons, note };
   });
   const help = document.createElement("p");
-  help.textContent = "T or click the world: close";
+  help.textContent = talentsHelp();
   panel.append(help);
   root.append(panel);
   return {
@@ -80,6 +81,7 @@ export function createTalentPanel(
         });
         note.textContent = tierNote(openAt, level, picked, inTavern);
       });
+      help.textContent = talentsHelp();
     },
     dispose: () => panel.remove(),
   };

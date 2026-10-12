@@ -349,6 +349,18 @@ button, input, select { font: inherit; }
 .settings-panel p { margin: 8px 0 0; font-size: 12px; color: #a08a6a; }
 .settings-panel .settings-volume { display: grid; grid-template-columns: 6.5em 1fr; }
 .settings-panel input[type="range"] { width: 100%; margin: 0; accent-color: var(--grass-edge); }
+.settings-panel:not(.talent-panel) { max-height: calc(100vh - 140px); overflow-y: auto; }
+.settings-panel > h3 { margin: 10px 0 2px; font-size: 13px; color: #7a5230; text-transform: uppercase; letter-spacing: 0.04em; }
+.settings-panel select { font: inherit; font-size: 14px; color: #4a3520; background: #fff; border: 2px solid #c9a97c; border-radius: 8px; }
+.settings-panel .settings-key { display: flex; justify-content: space-between; align-items: center; gap: 12px; width: 100%; margin: 2px 0;
+  padding: 3px 8px; font: inherit; font-size: 14px; color: #4a3520; background: #fff; border: 2px solid #ead7b4; border-radius: 8px; cursor: pointer; }
+.settings-panel .settings-key b { min-width: 2.5em; padding: 1px 6px; text-align: center; background: #f3e4c8; border-radius: 6px; }
+.settings-panel .settings-key.listening { border-color: var(--sunny); }
+.settings-panel .settings-key.listening b { background: var(--sunny); }
+.settings-panel .settings-reset { margin-top: 6px; padding: 4px 10px; font: inherit; font-size: 13px; color: #4a3520; background: #f3e4c8;
+  border: 2px solid #c9a97c; border-radius: 8px; cursor: pointer; }
+.hud-fps { position: absolute; right: 16px; bottom: 54px; padding: 2px 8px; background: rgba(42, 28, 18, 0.8); color: #fff8e7;
+  border-radius: 8px; font-size: 12px; font-variant-numeric: tabular-nums; }
 .hud-settings { position: absolute; right: 16px; bottom: 16px; padding: 6px 12px; font: inherit; font-size: 13px; font-weight: 700;
   color: #fff8e7; background: rgba(42, 28, 18, 0.8); border: 2px solid #7a5230; border-radius: 10px; cursor: pointer; pointer-events: auto; }
 .hud-stats { position: absolute; right: 16px; bottom: 160px; padding: 4px 10px; background: rgba(42, 28, 18, 0.8); color: #fff8e7;
