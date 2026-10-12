@@ -2,6 +2,7 @@
 import type { Anim } from "./Anim";
 import type { Area } from "./Area";
 import type { DeployableKind } from "./DeployableKind";
+import type { MonsterKind } from "./MonsterKind";
 import type { ProjectileKind } from "./ProjectileKind";
 import type { SkillRef } from "./SkillRef";
 
@@ -16,4 +17,4 @@ flags: number,
 /**
  * 0 for a projectile a block stopped.
  */
-amount: number, x: number, z: number, } | { "type": "Healed", target: number, amount: number, x: number, z: number, } | { "type": "Died", id: number, killer: number | null, } | { "type": "Respawned", id: number, } | { "type": "Aggro", id: number, target: number, } | { "type": "Shot", id: number, owner: number, kind: ProjectileKind, x: number, z: number, dir_x: number, dir_z: number, speed: number, range: number, } | { "type": "ShotEnded", id: number, x: number, z: number, burst: number, } | { "type": "Burst", owner: number, source: SkillRef, x: number, z: number, radius: number, } | { "type": "Deployed", id: number, kind: DeployableKind, x: number, z: number, } | { "type": "Undeployed", id: number, } | { "type": "LevelUp", id: number, level: number, } | { "type": "Dropped", id: number, x: number, z: number, gold: number, item: number | null, count: number, } | { "type": "DropGone", id: number, };
+amount: number, x: number, z: number, } | { "type": "Healed", target: number, amount: number, x: number, z: number, } | { "type": "Died", id: number, killer: number | null, } | { "type": "Respawned", id: number, } | { "type": "Aggro", id: number, target: number, } | { "type": "Shot", id: number, owner: number, kind: ProjectileKind, x: number, z: number, dir_x: number, dir_z: number, speed: number, range: number, } | { "type": "ShotEnded", id: number, x: number, z: number, burst: number, } | { "type": "Burst", owner: number, source: SkillRef, x: number, z: number, radius: number, } | { "type": "Deployed", id: number, kind: DeployableKind, x: number, z: number, } | { "type": "Undeployed", id: number, } | { "type": "LevelUp", id: number, level: number, } | { "type": "Dropped", id: number, x: number, z: number, gold: number, item: number | null, count: number, } | { "type": "DropGone", id: number, } | { "type": "Champion", id: number, kind: MonsterKind, x: number, z: number, };

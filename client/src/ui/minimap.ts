@@ -30,6 +30,8 @@ export interface Dot {
   monster: boolean;
   /** A member of the viewer's party. */
   ally?: boolean;
+  /** The champion abroad: drawn large, wherever it is. */
+  champion?: boolean;
 }
 
 export interface Minimap {
@@ -141,10 +143,15 @@ export function createMinimap(root: HTMLElement, world: WorldData): Minimap {
       for (const dot of dots) {
         if (inRoom(world.tavern, dot.x, dot.z)) continue;
         const p = toMap(dot.x, dot.z, extent, size);
-        c.fillStyle = dot.monster ? "#e5484d" : dot.ally ? "#7ee081" : "#ffffff";
+        c.fillStyle = dot.champion ? "#ff9f1a" : dot.monster ? "#e5484d" : dot.ally ? "#7ee081" : "#ffffff";
         c.beginPath();
-        c.arc(p.x, p.y, dot.monster ? 2 : dot.ally ? 3.5 : 3, 0, Math.PI * 2);
+        c.arc(p.x, p.y, dot.champion ? 5 : dot.monster ? 2 : dot.ally ? 3.5 : 3, 0, Math.PI * 2);
         c.fill();
+        if (dot.champion) {
+          c.strokeStyle = "#2a1c12";
+          c.lineWidth = 1.5;
+          c.stroke();
+        }
       }
       const me = toMap(x, z, extent, size);
       c.translate(me.x, me.y);

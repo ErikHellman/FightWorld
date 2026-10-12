@@ -385,7 +385,8 @@ impl Game {
         };
         let board = ServerMsg::Leaderboard { entries: self.board.top(BOARD_SIZE) };
         let mut messages = vec![encode(&welcome), self.world_msg.clone(), encode(&self.sky()), encode(&board)];
-        let standing: Vec<Event> = self.world.deployed().into_iter().chain(self.world.drop_events()).collect();
+        let standing: Vec<Event> =
+            self.world.deployed().into_iter().chain(self.world.drop_events()).chain(self.world.champion()).collect();
         if !standing.is_empty() {
             messages.push(encode(&ServerMsg::Events { events: standing }));
         }

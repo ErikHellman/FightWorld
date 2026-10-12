@@ -57,7 +57,7 @@ impl World {
     }
 
     /// A free spot in the kind's habitat out of sight of every living player, if one turns up.
-    fn spawn_point(&mut self, kind: MonsterKind) -> Option<(f32, f32)> {
+    pub(super) fn spawn_point(&mut self, kind: MonsterKind) -> Option<(f32, f32)> {
         let def = monster(kind);
         let radius = self.map.radius;
         for _ in 0..SPAWN_TRIES {

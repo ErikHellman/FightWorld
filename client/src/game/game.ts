@@ -36,7 +36,7 @@ import { type Hud, createHud } from "../ui/hud";
 import { createInventoryPanel } from "../ui/inventory";
 import { createItemIcons } from "../ui/itemIcons";
 import { createLeaderboard } from "../ui/leaderboard";
-import { type Minimap, createMinimap } from "../ui/minimap";
+import { type Dot, type Minimap, createMinimap } from "../ui/minimap";
 import { Overlay } from "../ui/overlay";
 import { createSettingsPanel } from "../ui/settings";
 import { createShopPanel } from "../ui/shop";
@@ -59,6 +59,7 @@ import type { PvpRules } from "../protocol/PvpRules";
 import { BlockList, localCommand } from "../ui/blockList";
 import { createPartyPanel } from "../ui/partyPanel";
 import { TALENT_LEVELS, createTalentPanel } from "../ui/talents";
+import { championNotice } from "../ui/champion";
 import { FIRST_STEPS_UNTIL_LEVEL, FirstSteps, type StepId, createFirstStepsPanel, gained } from "../ui/firstSteps";
 import { type MoveEnv, type Press, Predictor, SLOT_DODGE, type Vec2, moveDef, moveEnvFromWorld } from "./prediction";
 
@@ -122,6 +123,8 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, sound: Soun
   const takeStep = (id: StepId) => firstSteps?.take(id);
   /** The viewer's party: its leader first. Empty when there is none. */
   let party: number[] = [];
+  /** The champion abroad, where it was last seen. */
+  let champion: { id: number; x: number; z: number } | null = null;
   const partyPanel = createPartyPanel(hudRoot);
   const talentPanel = createTalentPanel(hudRoot, (tier, talent) => conn.send({ type: "ChooseTalent", tier, talent }));
   /** Marks the players the viewer cannot fight at their levels, and the party's members. */
@@ -487,11 +490,22 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, sound: Soun
         }
         break;
       }
+      case "Champion": {
+        const known = champion?.id === event.id;
+        champion = { id: event.id, x: event.x, z: event.z };
+        // A joiner hears of one already abroad, and is told where it is too.
+        if (!known) chat.notice(championNotice(entities.get(event.id)?.info.name ?? "A champion", event.x, event.z));
+        break;
+      }
       case "Dropped":
       case "DropGone":
         drops?.handle(event);
         break;
       case "Died":
+        if (champion?.id === event.id) {
+          champion = null;
+          chat.notice("The champion has fallen.");
+        }
         // Snapshots carry the dead flag, and the world log tells who fell to whom; this is only the sound.
         combatSound?.died(event.id, kindOf(event.id));
         if (event.id === myId) lossesDue = true;
@@ -650,6 +664,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, sound: Soun
         renderTalents();
         break;
       case "Despawned": {
+        if (champion?.id === msg.id) champion = null;
         const entity = entities.get(msg.id);
         if (entity && world) world.scene.remove(entity.view.object);
         overlay.remove(msg.id);
@@ -845,13 +860,16 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, sound: Soun
     const due = delayed.take(now);
     if (due.length > 0) handleBatch(due, late);
 
-    const dots = [];
+    const dots: Dot[] = [];
     for (const [id, entity] of entities) {
       const dead = (entity.flags & FLAG_DEAD) !== 0;
-      if (id !== myId && !dead && entity.view.object.visible) {
+      if (id === champion?.id && !dead && entity.view.object.visible) [champion.x, champion.z] = [entity.x, entity.z];
+      else if (id !== myId && !dead && entity.view.object.visible) {
         dots.push({ x: entity.x, z: entity.z, monster: entity.info.body.type === "Monster", ally: party.includes(id) });
       }
     }
+    // Last seen where it was, out of sight.
+    if (champion) dots.push({ x: champion.x, z: champion.z, monster: true, champion: true });
     minimap?.draw(p.x, p.z, aim.x, aim.z, dots);
     if (party.length > 0) partyPanel.render(partyRows());
 

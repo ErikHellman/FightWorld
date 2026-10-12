@@ -533,6 +533,14 @@ pub enum Event {
     DropGone {
         id: u32,
     },
+    /// A champion, a boss stronger than its kind, arrived at (x, z) as a world event. A joiner
+    /// hears of one still abroad, where it stands now.
+    Champion {
+        id: EntityId,
+        kind: MonsterKind,
+        x: f32,
+        z: f32,
+    },
 }
 
 /// Someone the world log names. Names are kept, not ids, so a line still reads after they are gone.
@@ -1294,6 +1302,7 @@ mod tests {
                     Event::Dropped { id: 9, x: 1.0, z: 2.0, gold: 37, item: None, count: 0 },
                     Event::Dropped { id: 10, x: 1.5, z: 2.0, gold: 0, item: Some(12), count: 2 },
                     Event::DropGone { id: 9 },
+                    Event::Champion { id: 12, kind: MonsterKind::BlackKnight, x: 1.5, z: -2.0 },
                 ],
             },
             ServerMsg::Changed { info },

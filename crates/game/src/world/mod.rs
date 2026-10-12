@@ -1,5 +1,6 @@
 //! The simulation: players and everything they fight, their actions, shots and deployables.
 
+mod champions;
 mod combat;
 mod drops;
 mod fighter;
@@ -31,6 +32,7 @@ use fighter::{Fighter, Job, Start, advance_actions, carry_knock, charge_obstacle
 use monsters::Brain;
 use progression::DamageLog;
 
+pub use champions::{CHAMPION_LEVELS, CHAMPION_SECONDS};
 pub use drops::{DROP_SECONDS, Order, PICKUP_RANGE, POTION_COOLDOWN};
 pub use leaving::{LINGER_SECONDS, LOW_HEALTH, Progress};
 pub use monsters::WANDER_RADIUS;
@@ -150,6 +152,9 @@ pub struct World {
     spawn_cooldown: f32,
     /// Kinds that may not spawn yet, with the seconds left.
     respawn_delays: BTreeMap<MonsterKind, f32>,
+    /// The champion abroad, if any, and seconds until the next one is due.
+    champion: Option<EntityId>,
+    champion_timer: f32,
     /// Who has hurt each fighter lately.
     damage_log: BTreeMap<EntityId, DamageLog>,
     /// Players whose level or held gear changed since the last `drain_changed`.
@@ -189,6 +194,8 @@ impl World {
             spawning: false,
             spawn_cooldown: 0.0,
             respawn_delays: BTreeMap::new(),
+            champion: None,
+            champion_timer: champions::CHAMPION_SECONDS,
             damage_log: BTreeMap::new(),
             changed: BTreeSet::new(),
             drops: Vec::new(),
@@ -339,6 +346,7 @@ impl World {
         self.step_lingering();
         self.remove_corpses();
         self.spawn_monsters();
+        self.run_champions();
     }
 
     fn step_player(&mut self, id: EntityId, jobs: &mut Vec<Job>) {
