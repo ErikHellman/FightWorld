@@ -274,16 +274,19 @@ fn a_heard_move_knows_its_maker_ground_weight_and_landing() {
 fn a_move_is_seen_until_it_lands() {
     let mut heard = Windups::default();
     let golem = at(7, 0.0, 0.0);
+    let windup = move_def(GOLEM_SMASH).unwrap().windup;
+    // The last whole tick before it lands, and the tick after.
+    let before = ((windup / 0.05) - 0.5).floor() as usize;
     heard.hear(&[action(7, GOLEM_SMASH, (0.0, 1.0))], std::slice::from_ref(&golem));
-    for _ in 0..12 {
+    for _ in 0..before {
         heard.hear(&[], std::slice::from_ref(&golem));
     }
-    assert_eq!(heard.all().len(), 1, "still winding up after 0.6 s");
-    assert!((heard.all()[0].age - 0.6).abs() < 1e-4);
-    for _ in 0..3 {
+    assert_eq!(heard.all().len(), 1, "still winding up after {} ticks", before);
+    assert!((heard.all()[0].age - before as f32 * 0.05).abs() < 1e-4);
+    for _ in 0..2 {
         heard.hear(&[], std::slice::from_ref(&golem));
     }
-    assert!(heard.all().is_empty(), "landed by 0.75 s");
+    assert!(heard.all().is_empty(), "landed once its {windup} s wind-up is over");
 }
 
 #[test]
