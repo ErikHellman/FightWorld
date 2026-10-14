@@ -74,6 +74,20 @@ The first report, before any tuning, re-derived after party fighters learnt to s
 | `combat/defs.rs` | Thorn `poise` | 25 → 30 | Plan 12 sweep: summed misses outside the bands 41 → 34. |
 | `combat/defs.rs` | Shoot `poise` | 20 → 25 | Plan 12 sweep: summed misses outside the bands 34 → 31. |
 | `combat/defs.rs` | Spin `cooldown` | 7 → 6.16 | Plan 15 sweep: score 840.7 → 651.3. Hard counters 42 → 31: the Barbarian now beats the Knight and the Druid at every level and the Ranger at 15 and 25, and the Rogue beats the Barbarian. |
+| `combat/defs.rs` | Fireball `cooldown` | 6 → 5.28 | Plan 15 sweep: score 651.3 → 569.6. |
+| `combat/defs.rs` | Bomb `damage` | 24 → 18 | Plan 15 sweep: score 569.6 → 500.7. |
+| `combat/defs.rs` | Shoot `cooldown` | 0.8 → 0.9 | Plan 15 sweep: score 500.7 → 450.2. |
+| `monsters/defs.rs` | Skeleton Golem `max_hp` | 400 → 500 | Plan 15 sweep: score 450.2 → 407.3. |
+| `monsters/defs.rs` | Smash (Skeleton Golem) `windup` | 0.7 → 0.52 | Plan 15 sweep: score 407.3 → 393.0. |
+| `combat/defs.rs` | Leap Chop `cooldown` | 8 → 7.04 | Plan 15 sweep: score 393.0 → 364.1. |
+| `combat/defs.rs` | Arcane Bolt `damage` | 13 → 11.44 | Plan 15 sweep: score 364.1 → 344.1. |
+| `combat/defs.rs` | Thorn Volley `damage` (per thorn) | 11 → 9.68 | Plan 15 sweep: score 344.1 → 324.1. |
+| `combat/defs.rs` | Shield Bash `damage` | 10 → 11.2 | Plan 15 sweep: score 324.1 → 304.7. |
+| `combat/defs.rs` | Dash Stab `damage` | 24 → 30 | Plan 15 sweep: score 304.7 → 288.0. |
+| `monsters/defs.rs` | Werewolf `max_hp` | 70 → 87.5 | Plan 15 sweep: score 288.0 → 269.3. |
+| `combat/defs.rs` | Power Shot `knockback` | 2 → 1.5 | Plan 15 sweep: score 269.3 → 252.7. |
+| `combat/defs.rs` | Power Shot `cooldown` | 7 → 6.16 | Plan 15 sweep: score 252.7 → 241.0. |
+| `monsters/defs.rs` | Werewolf `max_hp` | 87.5 → 98 | Plan 15 sweep: score 241.0 → 234.4. The 15th change; after it no single change of ±12% or ±25% to any knob lowered the score, so the sweep stopped short of the cap of 20. |
 
 Each change was one number by at most 25%, chosen as the best of a sweep that tried every number in the knob list at ±12% and ±25% against all the targets at once; every other candidate was put back. The Barbarian's 187 was measured as 187.5 and rounded; the report is the same but for one percentage point.
 
@@ -117,6 +131,14 @@ Plan 15 taught the scripted fighters to roll out of telegraphed heavy moves, blo
 - **Bosses: out.** Rolling lets melee classes beat the Skeleton Golem alone: the Knight at 12 and 24, the Barbarian at 12, the Rogue at 24. Nobody melee beats the Black Knight alone (it keeps 42–65%). In a party of 3, all 7 classes win against both bosses at both levels.
 - **Telegraphs: out, for the Werewolf.** Rolling cuts the damage per heavy move by 36% (Necromancer), 81% (Orc Brute), 55% (Skeleton Golem), 38% (Black Knight), but 0% for the Werewolf, whose Pounce lands 0.4 s after it begins and so catches fighters still busy with their own moves.
 - **Levelling and gold: in, unchanged.**
+
+## After Plan 15's tuning
+
+The report after the fifteen Plan 15 changes above (score 840.7 → 234.4). `elites_are_a_real_fight_but_a_fair_one`, `bosses_need_a_party` and `telegraphs_give_time_to_roll_out_of_heavy_moves` run again; the duel-share and hard-counter tests stay ignored.
+
+- **Duel win shares: out, for the Mage only.** Mage 72%, 72%, 83% at levels 6, 15 and 25; every other class is inside 30–70% (Knight 36–39%, Barbarian 33%, Rogue 44%, Ranger 61%, Engineer 33%, Druid 67–69%).
+- **Hard counters: out, 13 match-ups.** At every level the Barbarian never beats the Mage and the Engineer never beats the Ranger, the Mage or the Druid; at 25 the Druid never beats the Mage too. Down from 42. What is left is the Engineer's kit against ranged classes and the Mage against melee, which single-number changes of at most 25% did not move: every remaining candidate made the score worse.
+- **Duel length, commons, elites, bosses, telegraphs, levelling and gold: in.**
 
 ## Known limits
 

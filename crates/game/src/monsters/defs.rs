@@ -224,14 +224,14 @@ pub static MONSTERS: [MonsterDef; 11] = [
     MonsterDef {
         kind: MonsterKind::SkeletonGolem,
         name: "Skeleton Golem",
-        max_hp: 400.0,
+        max_hp: 500.0,
         speed: 3.4,
         radius: 1.1,
         poise: 500.0,
         aggro: 14.0,
         reach: 2.2,
         level_bonus: 4,
-        attack: skill("Smash", 0.0, 2.0, 0.7, 1.2, 0.0, Anim::Chop, arc(3.8, 1.0, 16.0)).heavy().hits(100.0, 3.0),
+        attack: skill("Smash", 0.0, 2.0, 0.52, 1.2, 0.0, Anim::Chop, arc(3.8, 1.0, 16.0)).heavy().hits(100.0, 3.0),
         special: Some(Special {
             skill: skill(
                 "Slam",
@@ -349,7 +349,7 @@ pub static MONSTERS: [MonsterDef; 11] = [
     MonsterDef {
         kind: MonsterKind::Werewolf,
         name: "Werewolf",
-        max_hp: 70.0,
+        max_hp: 98.0,
         speed: 6.0,
         radius: 0.6,
         poise: 150.0,

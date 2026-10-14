@@ -180,7 +180,7 @@ fn a_stun_interrupts_a_windup_and_a_dash() {
     act(&mut w, knight, Action::Skill1);
     run(&mut w, 0.6);
     assert_eq!(hp(&w, knight), max_hp(ClassId::Knight), "the interrupted chop must not land");
-    assert_eq!(hp(&w, barbarian), max_hp(ClassId::Barbarian) - 10);
+    assert_eq!(hp(&w, barbarian), max_hp(ClassId::Barbarian) - 11);
 
     // A leap in progress stops where it is stunned and does not strike.
     let leaper = join(&mut w, ClassId::Barbarian, 50.0, -6.0, 0.0);
@@ -431,7 +431,7 @@ fn blink_teleports_and_dash_stab_strikes_where_it_lands() {
     act(&mut w, rogue, Action::Skill1);
     run(&mut w, 0.4);
     assert!((state(&w, rogue).z - 6.0).abs() < 0.3);
-    assert_eq!(hp(&w, target), max_hp(ClassId::Knight) - 24);
+    assert_eq!(hp(&w, target), max_hp(ClassId::Knight) - 30);
 }
 
 #[test]
@@ -701,7 +701,7 @@ fn kit_info_lists_attack_three_skills_and_dodge() {
     let names: Vec<&str> = info.iter().map(|s| s.name.as_str()).collect();
     assert_eq!(names, ["Arcane Bolt", "Fireball", "Frost Nova", "Blink", "Dodge"]);
     assert_eq!(info[1].cost, 30.0);
-    assert_eq!(info[1].cooldown, 6.0);
+    assert_eq!(info[1].cooldown, 5.28);
     let mut w = world();
     let mage = join(&mut w, ClassId::Mage, 0.0, 0.0, 0.0);
     assert_eq!(w.info(mage).unwrap().max_hp, 90);
@@ -723,7 +723,7 @@ fn shield_bash_charges_and_stops_at_the_first_foe_in_its_way() {
     run(&mut w, 0.4);
     assert!((state(&w, knight).z - 3.0).abs() < 0.05, "stopped at {}", state(&w, knight).z);
     assert!(has(&w, mage, FLAG_STUNNED));
-    assert_eq!(hp(&w, mage), 90 - 10);
+    assert_eq!(hp(&w, mage), 90 - 11);
 }
 
 #[test]
@@ -735,7 +735,7 @@ fn shield_bash_hits_a_foe_already_at_arms_length() {
     run(&mut w, 0.4);
     assert!(state(&w, knight).z < 0.6, "ran on to {}", state(&w, knight).z);
     assert!(has(&w, barbarian, FLAG_STUNNED));
-    assert_eq!(hp(&w, barbarian), max_hp(ClassId::Barbarian) - 10);
+    assert_eq!(hp(&w, barbarian), max_hp(ClassId::Barbarian) - 11);
 }
 
 #[test]
