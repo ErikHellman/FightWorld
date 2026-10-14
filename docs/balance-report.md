@@ -8,13 +8,13 @@ Wins out of 6 against each class: 3 starts, each side on the left once. Typical 
 
 | | Knight | Barbarian | Rogue | Ranger | Engineer | Mage | Druid | Overall | Draws | Median s |
 |---|---|---|---|---|---|---|---|---|---|---|
-| Knight | – | 4 | 2 | 2 | 0 | 0 | 0 | 22% | 0 | 14.5 |
-| Barbarian | 2 | – | 2 | 2 | 2 | 0 | 2 | 28% | 0 | 10.2 |
-| Rogue | 4 | 4 | – | 6 | 0 | 1 | 2 | 47% | 0 | 10.2 |
-| Ranger | 4 | 4 | 0 | – | 6 | 6 | 2 | 61% | 0 | 8.2 |
-| Engineer | 6 | 4 | 6 | 0 | – | 0 | 0 | 44% | 0 | 8.2 |
-| Mage | 6 | 6 | 5 | 0 | 6 | – | 2 | 69% | 0 | 9.2 |
-| Druid | 6 | 4 | 4 | 4 | 6 | 4 | – | 78% | 0 | 11.8 |
+| Knight | – | 4 | 2 | 2 | 2 | 2 | 1 | 36% | 0 | 13.6 |
+| Barbarian | 2 | – | 4 | 2 | 2 | 0 | 2 | 33% | 0 | 11.3 |
+| Rogue | 4 | 2 | – | 4 | 2 | 2 | 2 | 44% | 0 | 10.4 |
+| Ranger | 4 | 4 | 2 | – | 6 | 2 | 4 | 61% | 0 | 7.7 |
+| Engineer | 4 | 4 | 4 | 0 | – | 0 | 0 | 33% | 0 | 9.4 |
+| Mage | 4 | 6 | 4 | 4 | 6 | – | 2 | 72% | 0 | 11.3 |
+| Druid | 5 | 4 | 4 | 2 | 6 | 4 | – | 69% | 0 | 11.2 |
 
 ## Duels at level 15
 
@@ -22,13 +22,13 @@ Wins out of 6 against each class: 3 starts, each side on the left once. Typical 
 
 | | Knight | Barbarian | Rogue | Ranger | Engineer | Mage | Druid | Overall | Draws | Median s |
 |---|---|---|---|---|---|---|---|---|---|---|
-| Knight | – | 4 | 2 | 2 | 0 | 0 | 2 | 28% | 0 | 14.5 |
-| Barbarian | 2 | – | 2 | 2 | 2 | 0 | 2 | 28% | 0 | 10.9 |
-| Rogue | 4 | 4 | – | 6 | 0 | 0 | 2 | 44% | 2 | 10.2 |
-| Ranger | 4 | 4 | 0 | – | 6 | 6 | 2 | 61% | 0 | 8.2 |
-| Engineer | 6 | 4 | 6 | 0 | – | 0 | 0 | 44% | 0 | 8.4 |
-| Mage | 6 | 6 | 4 | 0 | 6 | – | 6 | 78% | 2 | 11.0 |
-| Druid | 4 | 4 | 4 | 4 | 6 | 0 | – | 61% | 0 | 10.4 |
+| Knight | – | 4 | 2 | 2 | 2 | 2 | 2 | 39% | 0 | 13.6 |
+| Barbarian | 2 | – | 4 | 2 | 2 | 0 | 2 | 33% | 0 | 11.4 |
+| Rogue | 4 | 2 | – | 4 | 2 | 2 | 2 | 44% | 0 | 11.2 |
+| Ranger | 4 | 4 | 2 | – | 6 | 2 | 4 | 61% | 0 | 7.7 |
+| Engineer | 4 | 4 | 4 | 0 | – | 0 | 0 | 33% | 0 | 8.4 |
+| Mage | 4 | 6 | 4 | 4 | 6 | – | 2 | 72% | 0 | 11.3 |
+| Druid | 4 | 4 | 4 | 2 | 6 | 4 | – | 67% | 0 | 10.4 |
 
 ## Duels at level 25
 
@@ -36,13 +36,13 @@ Wins out of 6 against each class: 3 starts, each side on the left once. Typical 
 
 | | Knight | Barbarian | Rogue | Ranger | Engineer | Mage | Druid | Overall | Draws | Median s |
 |---|---|---|---|---|---|---|---|---|---|---|
-| Knight | – | 4 | 2 | 2 | 0 | 0 | 1 | 25% | 0 | 14.5 |
-| Barbarian | 2 | – | 2 | 2 | 2 | 0 | 2 | 28% | 0 | 10.1 |
-| Rogue | 4 | 4 | – | 6 | 0 | 1 | 4 | 53% | 0 | 10.0 |
-| Ranger | 4 | 4 | 0 | – | 6 | 6 | 4 | 67% | 0 | 8.2 |
-| Engineer | 6 | 4 | 6 | 0 | – | 0 | 0 | 44% | 0 | 8.4 |
-| Mage | 6 | 6 | 5 | 0 | 6 | – | 6 | 81% | 0 | 8.2 |
-| Druid | 5 | 4 | 2 | 2 | 6 | 0 | – | 53% | 0 | 9.6 |
+| Knight | – | 4 | 2 | 2 | 2 | 2 | 1 | 36% | 0 | 13.2 |
+| Barbarian | 2 | – | 4 | 2 | 2 | 0 | 2 | 33% | 0 | 10.9 |
+| Rogue | 4 | 2 | – | 4 | 2 | 2 | 2 | 44% | 0 | 10.9 |
+| Ranger | 4 | 4 | 2 | – | 6 | 2 | 4 | 61% | 0 | 7.6 |
+| Engineer | 4 | 4 | 4 | 0 | – | 0 | 0 | 33% | 0 | 8.4 |
+| Mage | 4 | 6 | 4 | 4 | 6 | – | 6 | 83% | 0 | 10.9 |
+| Druid | 5 | 4 | 4 | 2 | 6 | 0 | – | 58% | 0 | 10.6 |
 
 ## Hunting, by class
 
@@ -50,13 +50,13 @@ One player against one monster at a time, of the player's level plus the monster
 
 | Class | Commons, level 3 | Elites, level 3 | Commons, level 12 | Elites, level 12 | Commons, level 24 | Elites, level 24 |
 |---|---|---|---|---|---|---|
-| Knight | 6/6 · 2.2 s · 3% | 3/3 · 8.5 s · 21% | 6/6 · 3.0 s · 3% | 3/3 · 11.7 s · 22% | 6/6 · 3.8 s · 3% | 3/3 · 11.7 s · 21% |
-| Barbarian | 6/6 · 1.1 s · 0% | 3/3 · 7.2 s · 15% | 6/6 · 2.2 s · 0% | 3/3 · 7.5 s · 22% | 6/6 · 2.2 s · 0% | 3/3 · 7.9 s · 22% |
-| Rogue | 6/6 · 1.6 s · 4% | 3/3 · 7.7 s · 28% | 6/6 · 2.3 s · 4% | 3/3 · 8.3 s · 24% | 6/6 · 2.5 s · 4% | 3/3 · 8.4 s · 29% |
-| Ranger | 6/6 · 1.9 s · 0% | 3/3 · 8.5 s · 14% | 6/6 · 2.7 s · 0% | 3/3 · 9.1 s · 12% | 6/6 · 2.7 s · 0% | 3/3 · 10.6 s · 11% |
-| Engineer | 6/6 · 2.2 s · 0% | 3/3 · 5.1 s · 0% | 6/6 · 2.5 s · 0% | 3/3 · 6.1 s · 0% | 6/6 · 3.2 s · 0% | 3/3 · 7.0 s · 0% |
-| Mage | 6/6 · 2.2 s · 0% | 3/3 · 8.2 s · 0% | 6/6 · 3.1 s · 0% | 3/3 · 10.1 s · 0% | 6/6 · 3.1 s · 0% | 3/3 · 12.0 s · 0% |
-| Druid | 6/6 · 3.4 s · 0% | 3/3 · 9.4 s · 0% | 6/6 · 4.2 s · 0% | 3/3 · 12.2 s · 0% | 6/6 · 4.2 s · 0% | 3/3 · 13.6 s · 0% |
+| Knight | 6/6 · 2.2 s · 3% | 3/3 · 8.5 s · 31% | 6/6 · 3.0 s · 3% | 3/3 · 10.1 s · 26% | 6/6 · 3.8 s · 3% | 3/3 · 11.7 s · 26% |
+| Barbarian | 6/6 · 1.1 s · 0% | 3/3 · 7.3 s · 26% | 6/6 · 2.2 s · 0% | 3/3 · 7.7 s · 32% | 6/6 · 2.2 s · 0% | 3/3 · 8.4 s · 32% |
+| Rogue | 6/6 · 1.6 s · 4% | 3/3 · 7.7 s · 34% | 6/6 · 2.0 s · 3% | 3/3 · 8.4 s · 34% | 6/6 · 2.5 s · 4% | 3/3 · 8.4 s · 34% |
+| Ranger | 6/6 · 1.9 s · 0% | 3/3 · 7.5 s · 14% | 6/6 · 2.8 s · 0% | 3/3 · 9.9 s · 12% | 6/6 · 2.8 s · 0% | 3/3 · 11.1 s · 11% |
+| Engineer | 6/6 · 2.2 s · 0% | 3/3 · 5.1 s · 0% | 6/6 · 3.2 s · 0% | 3/3 · 7.0 s · 0% | 6/6 · 3.2 s · 0% | 3/3 · 7.2 s · 0% |
+| Mage | 6/6 · 2.2 s · 0% | 3/3 · 9.4 s · 0% | 6/6 · 3.1 s · 0% | 3/3 · 11.4 s · 0% | 6/6 · 4.1 s · 0% | 3/3 · 11.9 s · 0% |
+| Druid | 6/6 · 3.5 s · 0% | 3/3 · 10.3 s · 0% | 6/6 · 4.2 s · 0% | 3/3 · 12.2 s · 0% | 6/6 · 5.1 s · 0% | 3/3 · 13.6 s · 0% |
 
 ## Hunting, by monster
 
@@ -65,14 +65,14 @@ The same fights, totalled over the seven classes.
 | Monster | Level 3 | Level 12 | Level 24 |
 |---|---|---|---|
 | Skeleton Minion | 7/7 · 1.4 s · 0% | 7/7 · 2.2 s · 0% | 7/7 · 2.2 s · 0% |
-| Skeleton Rogue | 7/7 · 1.2 s · 0% | 7/7 · 2.0 s · 0% | 7/7 · 2.2 s · 0% |
-| Skeleton Warrior | 7/7 · 2.7 s · 0% | 7/7 · 3.5 s · 0% | 7/7 · 4.3 s · 0% |
+| Skeleton Rogue | 7/7 · 1.2 s · 0% | 7/7 · 2.0 s · 0% | 7/7 · 2.1 s · 0% |
+| Skeleton Warrior | 7/7 · 2.8 s · 0% | 7/7 · 3.7 s · 0% | 7/7 · 4.3 s · 0% |
 | Skeleton Mage | 7/7 · 1.4 s · 6% | 7/7 · 1.5 s · 6% | 7/7 · 2.3 s · 6% |
-| Orc Raider | 7/7 · 2.2 s · 0% | 7/7 · 3.5 s · 0% | 7/7 · 3.5 s · 0% |
-| Plant Warrior | 7/7 · 2.2 s · 5% | 7/7 · 2.7 s · 5% | 7/7 · 3.1 s · 5% |
-| Necromancer | 7/7 · 8.6 s · 38% | 7/7 · 10.0 s · 33% | 7/7 · 11.0 s · 35% |
-| Orc Brute | 7/7 · 8.2 s · 0% | 7/7 · 9.1 s · 0% | 7/7 · 10.6 s · 0% |
-| Werewolf | 7/7 · 5.1 s · 14% | 7/7 · 6.6 s · 12% | 7/7 · 6.7 s · 11% |
+| Orc Raider | 7/7 · 2.8 s · 0% | 7/7 · 3.5 s · 0% | 7/7 · 3.7 s · 0% |
+| Plant Warrior | 7/7 · 2.2 s · 5% | 7/7 · 3.0 s · 5% | 7/7 · 3.4 s · 5% |
+| Necromancer | 7/7 · 8.4 s · 38% | 7/7 · 10.3 s · 38% | 7/7 · 11.7 s · 36% |
+| Orc Brute | 7/7 · 7.7 s · 0% | 7/7 · 9.9 s · 0% | 7/7 · 11.1 s · 0% |
+| Werewolf | 7/7 · 7.3 s · 14% | 7/7 · 8.4 s · 12% | 7/7 · 9.1 s · 11% |
 
 ## Bosses
 
@@ -80,13 +80,13 @@ Alone, and in a party of 3 of one class. Each cell: the outcome, seconds, and th
 
 | Class | Skeleton Golem, 12, alone | party | Skeleton Golem, 24, alone | party | Black Knight, 12, alone | party | Black Knight, 24, alone | party |
 |---|---|---|---|---|---|---|---|---|
-| Knight | won · 52 s · 0% | won · 22 s · 0% | won · 53 s · 0% | won · 24 s · 0% | lost · 35 s · 48% | won · 24 s · 0% | lost · 35 s · 48% | won · 33 s · 0% |
-| Barbarian | lost · 37 s · 17% | won · 31 s · 0% | won · 44 s · 0% | won · 35 s · 0% | lost · 21 s · 65% | won · 29 s · 0% | lost · 33 s · 42% | won · 28 s · 0% |
-| Rogue | lost · 44 s · 3% | won · 12 s · 0% | won · 46 s · 0% | won · 12 s · 0% | lost · 18 s · 64% | won · 20 s · 0% | lost · 24 s · 51% | won · 18 s · 0% |
-| Ranger | won · 38 s · 0% | won · 16 s · 0% | won · 40 s · 0% | won · 17 s · 0% | won · 46 s · 0% | won · 20 s · 0% | won · 48 s · 0% | won · 21 s · 0% |
-| Engineer | won · 28 s · 0% | won · 10 s · 0% | won · 30 s · 0% | won · 11 s · 0% | won · 34 s · 0% | won · 13 s · 0% | won · 35 s · 0% | won · 14 s · 0% |
-| Mage | won · 44 s · 0% | won · 19 s · 0% | won · 46 s · 0% | won · 20 s · 0% | won · 51 s · 0% | won · 22 s · 0% | won · 54 s · 0% | won · 23 s · 0% |
-| Druid | won · 44 s · 0% | won · 20 s · 0% | won · 44 s · 0% | won · 20 s · 0% | won · 50 s · 0% | won · 24 s · 0% | won · 51 s · 0% | won · 24 s · 0% |
+| Knight | lost · 60 s · 8% | won · 27 s · 0% | lost · 49 s · 20% | won · 27 s · 0% | lost · 35 s · 48% | won · 24 s · 0% | lost · 35 s · 47% | won · 33 s · 0% |
+| Barbarian | lost · 26 s · 44% | won · 37 s · 0% | lost · 29 s · 40% | won · 37 s · 0% | lost · 21 s · 65% | won · 29 s · 0% | lost · 33 s · 42% | won · 28 s · 0% |
+| Rogue | lost · 38 s · 24% | won · 15 s · 0% | lost · 47 s · 19% | won · 16 s · 0% | lost · 18 s · 63% | won · 17 s · 0% | lost · 24 s · 50% | won · 18 s · 0% |
+| Ranger | won · 51 s · 0% | won · 20 s · 0% | won · 52 s · 0% | won · 21 s · 0% | won · 48 s · 0% | won · 20 s · 0% | won · 51 s · 0% | won · 21 s · 0% |
+| Engineer | won · 36 s · 0% | won · 14 s · 0% | won · 38 s · 0% | won · 15 s · 0% | won · 35 s · 0% | won · 14 s · 0% | won · 36 s · 0% | won · 15 s · 0% |
+| Mage | won · 61 s · 0% | won · 26 s · 0% | won · 63 s · 0% | won · 26 s · 0% | won · 58 s · 0% | won · 24 s · 0% | won · 58 s · 0% | won · 24 s · 0% |
+| Druid | won · 56 s · 0% | won · 24 s · 0% | won · 58 s · 0% | won · 25 s · 0% | won · 52 s · 0% | won · 24 s · 0% | won · 53 s · 0% | won · 25 s · 0% |
 
 ## Telegraphs
 
@@ -94,10 +94,10 @@ Every class hunting each elite (at levels [3, 12, 24]) and boss (at [12, 24]) al
 
 | Monster | Heavy moves, steady | Damage a move | Heavy moves, rolling | Damage a move | Cut |
 |---|---|---|---|---|---|
-| Necromancer | 13 | 10.9 | 11 | 7.1 | 35% |
-| Orc Brute | 42 | 15.1 | 43 | 2.9 | 81% |
-| Werewolf | 21 | 6.1 | 21 | 6.1 | 0% |
-| Skeleton Golem | 89 | 30.3 | 151 | 13.3 | 56% |
+| Necromancer | 11 | 9.8 | 11 | 5.8 | 41% |
+| Orc Brute | 42 | 14.7 | 43 | 2.9 | 81% |
+| Werewolf | 25 | 7.1 | 25 | 5.1 | 28% |
+| Skeleton Golem | 90 | 31.0 | 139 | 17.5 | 44% |
 | Black Knight | 79 | 34.6 | 125 | 21.6 | 38% |
 
 ## Levelling
@@ -111,8 +111,8 @@ Killing only equal-level common monsters: the median fight at each level plus 15
 | 10 | 193 | 0.9 |
 | 15 | 366 | 1.8 |
 | 20 | 572 | 2.8 |
-| 25 | 806 | 3.9 |
-| 30 | 1066 | 5.2 |
+| 25 | 806 | 4.0 |
+| 30 | 1066 | 5.3 |
 
 ## Gold
 

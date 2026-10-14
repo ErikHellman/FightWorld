@@ -115,7 +115,7 @@ export const MONSTER_MOVES: Record<MonsterKind, { attack: MoveSpec; special: Mov
     special: monster("Necromancer", true, "Chill", "CastLong", 0.5, 0.9, circle(4.5), true),
   },
   SkeletonGolem: {
-    attack: monster("SkeletonGolem", false, "Smash", "Chop", 0.7, 1.2, arc(3.8, 1.0), true),
+    attack: monster("SkeletonGolem", false, "Smash", "Chop", 0.52, 1.2, arc(3.8, 1.0), true),
     special: monster("SkeletonGolem", true, "Slam", "Spin", 0.8, 1.4, circle(5), true),
   },
   OrcRaider: { attack: monster("OrcRaider", false, "Chop", "Chop", 0.4, 0.75, arc(2.6, 0.9), false), special: null },
