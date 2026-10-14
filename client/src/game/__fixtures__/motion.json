@@ -89,7 +89,7 @@
           "type": "Line",
           "width": 1.5
         },
-        "cooldown": 8.0,
+        "cooldown": 7.039999961853027,
         "cost": 30.0,
         "heavy": true,
         "lock": 0.6000000238418579,
@@ -467,7 +467,7 @@
       {
         "anim": "Cast",
         "area": null,
-        "cooldown": 6.0,
+        "cooldown": 5.28000020980835,
         "cost": 30.0,
         "heavy": true,
         "lock": 0.6000000238418579,
@@ -545,7 +545,7 @@
       {
         "anim": "Bow",
         "area": null,
-        "cooldown": 0.800000011920929,
+        "cooldown": 0.8999999761581421,
         "cost": 0.0,
         "heavy": false,
         "lock": 0.5,
@@ -565,7 +565,7 @@
       {
         "anim": "Bow",
         "area": null,
-        "cooldown": 7.0,
+        "cooldown": 6.159999847412109,
         "cost": 30.0,
         "heavy": true,
         "lock": 0.800000011920929,

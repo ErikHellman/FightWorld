@@ -20,13 +20,13 @@ fn report(misses: Vec<Miss>, target: &str) {
 }
 
 #[test]
-#[ignore = "out of band until Plan 15's tuning (docs/balance.md)"]
+#[ignore = "still out of band after Plan 15's tuning (docs/balance.md)"]
 fn every_class_wins_between_a_third_and_two_thirds_of_its_duels() {
     report(targets::duel_shares(grids()), "duel win shares outside 30-70%");
 }
 
 #[test]
-#[ignore = "out of band until Plan 15's tuning (docs/balance.md)"]
+#[ignore = "still out of band after Plan 15's tuning (docs/balance.md)"]
 fn no_class_is_a_hard_counter_to_another() {
     report(targets::hard_counters(grids()), "match-ups one class never wins");
 }
@@ -42,19 +42,16 @@ fn every_class_beats_equal_level_commons_without_much_trouble() {
 }
 
 #[test]
-#[ignore = "out of band until Plan 15's tuning (docs/balance.md)"]
 fn elites_are_a_real_fight_but_a_fair_one() {
     report(targets::elites(), "elites: want wins >= 50%, and health lost >= 20% for melee classes");
 }
 
 #[test]
-#[ignore = "out of band until Plan 15's tuning (docs/balance.md)"]
 fn bosses_need_a_party() {
     report(targets::bosses(), "bosses: want no melee class winning alone and at least 5/7 in a party of 3");
 }
 
 #[test]
-#[ignore = "out of band until Plan 15's tuning (docs/balance.md)"]
 fn telegraphs_give_time_to_roll_out_of_heavy_moves() {
     report(targets::telegraphs(), "telegraphs: want rolling to cut each elite's and boss's heavy damage by 25%");
 }
