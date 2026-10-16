@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>FightWorld</title>
     <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48" />
     <link rel="icon" type="image/png" sizes="192x192" href="/brand/logo-mark-192.png" />
@@ -15,6 +15,7 @@
     <main id="menu">
       <h1>FightWorld</h1>
       <p id="error" role="alert"></p>
+      <p id="notice" role="status"></p>
 
       <section id="signin" hidden>
         <p class="tagline">A cozy multiplayer brawler: explore a living fantasy world, battle monsters and other players, and grow your hero.</p>
@@ -29,6 +30,10 @@
           <p>Your character, level, gear and gold are saved to your account, so you can pick up where you left off on any device. We only receive your name and account ID from the provider: no email, no password, no posting on your behalf.</p>
         </div>
         <div id="providers"></div>
+        <div id="guest" hidden>
+          <button id="guest-play" type="button">Play as guest</button>
+          <p class="hint">No account needed. Your character is kept in this browser; sign in later to keep it for good.</p>
+        </div>
         <form id="dev" hidden>
           <label>Dev name <input id="dev-name" maxlength="16" autocomplete="off" required /></label>
           <button type="submit">Dev sign in</button>
@@ -63,9 +68,21 @@
 
       <section id="lobby" hidden>
         <p id="who"></p>
+        <label id="world-pick" hidden>World <select id="world"></select></label>
         <button id="play" type="button">Enter the world</button>
         <button id="reroll" type="button" class="quiet">Create a new character</button>
         <button id="signout" type="button" class="quiet">Sign out</button>
+        <div id="keep" class="why" hidden>
+          <h2>Keep your character</h2>
+          <p>You are playing as a guest, so your character lives only in this browser. Sign in to save it for good.</p>
+          <div id="keep-providers"></div>
+        </div>
+      </section>
+
+      <section id="reconnecting" hidden>
+        <p class="reconnecting" role="status">Reconnecting…</p>
+        <p id="reconnect-detail"></p>
+        <button id="reconnect-cancel" type="button" class="quiet">Back to the menu</button>
       </section>
     </main>
     <script type="module" src="/src/main.ts"></script>

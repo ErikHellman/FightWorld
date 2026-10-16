@@ -5,6 +5,7 @@ import { BIG_STEP_RATE, BIG_STEP_SECONDS, Footsteps, STEP_RANGE, STEP_SECONDS, t
 import { drank, inventorySounds } from "../audio/interface";
 import type { Sound } from "../audio/sound";
 import { Connection } from "../net/connection";
+import { type GameEnd, RESTART_CLOSE_CODE } from "../net/reconnect";
 import type { DayLengths } from "../protocol/DayLengths";
 import type { EntityInfo } from "../protocol/EntityInfo";
 import type { Event } from "../protocol/Event";
@@ -27,10 +28,12 @@ import { CombatFx, type Stage } from "../render/fx/combat";
 import { FxKit } from "../render/fx/kit";
 import { StatusFx } from "../render/fx/statusFx";
 import type { EntityView, Held } from "../render/entityView";
+import { fpsText, pickQuality } from "../render/graphics";
 import { type GameScene, createScene } from "../render/scene";
 import { skyAt } from "../render/sky";
-import { label } from "../ui/bindings";
+import { keyLabel, label, setKeys } from "../ui/bindings";
 import { createChat } from "../ui/chat";
+import { createTouchControls } from "../ui/touchControls";
 import { clockText } from "../ui/clock";
 import { type Hud, createHud } from "../ui/hud";
 import { createInventoryPanel } from "../ui/inventory";
@@ -86,14 +89,23 @@ interface Entity {
   z: number;
 }
 
-export function startGame(canvas: HTMLCanvasElement, assets: Assets, sound: Sound, onEnded: (reason: string) => void): void {
+/** Plays in the server's world `worldId` until the game ends, then says how through `onEnded`. */
+export function startGame(
+  canvas: HTMLCanvasElement,
+  assets: Assets,
+  sound: Sound,
+  worldId: number,
+  onEnded: (end: GameEnd) => void,
+): void {
   const hudRoot = document.getElementById("hud") as HTMLElement;
   const input = new Input(canvas);
-  // The Play click may still count as a gesture; if not, the hint asks for a click.
-  input.capture();
+  // The Play click may still count as a gesture; if not, the hint asks for a click. A touch screen has no mouse to take.
+  if (input.device === "keyboard") input.capture();
   const overlay = new Overlay(hudRoot);
   let hud: Hud | null = null;
-  const conn = new Connection();
+  const conn = new Connection(worldId);
+  /** Whether the server has welcomed us; a connection that fails before then never got in. */
+  let joined = false;
   const icons = createItemIcons(assets.props);
   const panel = createInventoryPanel(hudRoot, (msg) => conn.send(msg), icons);
   const shop = createShopPanel(hudRoot, (msg) => conn.send(msg), icons);
@@ -145,14 +157,38 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, sound: Soun
       const seen = entity !== undefined && (id === myId || entity.seen === snapshots);
       return { name: entity?.info.name ?? "?", hp: seen && entity ? entity.hp / Math.max(1, entity.info.max_hp) : null, leader: i === 0 };
     });
-  let settings: Settings = loadSettings(store, window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  let settings: Settings = loadSettings(
+    store,
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+    pickQuality(window.devicePixelRatio, navigator.hardwareConcurrency),
+  );
+  setKeys(settings.keys);
+  input.keys = settings.keys;
   const settingsPanel = createSettingsPanel(hudRoot, settings, (next) => {
-    const ticked = next.shake !== settings.shake || next.allNumbers !== settings.allNumbers || next.muteHidden !== settings.muteHidden;
+    const ticked =
+      next.shake !== settings.shake ||
+      next.allNumbers !== settings.allNumbers ||
+      next.muteHidden !== settings.muteHidden ||
+      next.showFps !== settings.showFps;
+    const rebound = JSON.stringify(next.keys) !== JSON.stringify(settings.keys);
     settings = next;
     saveSettings(store, next);
     sound.apply(next);
     if (ticked) sound.play("ui.toggle");
+    world?.setQuality(next.quality);
+    if (rebound) {
+      setKeys(next.keys);
+      input.keys = next.keys;
+      // Every hint names the keys anew.
+      input.onDeviceChange(input.device);
+      firstSteps?.refresh();
+    }
   });
+  const touch = createTouchControls(
+    hudRoot,
+    (button, down) => input.touchButton(button, down),
+    (command) => input.onCommand(command),
+  );
   const settingsButton = document.createElement("button");
   settingsButton.className = "hud-settings";
   hudRoot.append(settingsButton);
@@ -166,6 +202,13 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, sound: Soun
   const frameStats = statsWanted(location.search) ? new FrameStats() : null;
   const statsOverlay = frameStats ? createStatsOverlay(hudRoot) : null;
   let statsShownAt = 0;
+  /** The frame rate in a corner, when the settings ask for it. */
+  const fpsStats = new FrameStats(1000);
+  const fpsReadout = document.createElement("div");
+  fpsReadout.className = "hud-fps";
+  fpsReadout.hidden = true;
+  hudRoot.append(fpsReadout);
+  let fpsShownAt = 0;
   if (frameStats) {
     (window as unknown as { fightworldStats?: () => unknown }).fightworldStats = () => ({
       ...frameStats.read(),
@@ -175,7 +218,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, sound: Soun
   let stopped = false;
   // The server closes the socket right after a rejection; keep the first reason.
   // Tear everything down so a later login starts from a clean canvas.
-  const end = firstOnly((reason: string) => {
+  const end = firstOnly((how: Omit<GameEnd, "joined">) => {
     stopped = true;
     input.dispose();
     overlay.dispose();
@@ -184,7 +227,9 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, sound: Soun
     shop.dispose();
     settingsPanel.dispose();
     settingsButton.remove();
+    touch.dispose();
     statsOverlay?.dispose();
+    fpsReadout.remove();
     chat.dispose();
     firstSteps?.dispose();
     partyPanel.dispose();
@@ -197,7 +242,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, sound: Soun
     sound.music.stop();
     drops?.dispose();
     world?.dispose();
-    onEnded(reason);
+    onEnded({ ...how, joined });
   });
   let world: GameScene | null = null;
   let tavern: TavernData | null = null;
@@ -414,7 +459,14 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, sound: Soun
       else if (command !== "Drop") settingsPanel.navigate(command);
     }
   };
+  /** A touch screen gets its stick and buttons; the HUD lays itself out for thumbs. */
+  const showTouch = (device: Device) => {
+    hudRoot.classList.toggle("touch", device === "touch");
+    touch.setActive(device === "touch");
+  };
+  showTouch(input.device);
   input.onDeviceChange = (device) => {
+    showTouch(device);
     nameSettings(device);
     hud?.setDevice(device);
     panel.setDevice(device);
@@ -540,6 +592,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, sound: Soun
   conn.onMessage = (msg: ServerMsg) => {
     switch (msg.type) {
       case "Welcome":
+        joined = true;
         myId = msg.your_id;
         dt = 1 / msg.tick_rate;
         speed = msg.player_speed;
@@ -551,7 +604,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, sound: Soun
         break;
       case "World":
         env = moveEnvFromWorld(msg.world);
-        world = createScene(canvas, msg.world, assets.props, assets.npc("Innkeeper"));
+        world = createScene(canvas, msg.world, assets.props, assets.npc("Innkeeper"), settings.quality);
         tavern = msg.world.tavern;
         surfaces = msg.world;
         day = msg.world.day;
@@ -597,7 +650,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, sound: Soun
         board.render(msg.entries);
         break;
       case "Rejected":
-        end(msg.reason);
+        end({ reason: msg.reason, rejected: true, restart: false });
         break;
       case "Spawned": {
         if (!world) break;
@@ -640,7 +693,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, sound: Soun
           if (msg.info.level >= 2) takeStep("level");
           renderTalents();
           if (TALENT_LEVELS.some((at) => levelBefore < at && msg.info.level >= at)) {
-            chat.notice("A talent opened up. Press T to choose it.");
+            chat.notice(`A talent opened up. Press ${keyLabel("Talents")} to choose it.`);
           }
         }
         markSheltered();
@@ -751,7 +804,12 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, sound: Soun
       }
     }
   };
-  conn.onClose = () => end("Disconnected from the server.");
+  conn.onClose = (code) =>
+    end(
+      code === RESTART_CLOSE_CODE
+        ? { reason: "The server restarted.", rejected: false, restart: true }
+        : { reason: "Disconnected from the server.", rejected: false, restart: false },
+    );
 
   let last = performance.now();
   let acc = 0;
@@ -819,6 +877,8 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, sound: Soun
     world.follow(p.x, p.z, shake.update(frameDt, now / 1000));
     sound.listen(p.x, p.z, world.yaw);
     const menuOpen = panel.open || shop.open || settingsPanel.open || chat.typing;
+    hudRoot.classList.toggle("menu-open", menuOpen || talentPanel.open);
+    touch.drawStick(input.touchStick);
     // A pad plays without the mouse.
     hud?.setCaptured(input.captured || (input.device !== "keyboard" && !menuOpen), menuOpen);
 
@@ -876,7 +936,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, sound: Soun
     effects?.update(frameDt);
     combat?.update(now / 1000, frameDt);
     combatSound?.update(now / 1000);
-    fx?.update(frameDt, world.camera, window.innerHeight * Math.min(window.devicePixelRatio, 2));
+    fx?.update(frameDt, world.camera, window.innerHeight * world.pixelRatio);
     drops?.update(frameDt);
     const near = dead ? null : drops?.nearest(p.x, p.z);
     const key = label("PickUp", input.device);
@@ -899,6 +959,14 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, sound: Soun
       if (now - statsShownAt >= 500) {
         statsShownAt = now;
         statsOverlay.show(statsText(frameStats.read(), world.drawStats()));
+      }
+    }
+    fpsReadout.hidden = !settings.showFps;
+    if (settings.showFps) {
+      fpsStats.add(now, frameDt * 1000);
+      if (now - fpsShownAt >= 500) {
+        fpsShownAt = now;
+        fpsReadout.textContent = fpsText(fpsStats.read().fps);
       }
     }
   };

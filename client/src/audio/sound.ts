@@ -25,7 +25,7 @@ const QUIET_BED: BedLike = { setLevel() {}, update() {}, stop() {} };
 export const SILENT: Sound = { play: () => null, stop() {}, bed: () => QUIET_BED, listen() {}, apply() {}, music: SILENT_MUSIC };
 
 /**
- * The game's sound: an audio context that the first click or key press starts (browsers keep a page
+ * The game's sound: an audio context that the first click, tap or key press starts (browsers keep a page
  * silent until then), the sounds in /assets/sounds, the mixer and the music, set by `settings`.
  */
 export function createSound(settings: Settings): Sound {
@@ -46,11 +46,13 @@ export function createSound(settings: Settings): Sound {
     .catch(() => bank.fail());
   const mixer = new Mixer(ctx, bank);
   const music = createMusic(ctx, mixer.musicBus);
-  // Any click or key press may start audio; it takes the first that the browser counts.
+  // Any click, tap or key press may start audio; it takes the first that the browser counts.
   const unlock = () => {
     if (ctx.state !== "running" && ctx.state !== "closed") void ctx.resume();
   };
   document.addEventListener("pointerdown", unlock, true);
+  // Safari on a phone counts a finger lifting, not landing.
+  document.addEventListener("touchend", unlock, true);
   document.addEventListener("keydown", unlock, true);
   let muteHidden = settings.muteHidden;
   const hide = () => mixer.setMuted(muteHidden && document.hidden);

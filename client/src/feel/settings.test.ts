@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_VOLUMES } from "../audio/mixer";
+import { DEFAULT_KEYS } from "../game/keymap";
 import { SETTINGS_KEY, type Settings, type SettingsStore, defaultSettings, loadSettings, saveSettings, stepVolume } from "./settings";
 
 function memory(initial: Record<string, string> = {}): SettingsStore & { data: Record<string, string> } {
@@ -15,8 +16,17 @@ function memory(initial: Record<string, string> = {}): SettingsStore & { data: R
 
 describe("settings", () => {
   it("defaults to shake on, only my numbers, the default volumes and muting a hidden tab; shake off for reduced motion", () => {
-    expect(defaultSettings(false)).toEqual({ shake: true, allNumbers: false, volume: DEFAULT_VOLUMES, muteHidden: true });
+    expect(defaultSettings(false)).toEqual({
+      shake: true,
+      allNumbers: false,
+      volume: DEFAULT_VOLUMES,
+      muteHidden: true,
+      keys: DEFAULT_KEYS,
+      quality: "medium",
+      showFps: false,
+    });
     expect(defaultSettings(true).shake).toBe(false);
+    expect(defaultSettings(false, "low").quality).toBe("low");
   });
 
   it("round-trips through the store", () => {
@@ -26,6 +36,9 @@ describe("settings", () => {
       allNumbers: true,
       volume: { master: 0.5, effects: 0.25, ambience: 0, interface: 1, music: 0.4 },
       muteHidden: false,
+      keys: { ...DEFAULT_KEYS, Dodge: "ShiftLeft", Skill1: "KeyR" },
+      quality: "high",
+      showFps: true,
     };
     saveSettings(store, mine);
     expect(loadSettings(store, false)).toEqual(mine);
@@ -87,5 +100,26 @@ describe("settings", () => {
     expect(stepVolume(0.3, -0.1)).toBe(0.2);
     expect(stepVolume(0.95, 0.1)).toBe(1);
     expect(stepVolume(0.05, -0.1)).toBe(0);
+  });
+
+  it("gives a save from before keys and graphics existed the defaults, with this device's quality", () => {
+    const older = '{"shake":false,"volume":{"master":0.5}}';
+    const loaded = loadSettings(memory({ [SETTINGS_KEY]: older }), false, "low");
+    expect(loaded.keys).toEqual(DEFAULT_KEYS);
+    expect(loaded.quality).toBe("low");
+    expect(loaded.showFps).toBe(false);
+    expect(loaded.shake).toBe(false);
+  });
+
+  it("keeps a chosen quality over the device's guess, and drops an unknown one", () => {
+    expect(loadSettings(memory({ [SETTINGS_KEY]: '{"quality":"high"}' }), false, "low").quality).toBe("high");
+    expect(loadSettings(memory({ [SETTINGS_KEY]: '{"quality":"ultra","showFps":"yes"}' }), false, "low")).toEqual(
+      defaultSettings(false, "low"),
+    );
+  });
+
+  it("checks the saved keys", () => {
+    const saved = JSON.stringify({ keys: { Dodge: "ShiftLeft", PickUp: 7, Inventory: "Escape", Chat: null } });
+    expect(loadSettings(memory({ [SETTINGS_KEY]: saved }), false).keys).toEqual({ ...DEFAULT_KEYS, Dodge: "ShiftLeft" });
   });
 });

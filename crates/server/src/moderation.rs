@@ -66,6 +66,12 @@ fn duration(secs: u64) -> String {
     format!("{n} {unit}{}", if n == 1 { "" } else { "s" })
 }
 
+/// A whole number of minutes, as "1 minute" or "12 minutes".
+fn minutes(m: f64) -> String {
+    let n = m.round();
+    format!("{n:.0} minute{}", if n == 1.0 { "" } else { "s" })
+}
+
 /// Splits a command into its name (without the slash, lowercased) and the rest.
 fn split(text: &str) -> (String, &str) {
     let text = text.trim_start_matches('/');
@@ -147,7 +153,7 @@ async fn run_inner(state: &AppState, account_id: i64, text: &str) -> Result<Vec<
         };
         return Ok(vec![
             format!("Last 24 hours: {} players, {} sessions.", s.players_day, s.sessions_day),
-            format!("Last 7 days: {} players, median session {:.0} minutes.", s.players_week, s.median_minutes_week),
+            format!("Last 7 days: {} players, median session {}.", s.players_week, minutes(s.median_minutes_week)),
             format!("Returning: {back}."),
         ]);
     }
@@ -170,7 +176,7 @@ async fn run_inner(state: &AppState, account_id: i64, text: &str) -> Result<Vec<
     };
     let line = match name.as_str() {
         "kick" => {
-            let _ = state.game.send(Command::Kick { account_id: target_id, reason: KICKED, forfeit: true }).await;
+            state.worlds.send_all(|| Command::Kick { account_id: target_id, reason: KICKED, forfeit: true }).await;
             format!("{target_name} was removed from the game.")
         }
         "mute" => {
@@ -178,11 +184,12 @@ async fn run_inner(state: &AppState, account_id: i64, text: &str) -> Result<Vec<
             let Some(minutes) = minutes.filter(|m| (1..=MAX_MUTE_MINUTES).contains(m)) else {
                 return Ok(vec![format!("Minutes run from 1 to {MAX_MUTE_MINUTES}.")]);
             };
-            let _ = state.game.send(Command::Mute { account_id: target_id, seconds: minutes * 60 }).await;
+            // Every world keeps the mute, so moving to another does not lift it.
+            state.worlds.send_all(|| Command::Mute { account_id: target_id, seconds: minutes * 60 }).await;
             format!("{target_name} is muted for {}.", duration(u64::from(minutes) * 60))
         }
         "unmute" => {
-            let _ = state.game.send(Command::Mute { account_id: target_id, seconds: 0 }).await;
+            state.worlds.send_all(|| Command::Mute { account_id: target_id, seconds: 0 }).await;
             format!("{target_name} may speak again.")
         }
         "ban" => {
@@ -195,7 +202,7 @@ async fn run_inner(state: &AppState, account_id: i64, text: &str) -> Result<Vec<
             state.store.ban(target_id, hours.map(|h| h * 3600), &reason).await?;
             let ban = Ban { seconds_left: hours.map(|h| h * 3600), reason };
             // A kick's reason is fixed text; the ban's length and reason show when they try to come back.
-            let _ = state.game.send(Command::Kick { account_id: target_id, reason: BANNED, forfeit: true }).await;
+            state.worlds.send_all(|| Command::Kick { account_id: target_id, reason: BANNED, forfeit: true }).await;
             tracing::info!(target: "telemetry", event = "ban", by = account_id, account = target_id);
             match ban.seconds_left {
                 None => format!("{target_name} is banned for good."),
@@ -232,6 +239,13 @@ mod tests {
         assert_eq!(duration(3600), "1 hour");
         assert_eq!(duration(3601), "2 hours");
         assert_eq!(duration(2 * 86_400), "2 days");
+    }
+
+    #[test]
+    fn median_minutes_are_whole_and_counted_right() {
+        assert_eq!(minutes(0.0), "0 minutes");
+        assert_eq!(minutes(1.2), "1 minute");
+        assert_eq!(minutes(12.6), "13 minutes");
     }
 
     #[test]

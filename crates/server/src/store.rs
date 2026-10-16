@@ -13,6 +13,9 @@ use crate::secrets::{random_token, sha256_hex};
 /// Sessions last 30 days.
 pub const SESSION_SECONDS: i64 = 30 * 24 * 60 * 60;
 
+/// The provider of accounts made by "Play as guest". Their subject is a random token.
+pub const GUEST_PROVIDER: &str = "guest";
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Account {
     pub id: i64,
@@ -47,6 +50,12 @@ pub struct Memory {
     reports: Vec<(i64, String, String, SystemTime)>,
     /// (account, started, seconds)
     play: Vec<(i64, SystemTime, u32)>,
+    /// The id the next account gets.
+    next_id: i64,
+    /// account -> when it was created
+    created: HashMap<i64, SystemTime>,
+    /// account -> when its character was last created or saved
+    touched: HashMap<i64, SystemTime>,
 }
 
 /// How the game is being played, for the admins.
@@ -201,12 +210,14 @@ impl Store {
                     account.display_name = display_name.to_string();
                     return Ok(account.clone());
                 }
+                memory.next_id += 1;
                 let account = Account {
-                    id: memory.accounts.len() as i64 + 1,
+                    id: memory.next_id,
                     provider: provider.to_string(),
                     display_name: display_name.to_string(),
                 };
                 memory.accounts.push((account.clone(), subject.to_string()));
+                memory.created.insert(account.id, SystemTime::now());
                 Ok(account)
             }
             Store::Postgres(pool) => {
@@ -300,6 +311,110 @@ impl Store {
         Ok(())
     }
 
+    /// Moves a guest account onto a real identity, keeping its character: the "sign in to keep
+    /// your character" upgrade. Returns the account, or `None` when the identity already has an
+    /// account of its own (or `guest_id` is no longer a guest), in which case nothing changes.
+    pub async fn claim_guest(
+        &self,
+        guest_id: i64,
+        provider: &str,
+        subject: &str,
+        display_name: &str,
+    ) -> Result<Option<Account>, StoreError> {
+        match self {
+            Store::Memory(memory) => {
+                let mut memory = memory.lock().unwrap();
+                if memory.accounts.iter().any(|(account, s)| account.provider == provider && s == subject) {
+                    return Ok(None);
+                }
+                let Some((account, stored_subject)) = memory
+                    .accounts
+                    .iter_mut()
+                    .find(|(account, _)| account.id == guest_id && account.provider == GUEST_PROVIDER)
+                else {
+                    return Ok(None);
+                };
+                account.provider = provider.to_string();
+                account.display_name = display_name.to_string();
+                *stored_subject = subject.to_string();
+                Ok(Some(account.clone()))
+            }
+            Store::Postgres(pool) => {
+                let result: Result<Option<(i64, String, String)>, sqlx::Error> = sqlx::query_as(
+                    "UPDATE accounts SET provider = $2, subject = $3, display_name = $4 \
+                     WHERE id = $1 AND provider = $5 \
+                     AND NOT EXISTS (SELECT 1 FROM accounts WHERE provider = $2 AND subject = $3) \
+                     RETURNING id, provider, display_name",
+                )
+                .bind(guest_id)
+                .bind(provider)
+                .bind(subject)
+                .bind(display_name)
+                .bind(GUEST_PROVIDER)
+                .fetch_optional(pool)
+                .await;
+                match result {
+                    Ok(row) => Ok(row.map(|(id, provider, display_name)| Account { id, provider, display_name })),
+                    // The identity signed up at the same moment from somewhere else.
+                    Err(error) if error.as_database_error().is_some_and(|e| e.is_unique_violation()) => Ok(None),
+                    Err(error) => Err(error.into()),
+                }
+            }
+        }
+    }
+
+    /// Deletes guest accounts created more than `idle` ago that have not played since and whose
+    /// character (if any) is below `keep_level`, with everything that belongs to them. Returns
+    /// how many went.
+    pub async fn prune_guests(&self, idle: Duration, keep_level: u32) -> Result<u64, StoreError> {
+        match self {
+            Store::Memory(memory) => {
+                let mut memory = memory.lock().unwrap();
+                let memory = &mut *memory;
+                let cutoff = SystemTime::now() - idle;
+                let gone: Vec<i64> = memory
+                    .accounts
+                    .iter()
+                    .filter(|(account, _)| account.provider == GUEST_PROVIDER)
+                    .map(|(account, _)| account.id)
+                    .filter(|id| memory.created.get(id).is_some_and(|&at| at <= cutoff))
+                    .filter(|id| memory.touched.get(id).is_none_or(|&at| at <= cutoff))
+                    .filter(|id| memory.progress.get(id).is_none_or(|p| p.level < keep_level))
+                    .filter(|id| !memory.play.iter().any(|(a, at, _)| a == id && *at > cutoff))
+                    .collect();
+                memory.accounts.retain(|(account, _)| !gone.contains(&account.id));
+                memory.sessions.retain(|_, (account, _)| !gone.contains(account));
+                memory.reports.retain(|(reporter, ..)| !gone.contains(reporter));
+                memory.play.retain(|(account, ..)| !gone.contains(account));
+                for id in &gone {
+                    memory.characters.remove(id);
+                    memory.progress.remove(id);
+                    memory.bans.remove(id);
+                    memory.created.remove(id);
+                    memory.touched.remove(id);
+                }
+                Ok(gone.len() as u64)
+            }
+            Store::Postgres(pool) => {
+                // Sessions, characters, reports they made and play records go with the account.
+                let result = sqlx::query(
+                    "DELETE FROM accounts a WHERE a.provider = $1 \
+                     AND a.created_at <= now() - make_interval(secs => $2) \
+                     AND NOT EXISTS (SELECT 1 FROM characters c WHERE c.account_id = a.id \
+                     AND (c.level >= $3 OR c.updated_at > now() - make_interval(secs => $2))) \
+                     AND NOT EXISTS (SELECT 1 FROM play_sessions p WHERE p.account_id = a.id \
+                     AND p.started_at > now() - make_interval(secs => $2))",
+                )
+                .bind(GUEST_PROVIDER)
+                .bind(idle.as_secs_f64())
+                .bind(i32::try_from(keep_level).unwrap_or(i32::MAX))
+                .execute(pool)
+                .await?;
+                Ok(result.rows_affected())
+            }
+        }
+    }
+
     pub async fn character(&self, account_id: i64) -> Result<Option<Character>, StoreError> {
         match self {
             Store::Memory(memory) => Ok(memory.lock().unwrap().characters.get(&account_id).cloned()),
@@ -327,6 +442,7 @@ impl Store {
                 }
                 memory.characters.insert(account_id, character.clone());
                 memory.progress.remove(&account_id);
+                memory.touched.insert(account_id, SystemTime::now());
                 Ok(())
             }
             Store::Postgres(pool) => {
@@ -448,6 +564,7 @@ impl Store {
                 let current = memory.characters.get(&account_id).map(|c| name_key(&c.name));
                 if current.as_deref() == Some(wanted_key) {
                     memory.progress.insert(account_id, progress.clone());
+                    memory.touched.insert(account_id, SystemTime::now());
                 }
                 Ok(())
             }

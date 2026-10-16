@@ -20,7 +20,21 @@ pub struct Config {
     pub admins: Vec<String>,
     /// Who may fight whom among players.
     pub pvp: PvpRules,
+    /// Whether "Play as guest" is offered.
+    pub guest_play: bool,
+    /// Guest accounts one address may create per hour.
+    pub guests_per_hour: u32,
+    /// The request header a reverse proxy puts the player's address in, e.g. `Fly-Client-IP`
+    /// or `X-Forwarded-For` (its last entry is used). `None` uses the connection's address.
+    pub client_ip_header: Option<String>,
+    /// How many worlds the server runs, from 1 to `worlds::MAX_WORLDS`.
+    pub worlds: usize,
+    /// Characters each world takes in before it counts as full.
+    pub world_capacity: usize,
 }
+
+/// Guest accounts one address may create per hour, unless configured otherwise.
+pub const GUESTS_PER_HOUR: u32 = 5;
 
 fn env(name: &str) -> Option<String> {
     std::env::var(name).ok().filter(|value| !value.trim().is_empty())
@@ -64,10 +78,18 @@ impl Config {
                     .and_then(|s| s.parse().ok())
                     .unwrap_or(fightworld_game::pvp::PUBLIC.max_gap),
             },
+            guest_play: env("GUEST_PLAY").is_none_or(|v| v != "false"),
+            guests_per_hour: GUESTS_PER_HOUR,
+            client_ip_header: env("CLIENT_IP_HEADER").map(|h| h.trim().to_string()),
+            worlds: crate::worlds::world_count(env("WORLDS").as_deref()),
+            world_capacity: env("WORLD_CAPACITY")
+                .and_then(|s| s.parse().ok())
+                .filter(|&n: &usize| n > 0)
+                .unwrap_or(crate::worlds::DEFAULT_CAPACITY),
         }
     }
 
-    /// Dev login on, empty flat world, in-memory store, no providers.
+    /// Dev login and guest play on, empty flat world, in-memory store, no providers.
     pub fn for_tests() -> Self {
         Self {
             static_dir: std::env::temp_dir(),
@@ -79,6 +101,11 @@ impl Config {
             linger_seconds: 1.0,
             admins: Vec::new(),
             pvp: fightworld_game::pvp::OPEN,
+            guest_play: true,
+            guests_per_hour: GUESTS_PER_HOUR,
+            client_ip_header: None,
+            worlds: 1,
+            world_capacity: crate::worlds::DEFAULT_CAPACITY,
         }
     }
 }
