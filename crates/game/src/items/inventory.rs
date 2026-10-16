@@ -138,6 +138,7 @@ impl Inventory {
             weapon: self.weapon,
             offhand: self.offhand,
             trinket: self.trinket,
+            talents: Vec::new(),
         }
     }
 }

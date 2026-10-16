@@ -198,8 +198,9 @@ fn every_item_model_is_in_the_client_manifest() {
 fn the_innkeeper_stocks_everyday_potions_and_common_and_rare_class_gear() {
     for def in ITEMS.iter() {
         let stocked = match def.kind {
-            ItemKind::Potion { .. } => def.rarity != Rarity::Epic,
-            ItemKind::Gear { class: Some(_), .. } => def.rarity != Rarity::Epic,
+            ItemKind::Potion { .. } | ItemKind::Gear { class: Some(_), .. } => {
+                matches!(def.rarity, Rarity::Common | Rarity::Rare)
+            }
             _ => false,
         };
         assert_eq!(def.price(), stocked.then_some(def.value * SHOP_MARKUP), "{}", def.key);
@@ -225,4 +226,17 @@ fn taking_one_leaves_the_rest_of_the_stack() {
     assert_eq!(bags.slots[0], None);
     assert_eq!(bags.take_one(0), None);
     assert_eq!(bags.take_one(99), None);
+}
+
+#[test]
+fn only_bosses_drop_legendaries_and_every_class_has_one() {
+    for class in ClassId::ALL {
+        assert!(gear(class, EquipSlot::Weapon, Rarity::Legendary).is_some(), "{class:?}");
+    }
+    let mut rng = Rng::new(9);
+    let legendary = |id: fightworld_protocol::ItemId| catalog()[usize::from(id)].rarity == Rarity::Legendary;
+    let from_commons = (0..5000).map(|_| roll_item(&mut rng, 30, false)).filter(|&id| legendary(id)).count();
+    assert_eq!(from_commons, 0);
+    let from_bosses = (0..5000).map(|_| roll_item(&mut rng, 30, true)).filter(|&id| legendary(id)).count();
+    assert!((100..=300).contains(&from_bosses), "{from_bosses} in 5000 boss rolls");
 }

@@ -58,7 +58,9 @@ impl ItemDef {
     /// and rare class gear. They pay `value`, half of it, for anything.
     pub fn price(&self) -> Option<u32> {
         let stocked = match self.kind {
-            ItemKind::Potion { .. } | ItemKind::Gear { class: Some(_), .. } => self.rarity != Rarity::Epic,
+            ItemKind::Potion { .. } | ItemKind::Gear { class: Some(_), .. } => {
+                matches!(self.rarity, Rarity::Common | Rarity::Rare)
+            }
             _ => false,
         };
         stocked.then_some(self.value * SHOP_MARKUP)
@@ -131,6 +133,7 @@ const fn gear_value(rarity: Rarity) -> u32 {
         Rarity::Common => 10,
         Rarity::Rare => 150,
         Rarity::Epic => 300,
+        Rarity::Legendary => 600,
     }
 }
 
@@ -140,8 +143,11 @@ const fn weapon(key: &'static str, name: &'static str, model: &'static str, clas
         Rarity::Common => 0.0,
         Rarity::Rare => 0.15,
         Rarity::Epic => 0.3,
+        Rarity::Legendary => 0.45,
     };
-    let bonus = Bonus { damage, health: 0.0, regen: 0.0 };
+    // A legendary weapon also steadies its wielder.
+    let health = if matches!(rarity, Rarity::Legendary) { 25.0 } else { 0.0 };
+    let bonus = Bonus { damage, health, regen: 0.0 };
     ItemDef {
         key,
         name,
@@ -164,6 +170,7 @@ const fn offhand(
         Rarity::Common => Bonus { damage: 0.0, health: 0.0, regen: 0.0 },
         Rarity::Rare => Bonus { damage: 0.0, health: 20.0, regen: 1.0 },
         Rarity::Epic => Bonus { damage: 0.0, health: 40.0, regen: 2.0 },
+        Rarity::Legendary => Bonus { damage: 0.0, health: 60.0, regen: 3.0 },
     };
     ItemDef {
         key,
@@ -204,10 +211,10 @@ const fn valuable(key: &'static str, name: &'static str, model: &'static str, ra
 
 use ClassId::{Barbarian, Druid, Engineer, Knight, Mage, Ranger, Rogue};
 use PotionKind::{Health, Resource};
-use Rarity::{Common, Epic, Rare};
+use Rarity::{Common, Epic, Legendary, Rare};
 
 /// Every item. An item's id is its index here; saves use `key`, so entries may be added anywhere.
-pub static ITEMS: [ItemDef; 59] = [
+pub static ITEMS: [ItemDef; 67] = [
     weapon("knight_sword", "Sword", "sword_1handed", Knight, Common),
     weapon("knight_blade", "Knight's Blade", "sword_A", Knight, Rare),
     weapon("dawnblade", "Dawnblade", "sword_E", Knight, Epic),
@@ -267,7 +274,25 @@ pub static ITEMS: [ItemDef; 59] = [
     valuable("gold_bar", "Gold Bar", "Gold_Bar", Rare, 60),
     valuable("gem", "Gem", "Gem_Medium", Rare, 50),
     valuable("large_gem", "Large Gem", "Gem_Large", Epic, 100),
+    weapon("oathkeeper", "Oathkeeper", "sword_E", Knight, Legendary),
+    weapon("worldbreaker", "Worldbreaker", "axe_D", Barbarian, Legendary),
+    weapon("whisper", "Whisper", "dagger_C", Rogue, Legendary),
+    weapon("starfall_bow", "Starfall Bow", "bow_C_withString", Ranger, Legendary),
+    weapon("dragons_breath", "Dragon's Breath", "shotgun", Engineer, Legendary),
+    weapon("staff_of_ages", "Staff of Ages", "staff_C", Mage, Legendary),
+    weapon("heartwood", "Heartwood", "staff_D", Druid, Legendary),
+    trinket(
+        "golem_heart",
+        "Golem Heart",
+        "Gem_Large",
+        Legendary,
+        Bonus { damage: 0.15, health: 30.0, regen: 2.0 },
+        400,
+    ),
 ];
+
+/// Chance that one of a boss's item rolls is a legendary instead.
+pub const LEGENDARY_CHANCE: f32 = 0.04;
 
 pub fn item(id: ItemId) -> Option<&'static ItemDef> {
     ITEMS.get(usize::from(id))

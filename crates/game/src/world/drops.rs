@@ -2,13 +2,15 @@
 
 use std::f32::consts::TAU;
 
-use fightworld_protocol::{Body, EntityId, EquipSlot, Event, InventoryView, ItemId, ItemStack, PotionKind};
+use fightworld_protocol::{Body, EntityId, EquipSlot, Event, InventoryView, ItemId, ItemStack, PotionKind, Talent};
 
 use super::World;
 use crate::combat::defs::MAX_RESOURCE;
 use crate::items::inventory::Inventory;
 use crate::items::loot::{death_losses, monster_loot};
 use crate::movement::TICK_DT;
+use crate::talents;
+use crate::tavern::in_room;
 
 /// Seconds a drop lies before it crumbles away.
 pub const DROP_SECONDS: f32 = 120.0;
@@ -58,6 +60,8 @@ pub enum Order {
     UsePotion(PotionKind),
     Buy(ItemId),
     Sell(u8),
+    /// Sets a talent tier.
+    ChooseTalent(u8, Talent),
 }
 
 impl World {
@@ -124,7 +128,7 @@ impl World {
         if !f.alive() {
             return;
         }
-        let (x, z, hp) = (f.x, f.z, f.hp);
+        let (x, z, hp, level) = (f.x, f.z, f.hp, f.level);
         let Some(pilot) = self.pilots.get_mut(&id) else { return };
         let held = (pilot.inventory.weapon, pilot.inventory.offhand);
         let class = appearance.class;
@@ -161,6 +165,16 @@ impl World {
             Order::UsePotion(kind) => return self.drink(id, kind),
             Order::Buy(item) => return self.buy(id, item),
             Order::Sell(slot) => return self.sell(id, slot),
+            Order::ChooseTalent(tier, talent) => {
+                let tier = usize::from(tier);
+                if !talents::may_choose(&pilot.talents, level, tier, in_room(x, z))
+                    || pilot.talents[tier] == Some(talent)
+                {
+                    return;
+                }
+                pilot.talents[tier] = Some(talent);
+                true
+            }
         };
         if !changed {
             return;
@@ -239,7 +253,7 @@ impl World {
     }
 
     pub fn inventory(&self, id: EntityId) -> Option<InventoryView> {
-        self.pilots.get(&id).map(|p| p.inventory.view())
+        self.pilots.get(&id).map(|p| InventoryView { talents: p.talents.to_vec(), ..p.inventory.view() })
     }
 
     /// Players whose belongings changed since the last call, with what they hold now.

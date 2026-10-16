@@ -1,6 +1,6 @@
 use fightworld_protocol::{ClassId, EquipSlot, INVENTORY_SLOTS, ItemId, ItemStack, PotionKind, Rarity};
 
-use super::defs::{ITEMS, ItemDef, ItemKind, gear, starter_weapon};
+use super::defs::{ITEMS, ItemDef, ItemKind, LEGENDARY_CHANCE, gear, starter_weapon};
 use super::inventory::Inventory;
 use crate::monsters::defs::LootTier;
 use crate::rng::Rng;
@@ -62,7 +62,11 @@ fn pick(rng: &mut Rng, wanted: impl Fn(&ItemDef) -> bool) -> ItemId {
 }
 
 /// One item fit for a monster of `level`: potions most often, then valuables, class gear and trinkets.
+/// Bosses alone sometimes drop a legendary: a class weapon or the Golem Heart.
 pub fn roll_item(rng: &mut Rng, level: u32, boss: bool) -> ItemId {
+    if boss && rng.unit() < LEGENDARY_CHANCE {
+        return pick(rng, |d| d.rarity == Rarity::Legendary);
+    }
     let roll = rng.unit();
     if roll < 0.45 {
         let kind = if rng.unit() < 0.5 { PotionKind::Health } else { PotionKind::Resource };

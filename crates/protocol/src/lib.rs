@@ -150,6 +150,8 @@ pub enum Rarity {
     Common,
     Rare,
     Epic,
+    /// Only bosses drop these, and rarely.
+    Legendary,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
@@ -199,6 +201,20 @@ pub struct InventoryView {
     pub weapon: Option<ItemId>,
     pub offhand: Option<ItemId>,
     pub trinket: Option<ItemId>,
+    /// The talent chosen at each tier, lowest first; `None` where none is chosen yet.
+    pub talents: Vec<Option<Talent>>,
+}
+
+/// A lasting bonus a character picks at levels 10 and 20.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub enum Talent {
+    /// More damage.
+    Might,
+    /// More health.
+    Vigor,
+    /// Faster resource regeneration.
+    Focus,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -517,6 +533,14 @@ pub enum Event {
     DropGone {
         id: u32,
     },
+    /// A champion, a boss stronger than its kind, arrived at (x, z) as a world event. A joiner
+    /// hears of one still abroad, where it stands now.
+    Champion {
+        id: EntityId,
+        kind: MonsterKind,
+        x: f32,
+        z: f32,
+    },
 }
 
 /// Someone the world log names. Names are kept, not ids, so a line still reads after they are gone.
@@ -586,6 +610,12 @@ pub enum ClientMsg {
     /// Says something to everyone.
     Chat {
         text: String,
+    },
+    /// Picks the talent for a tier (0 for level 10, 1 for level 20). Changing a choice is only
+    /// heeded in the tavern.
+    ChooseTalent {
+        tier: u8,
+        talent: Talent,
     },
 }
 
@@ -1194,7 +1224,14 @@ mod tests {
         };
         let mut slots = vec![None; INVENTORY_SLOTS];
         slots[2] = Some(ItemStack { item: 50, count: 4 });
-        let inventory = InventoryView { gold: 1234, slots, weapon: Some(3), offhand: None, trinket: Some(44) };
+        let inventory = InventoryView {
+            gold: 1234,
+            slots,
+            weapon: Some(3),
+            offhand: None,
+            trinket: Some(44),
+            talents: vec![Some(Talent::Focus), None],
+        };
         for msg in [
             ServerMsg::Inventory { inventory },
             ServerMsg::Welcome {
@@ -1265,6 +1302,7 @@ mod tests {
                     Event::Dropped { id: 9, x: 1.0, z: 2.0, gold: 37, item: None, count: 0 },
                     Event::Dropped { id: 10, x: 1.5, z: 2.0, gold: 0, item: Some(12), count: 2 },
                     Event::DropGone { id: 9 },
+                    Event::Champion { id: 12, kind: MonsterKind::BlackKnight, x: 1.5, z: -2.0 },
                 ],
             },
             ServerMsg::Changed { info },

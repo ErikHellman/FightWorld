@@ -25,7 +25,7 @@ function bags(gold: number, stacks: [number, number][], weapon: number | null = 
   stacks.forEach(([id, count], i) => {
     slots[i] = { item: id, count };
   });
-  return { gold, slots, weapon, offhand: null, trinket: null };
+  return { gold, slots, weapon, offhand: null, trinket: null, talents: [] };
 }
 
 const CLOSED = { bags: false, shop: false, died: false };

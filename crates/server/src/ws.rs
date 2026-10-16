@@ -136,6 +136,9 @@ async fn handle_socket(socket: WebSocket, state: AppState, account_id: i64, char
             ClientMsg::UsePotion { kind } => Command::Order { conn, order: Order::UsePotion(kind) },
             ClientMsg::Buy { item } => Command::Order { conn, order: Order::Buy(item) },
             ClientMsg::Sell { slot } => Command::Order { conn, order: Order::Sell(slot) },
+            ClientMsg::ChooseTalent { tier, talent } => {
+                Command::Order { conn, order: Order::ChooseTalent(tier, talent) }
+            }
             ClientMsg::LeaveGame => Command::Quit { conn },
             ClientMsg::Chat { text } => Command::Chat { conn, text },
         };

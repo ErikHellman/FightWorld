@@ -32,7 +32,7 @@ describe("items", () => {
     slots[0] = { item: 1, count: 5 };
     slots[4] = { item: 1, count: 2 };
     slots[5] = { item: 2, count: 3 };
-    const bag: InventoryView = { gold: 0, slots, weapon: null, offhand: null, trinket: null };
+    const bag: InventoryView = { gold: 0, slots, weapon: null, offhand: null, trinket: null, talents: [] };
     expect(potionCount(bag, items, "Health")).toBe(7);
     expect(potionCount(bag, items, "Resource")).toBe(0);
   });
@@ -78,7 +78,7 @@ describe("the innkeeper's shop", () => {
     const slots: InventoryView["slots"] = Array(16).fill(null);
     for (let i = 0; i < filled; i++) slots[i] = { item: 3, count: 5 };
     if (stack) slots[15] = stack;
-    return { gold, slots, weapon: null, offhand: null, trinket: null };
+    return { gold, slots, weapon: null, offhand: null, trinket: null, talents: [] };
   };
 
   it("offers potions and the buyer's own class gear", () => {
