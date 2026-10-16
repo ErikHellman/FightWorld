@@ -2,11 +2,12 @@ import { describe, expect, it } from "vitest";
 // Written by crates/game/tests/collision.rs (resolve_matches_the_shared_vectors).
 import vectors from "../../../crates/game/tests/fixtures/resolve_vectors.json";
 import type { WorldData } from "../protocol/WorldData";
+import { CRYPT } from "../world/cryptFixture";
 import { TAVERN } from "../world/tavernFixture";
 import { type MoveEnv, Predictor, moveEnvFromWorld, resolve, sanitizeDir, stepPosition } from "./prediction";
 
 function field(radius: number, extra: Partial<MoveEnv> = {}): MoveEnv {
-  return { radius, playerRadius: 0.5, colliders: [], creeks: [], wadeHalfWidth: 3.5, wadeSpeedFactor: 0.55, tavern: TAVERN, bridges: [], ...extra };
+  return { radius, playerRadius: 0.5, colliders: [], creeks: [], wadeHalfWidth: 3.5, wadeSpeedFactor: 0.55, tavern: TAVERN, crypt: CRYPT, bridges: [], ...extra };
 }
 
 describe("stepPosition", () => {
@@ -215,5 +216,24 @@ describe("the tavern", () => {
     p.applyLocal(0, -1);
     p.reconcile({ x: TAVERN.entrance.x, z: -20.5 }, 0);
     expect(p.pos).toEqual({ x: TAVERN.entrance.to_x, z: TAVERN.entrance.to_z });
+  });
+});
+
+describe("the crypt", () => {
+  it("holds a walker in its room instead of the world circle", () => {
+    let p = { x: 2200, z: 200 };
+    for (let i = 0; i < 100; i++) p = stepPosition(field(250), p, 1, 1, 7, 0.05);
+    expect(p).toEqual({ x: 2209, z: 213 });
+  });
+
+  it("walks out of any room into the graveyard, but leaves the way in to the server", () => {
+    const out = new Predictor(field(250), 7, 0.05, { x: 2600, z: -11.8 });
+    out.applyLocal(0, -1);
+    expect(out.pos).toEqual({ x: CRYPT.exit.to_x, z: CRYPT.exit.to_z });
+    const knock = new Predictor(field(250), 7, 0.05, { x: CRYPT.entrance.x, z: CRYPT.entrance.z + 0.5 });
+    knock.applyLocal(0, -1);
+    expect(knock.pos.z).toBeCloseTo(CRYPT.entrance.z + 0.15);
+    knock.reconcile({ x: 2000, z: -10.5 }, 1);
+    expect(knock.renderPos(1)).toEqual({ x: 2000, z: -10.5 });
   });
 });

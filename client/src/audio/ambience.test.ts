@@ -33,6 +33,18 @@ describe("bedLevels", () => {
   });
 });
 
+describe("the Crypt", () => {
+  it("hears only its torches: no sky, no rain, no tavern", () => {
+    expect(bedLevels({ night: 1, rain: 1, indoors: false, underground: true })).toEqual({
+      "amb.day": 0,
+      "amb.night": 0,
+      "amb.rain": 0,
+      "amb.tavern": 0,
+      "amb.fire": 0.4,
+    });
+  });
+});
+
 describe("Ambience", () => {
   it("makes every bed, sets and runs each one every update, and stops them all", () => {
     const beds = new Map<BedId, { level: number; updates: number; stopped: boolean }>();

@@ -15,6 +15,7 @@ import type { ItemInfo } from "../protocol/ItemInfo";
 import type { ServerMsg } from "../protocol/ServerMsg";
 import type { SelfState } from "../protocol/SelfState";
 import type { SkillInfo } from "../protocol/SkillInfo";
+import type { CryptData } from "../protocol/CryptData";
 import type { TavernData } from "../protocol/TavernData";
 import { burstShake, hitFeedback, healNumber, strongestShake, type DamageEvent } from "../feel/hits";
 import { browserStore, loadSettings, saveSettings, type Settings } from "../feel/settings";
@@ -46,6 +47,7 @@ import { createShopPanel } from "../ui/shop";
 import { createStatsOverlay } from "../ui/stats";
 import { FLAG, plateName, statusLabel } from "../ui/status";
 import { createWorldLog } from "../ui/worldLog";
+import { cryptRoom } from "../world/crypt";
 import { arrivalYaw, inRoom } from "../world/tavern";
 import { firstOnly } from "./firstOnly";
 import { FrameStats, statsText, statsWanted } from "./frameStats";
@@ -246,6 +248,7 @@ export function startGame(
   });
   let world: GameScene | null = null;
   let tavern: TavernData | null = null;
+  let crypt: CryptData | null = null;
   let day: DayLengths | null = null;
   let dayClock: DayClock | null = null;
   /** What the server last said of the sky; it may speak before the world has arrived. */
@@ -606,6 +609,7 @@ export function startGame(
         env = moveEnvFromWorld(msg.world);
         world = createScene(canvas, msg.world, assets.props, assets.npc("Innkeeper"), settings.quality);
         tavern = msg.world.tavern;
+        crypt = msg.world.crypt;
         surfaces = msg.world;
         day = msg.world.day;
         dayClock = new DayClock(day.dawn + day.day + day.dusk + day.night);
@@ -816,6 +820,8 @@ export function startGame(
   // Start looking where the camera does, away from it.
   let aim = forward(0);
   let indoors = false;
+  /** In one of the Crypt's rooms. */
+  let underground = false;
 
   const frame = (now: number) => {
     if (stopped) return;
@@ -865,6 +871,15 @@ export function startGame(
       world.setIndoors(inside);
       // Look the way the door leads, so the room (or the plaza) opens up in front of the player.
       if (tavern) world.setYaw(arrivalYaw(inside ? tavern.entrance : tavern.exit));
+      aim = forward(world.yaw);
+    }
+    const below = crypt !== null && cryptRoom(crypt, p.x, p.z) !== null;
+    if (below !== underground) {
+      underground = below;
+      input.holdMovementUntilReleased();
+      world.setIndoors(below, below);
+      // Into the room or out into the graveyard, both doors face north (+Z).
+      if (crypt) world.setYaw(arrivalYaw(crypt.exit));
       aim = forward(world.yaw);
     }
     const move = input.moveDir(world.yaw);
@@ -941,7 +956,13 @@ export function startGame(
     const near = dead ? null : drops?.nearest(p.x, p.z);
     const key = label("PickUp", input.device);
     hud?.setPrompt(nearInnkeeper(p.x, p.z) ? `${key}  Trade with the innkeeper` : near ? `${key}  Pick up ${near.label}` : "");
-    hud?.setNotice(indoors ? "The Tavern \u2014 no fighting here. The innkeeper trades, and lets you leave the game safely." : "");
+    hud?.setNotice(
+      indoors
+        ? "The Tavern \u2014 no fighting here. The innkeeper trades, and lets you leave the game safely."
+        : underground
+          ? "The Crypt \u2014 your group alone. The door behind you leads back to the graveyard."
+          : "",
+    );
     if (day && dayClock) {
       const target = sky.raining ? 1 : 0;
       rain += Math.max(-1, Math.min(1, (target - rain) * RAIN_FADE_SECONDS)) * (frameDt / RAIN_FADE_SECONDS);
@@ -949,7 +970,7 @@ export function startGame(
       const seconds = dayClock.at(now);
       const look = skyAt(seconds, day, rain);
       world.setSky(look, rain);
-      ambience?.update({ night: look.night, rain, indoors });
+      ambience?.update({ night: look.night, rain, indoors, underground });
       music?.update(now / 1000, myId, p, entities, look.night, rain);
       hud?.setClock(clockText(seconds, day, sky.raining));
     }

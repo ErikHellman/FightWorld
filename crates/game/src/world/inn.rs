@@ -5,13 +5,15 @@ use fightworld_protocol::{EntityId, ItemId};
 use super::fighter::Fighter;
 use super::{SPAWN_PROTECTION_SECONDS, World};
 use crate::combat::status::StatusKind;
+use crate::crypt;
 use crate::items::defs::{ItemDef, item};
 use crate::tavern::{in_room, passage};
 
-/// Takes a fighter standing in a doorway through it, dropping whatever it was in the middle of.
-/// Coming out, it is protected for a moment, as after a respawn. Returns whether it went through.
+/// Takes a fighter standing in a doorway through it, dropping whatever it was in the middle of:
+/// the tavern's doors, or the way out of a Crypt room. Coming out, it is protected for a moment, as
+/// after a respawn. Returns whether it went through. The door into the Crypt is `World::run_crypt`'s.
 pub(super) fn use_door(f: &mut Fighter) -> bool {
-    let Some(door) = passage(f.x, f.z) else { return false };
+    let Some(door) = passage(f.x, f.z).or_else(|| crypt::exit_at(f.x, f.z)) else { return false };
     (f.x, f.z, f.facing) = (door.to_x, door.to_z, door.to_facing);
     f.interrupt();
     if !in_room(f.x, f.z) {

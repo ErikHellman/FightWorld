@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 // Written by crates/game/tests/motion_fixture.rs (motion_fixture_is_current).
 import fixture from "./__fixtures__/motion.json";
 import type { SkillInfo } from "../protocol/SkillInfo";
+import { CRYPT } from "../world/cryptFixture";
 import { TAVERN } from "../world/tavernFixture";
 import { type MoveDef, type MoveEnv, Predictor, moveDef } from "./prediction";
 
@@ -16,11 +17,12 @@ const fixtureEnv: MoveEnv = {
   wadeHalfWidth: 3.5,
   wadeSpeedFactor: 0.55,
   tavern: TAVERN,
+  crypt: CRYPT,
   bridges: [],
 };
 
 function field(radius: number): MoveEnv {
-  return { radius, playerRadius: 0.5, colliders: [], creeks: [], wadeHalfWidth: 3.5, wadeSpeedFactor: 0.55, tavern: TAVERN, bridges: [] };
+  return { radius, playerRadius: 0.5, colliders: [], creeks: [], wadeHalfWidth: 3.5, wadeSpeedFactor: 0.55, tavern: TAVERN, crypt: CRYPT, bridges: [] };
 }
 
 const DODGE: MoveDef = { windup: 0, lock: 0.25, lockMove: 0, motion: { type: "Dash", distance: 5, duration: 0.25 } };

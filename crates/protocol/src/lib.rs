@@ -715,6 +715,28 @@ pub struct TavernData {
     pub innkeeper_facing: f32,
 }
 
+/// The Crypt: a door in the graveyard and a row of identical rooms far beyond the world, one for
+/// each party inside. Room `i` has its centre at (`x` + (i % `columns`) * `spacing`,
+/// `z` + (i / `columns`) * `spacing`); its walls are as in `TavernData`.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct CryptData {
+    pub x: f32,
+    pub z: f32,
+    pub spacing: f32,
+    pub columns: u32,
+    pub rooms: u32,
+    pub half_width: f32,
+    pub half_depth: f32,
+    pub wall: f32,
+    /// In the graveyard, at the crypt's door. Where it leads is the server's choice; `to_*` is
+    /// where someone the door turns away is put back.
+    pub entrance: Doorway,
+    /// Inside the first room, at its door; every room's is in the same place in it. It leads
+    /// back out into the graveyard.
+    pub exit: Doorway,
+}
+
 /// A bridge over a creek: its deck is a rectangle lying along `rot` in which nobody wades, which
 /// rises from `base` at both ends to `base + rise` over the water, and whose sides nobody crosses.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
@@ -794,6 +816,7 @@ pub struct WorldData {
     pub models: Vec<ModelDef>,
     pub placements: Vec<Placement>,
     pub tavern: TavernData,
+    pub crypt: CryptData,
     pub bridges: Vec<Bridge>,
     pub day: DayLengths,
     /// Every zone, in the order of `ZONES` in crates/game/src/zones.rs.
@@ -1000,6 +1023,18 @@ mod tests {
                 innkeeper_x: -2.0,
                 innkeeper_z: 1006.3,
                 innkeeper_facing: 3.0,
+            },
+            crypt: CryptData {
+                x: 2000.0,
+                z: 0.0,
+                spacing: 200.0,
+                columns: 4,
+                rooms: 8,
+                half_width: 10.0,
+                half_depth: 14.0,
+                wall: 0.5,
+                entrance: Doorway { x: 105.0, z: -109.2, radius: 1.2, to_x: 105.0, to_z: -106.0, to_facing: 0.0 },
+                exit: Doorway { x: 2000.0, z: -12.8, radius: 1.2, to_x: 105.0, to_z: -106.0, to_facing: 0.0 },
             },
             bridges: vec![Bridge {
                 model: 0,

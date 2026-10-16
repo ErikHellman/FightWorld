@@ -1,6 +1,8 @@
+import type { CryptData } from "../protocol/CryptData";
 import type { TavernData } from "../protocol/TavernData";
 import type { ZoneInfo } from "../protocol/ZoneInfo";
 import type { ZoneKind } from "../protocol/ZoneKind";
+import { cryptRoom } from "../world/crypt";
 import { inRoom } from "../world/tavern";
 import type { AreaId } from "./song";
 
@@ -17,6 +19,7 @@ export interface AreaMap {
   radius: number;
   zones: ZoneInfo[];
   tavern: TavernData;
+  crypt: CryptData;
 }
 
 const ZONE_AREAS: Record<ZoneKind, AreaId> = {
@@ -28,9 +31,10 @@ const ZONE_AREAS: Record<ZoneKind, AreaId> = {
   Tower: "meadow",
 };
 
-/** The area at (x, z): the tavern, a zone, then by distance from the village the forest edge, the wilds or the meadow. */
+/** The area at (x, z): the tavern, the Crypt (whose rooms play the graveyard's song), a zone, then by distance from the village the forest edge, the wilds or the meadow. */
 export function areaAt(map: AreaMap, x: number, z: number): AreaId {
   if (inRoom(map.tavern, x, z)) return "tavern";
+  if (cryptRoom(map.crypt, x, z) !== null) return "graveyard";
   for (const zone of map.zones) if (Math.hypot(x - zone.x, z - zone.z) <= zone.radius) return ZONE_AREAS[zone.kind];
   const village = map.zones.find((zone) => zone.kind === "Village");
   const distance = Math.hypot(x - (village?.x ?? 0), z - (village?.z ?? 0));

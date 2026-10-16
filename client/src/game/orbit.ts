@@ -1,4 +1,4 @@
-import type { TavernData } from "../protocol/TavernData";
+import type { Room } from "../world/crypt";
 import type { Vec2 } from "./prediction";
 
 /** How far the chase camera sits from the point it looks at, at zoom 1. */
@@ -62,9 +62,9 @@ const MIN_FIT = 0.1;
 
 /**
  * The share of the camera's horizontal offset (ox, oz) from a player at (x, z) that keeps it inside
- * the tavern's walls, `margin` short of them: 1 when it already is.
+ * a room's walls (the tavern's, or a Crypt room's), `margin` short of them: 1 when it already is.
  */
-export function roomFit(t: TavernData, x: number, z: number, ox: number, oz: number, margin: number): number {
+export function roomFit(t: Room, x: number, z: number, ox: number, oz: number, margin: number): number {
   let fit = 1;
   const limit = (pos: number, offset: number, centre: number, half: number) => {
     const reach = half - margin;

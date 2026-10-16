@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ZoneInfo } from "../protocol/ZoneInfo";
+import { CRYPT } from "../world/cryptFixture";
 import { TAVERN } from "../world/tavernFixture";
 import { type AreaMap, AreaDwell, areaAt } from "./area";
 
@@ -12,7 +13,7 @@ const ZONES: ZoneInfo[] = [
   { kind: "Homestead", x: -60, z: -120, radius: 14 },
   { kind: "Tower", x: -180, z: 110, radius: 8 },
 ];
-const MAP: AreaMap = { radius: 250, zones: ZONES, tavern: TAVERN };
+const MAP: AreaMap = { radius: 250, zones: ZONES, tavern: TAVERN, crypt: CRYPT };
 
 describe("areaAt", () => {
   it("names each zone's area; a homestead or a tower is meadow", () => {
@@ -26,6 +27,11 @@ describe("areaAt", () => {
 
   it("knows the tavern, far as its room lies", () => {
     expect(areaAt(MAP, TAVERN.x, TAVERN.z)).toBe("tavern");
+  });
+
+  it("plays the graveyard's song in every room of the Crypt", () => {
+    expect(areaAt(MAP, CRYPT.x, CRYPT.z)).toBe("graveyard");
+    expect(areaAt(MAP, CRYPT.x + 600, CRYPT.z + 200)).toBe("graveyard");
   });
 
   it("splits the open country by distance from the village: meadow, wilds, forest edge", () => {

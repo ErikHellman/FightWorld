@@ -4,6 +4,7 @@ use crate::bridges::{self, keep_off_sides, on_bridge};
 use crate::clock::DAY_LENGTHS;
 use crate::collision::{Circle, ColliderGrid};
 use crate::creeks::{self, Creek, dist_to_creeks};
+use crate::crypt::{self, CRYPT};
 use crate::layout;
 use crate::models::MODELS;
 use crate::movement::sanitize_dir;
@@ -50,7 +51,7 @@ impl WorldMap {
 
     /// Flat, bare ground. For tests.
     pub fn empty(radius: f32) -> Self {
-        let (placements, colliders) = layout::tavern_room();
+        let (placements, colliders) = layout::rooms();
         Self {
             radius,
             terrain: Heightmap::flat(radius + FOREST_DEPTH + 10.0),
@@ -71,7 +72,8 @@ impl WorldMap {
         dist_to_creeks(&self.creeks, x, z) < WADE_HALF_WIDTH && !on_bridge(&self.bridges, x, z)
     }
 
-    /// One movement step for a player. Mirrored by `stepPosition` in client/src/game/prediction.ts (and `keepInside` in client/src/world/tavern.ts).
+    /// One movement step for a player. Mirrored by `stepPosition` in client/src/game/prediction.ts (and `keepInside`
+    /// in client/src/world/tavern.ts, `keepInCrypt` in client/src/world/crypt.ts).
     pub fn step(&self, x: f32, z: f32, dir_x: f32, dir_z: f32, speed: f32, dt: f32) -> (f32, f32) {
         self.step_with(x, z, dir_x, dir_z, speed, dt, PLAYER_RADIUS)
     }
@@ -83,9 +85,12 @@ impl WorldMap {
         let speed = if self.in_creek(x, z) { speed * WADE_SPEED_FACTOR } else { speed };
         let (nx, nz) = self.colliders.resolve(x + dx * speed * dt, z + dz * speed * dt, radius);
         let (nx, nz) = keep_off_sides(&self.bridges, x, z, nx, nz, radius);
-        // The room's walls hold whoever is in it; the world circle holds everyone else.
+        // A room's walls hold whoever is in it; the world circle holds everyone else.
         if tavern::in_room(x, z) {
             return tavern::keep_inside(nx, nz, radius);
+        }
+        if let Some(slot) = crypt::room_of(x, z) {
+            return crypt::keep_inside(slot, nx, nz, radius);
         }
         let distance = nx.hypot(nz);
         if distance > self.radius { (nx / distance * self.radius, nz / distance * self.radius) } else { (nx, nz) }
@@ -110,6 +115,7 @@ impl WorldMap {
             models: MODELS.iter().map(|m| ModelDef { name: m.name.to_string(), fade: m.fade }).collect(),
             placements: self.placements.clone(),
             tavern: TAVERN,
+            crypt: CRYPT,
             bridges: self.bridges.clone(),
             day: DAY_LENGTHS,
             zones: ZONES.iter().map(|z| ZoneInfo { kind: z.kind, x: z.x, z: z.z, radius: z.radius }).collect(),

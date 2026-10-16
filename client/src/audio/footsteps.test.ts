@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Bridge } from "../protocol/Bridge";
+import { CRYPT } from "../world/cryptFixture";
 import { TAVERN } from "../world/tavernFixture";
 import { Footsteps, type SurfaceMap, stepSound, surfaceAt } from "./footsteps";
 
@@ -42,10 +43,11 @@ describe("Footsteps", () => {
 describe("surfaceAt", () => {
   // A bridge along X over a creek that runs along Z.
   const bridge: Bridge = { model: 0, x: 0, z: 20, rot: Math.PI / 2, model_rot: 1.047, scale: 1, half_length: 6, half_width: 2, base: 0, rise: 0.5 };
-  const MAP: SurfaceMap = { tavern: TAVERN, bridges: [bridge], creeks: [[[0, -100], [0, 100]]], wade_half_width: 2 };
+  const MAP: SurfaceMap = { tavern: TAVERN, crypt: CRYPT, bridges: [bridge], creeks: [[[0, -100], [0, 100]]], wade_half_width: 2 };
 
   it("hears boards in the tavern, stone on a bridge, water in a creek and grass elsewhere", () => {
     expect(surfaceAt(MAP, 0, 1000)).toBe("wood");
+    expect(surfaceAt(MAP, 2200, 0)).toBe("wood");
     expect(surfaceAt(MAP, 1, 20)).toBe("stone");
     expect(surfaceAt(MAP, 1, 0)).toBe("water");
     expect(surfaceAt(MAP, 30, 0)).toBe("grass");

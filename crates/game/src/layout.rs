@@ -5,6 +5,7 @@ use fightworld_protocol::{Bridge, Placement};
 use crate::bridges::crowds;
 use crate::collision::{Circle, ColliderGrid};
 use crate::creeks::{CREEK_POINTS, Creek, dist_to_creeks};
+use crate::crypt::{CRYPT, ROOMS, room_center};
 use crate::models::{MODELS, model_index};
 use crate::rng::Rng;
 use crate::tavern::{BUILDING_X, BUILDING_Z, TAVERN};
@@ -124,6 +125,43 @@ impl Builder<'_> {
                 let angle = k as f32 * FRAC_PI_2 + FRAC_PI_4;
                 self.add("stool_round", x + angle.cos() * 1.6, z + angle.sin() * 1.6, angle, 1.0);
             }
+        }
+    }
+
+    /// One of the Crypt's rooms: a stone-walled hall with the way out in the south wall, graves
+    /// along the sides and barrels in the far corners. Kept free of anything solid in the middle,
+    /// where the waves stand up.
+    fn crypt_room(&mut self, slot: usize) {
+        let (cx, cz) = room_center(slot);
+        let (hw, hd) = (CRYPT.half_width, CRYPT.half_depth);
+        let rows = [-12.0, -8.0, -4.0, 0.0, 4.0, 8.0, 12.0];
+        for dx in [-8.0, -4.0, 0.0, 4.0, 8.0] {
+            for dz in rows {
+                self.add("floor_wood_large", cx + dx, cz + dz, 0.0, 1.0);
+            }
+            self.add(if dx == 0.0 { "wall_doorway" } else { "wall" }, cx + dx, cz - hd, 0.0, 1.0);
+            self.add("wall", cx + dx, cz + hd, PI, 1.0);
+        }
+        for dz in rows {
+            self.add("wall", cx - hw, cz + dz, FRAC_PI_2, 1.0);
+            self.add("wall", cx + hw, cz + dz, -FRAC_PI_2, 1.0);
+        }
+        for (sx, sz) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
+            self.add("pillar", cx + sx * hw, cz + sz * hd, 0.0, 1.0);
+        }
+        for (i, dz) in [-5.0, 1.0].into_iter().enumerate() {
+            let (left, right) = if i == 0 { ("grave_A", "grave_B") } else { ("grave_B", "grave_A") };
+            self.add(left, cx - 7.0, cz + dz, FRAC_PI_2, 1.0);
+            self.add(right, cx + 7.0, cz + dz, -FRAC_PI_2, 1.0);
+        }
+        for sx in [-1.0, 1.0] {
+            self.add("barrel_large", cx + sx * 8.2, cz + hd - 1.8, 0.0, 1.0);
+        }
+    }
+
+    fn crypt_rooms(&mut self) {
+        for slot in 0..ROOMS {
+            self.crypt_room(slot);
         }
     }
 
@@ -289,6 +327,7 @@ pub fn generate(
         Scatter { count: 800, names: &["proc_flower"], sizes: (0.8, 1.3), clearance: 0.3, avoid_zones: false },
     );
     b.tavern_room();
+    b.crypt_rooms();
     (b.placements, b.colliders)
 }
 
@@ -296,5 +335,13 @@ pub fn generate(
 pub fn tavern_room() -> (Vec<Placement>, ColliderGrid) {
     let mut b = Builder { placements: Vec::new(), colliders: ColliderGrid::default(), creeks: &[], bridges: &[] };
     b.tavern_room();
+    (b.placements, b.colliders)
+}
+
+/// The tavern's room and the Crypt's rooms, for maps without a generated world.
+pub fn rooms() -> (Vec<Placement>, ColliderGrid) {
+    let mut b = Builder { placements: Vec::new(), colliders: ColliderGrid::default(), creeks: &[], bridges: &[] };
+    b.tavern_room();
+    b.crypt_rooms();
     (b.placements, b.colliders)
 }

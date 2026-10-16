@@ -1,6 +1,7 @@
 import { STEP_SOUNDS, type Surface } from "../feel/sounds";
 import type { WorldData } from "../protocol/WorldData";
 import { onBridge } from "../world/bridges";
+import { cryptRoom } from "../world/crypt";
 import { distToCreeks } from "../world/math";
 import { inRoom } from "../world/tavern";
 import type { SoundId } from "./ids";
@@ -17,11 +18,11 @@ export const STEP_RANGE = 20;
 const FIRST_STEP = 0.25;
 
 /** What the ground under a foot is made of. */
-export type SurfaceMap = Pick<WorldData, "tavern" | "bridges" | "creeks" | "wade_half_width">;
+export type SurfaceMap = Pick<WorldData, "tavern" | "crypt" | "bridges" | "creeks" | "wade_half_width">;
 
-/** What a foot lands on at (x, z): the tavern's boards, a bridge's stones, a creek's water, or grass. */
+/** What a foot lands on at (x, z): the tavern's (or the Crypt's) boards, a bridge's stones, a creek's water, or grass. */
 export function surfaceAt(map: SurfaceMap, x: number, z: number): Surface {
-  if (inRoom(map.tavern, x, z)) return "wood";
+  if (inRoom(map.tavern, x, z) || cryptRoom(map.crypt, x, z) !== null) return "wood";
   if (onBridge(map.bridges, x, z)) return "stone";
   if (distToCreeks(map.creeks, x, z) < map.wade_half_width) return "water";
   return "grass";
