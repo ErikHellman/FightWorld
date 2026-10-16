@@ -66,6 +66,12 @@ fn duration(secs: u64) -> String {
     format!("{n} {unit}{}", if n == 1 { "" } else { "s" })
 }
 
+/// A whole number of minutes, as "1 minute" or "12 minutes".
+fn minutes(m: f64) -> String {
+    let n = m.round();
+    format!("{n:.0} minute{}", if n == 1.0 { "" } else { "s" })
+}
+
 /// Splits a command into its name (without the slash, lowercased) and the rest.
 fn split(text: &str) -> (String, &str) {
     let text = text.trim_start_matches('/');
@@ -147,7 +153,7 @@ async fn run_inner(state: &AppState, account_id: i64, text: &str) -> Result<Vec<
         };
         return Ok(vec![
             format!("Last 24 hours: {} players, {} sessions.", s.players_day, s.sessions_day),
-            format!("Last 7 days: {} players, median session {:.0} minutes.", s.players_week, s.median_minutes_week),
+            format!("Last 7 days: {} players, median session {}.", s.players_week, minutes(s.median_minutes_week)),
             format!("Returning: {back}."),
         ]);
     }
@@ -233,6 +239,13 @@ mod tests {
         assert_eq!(duration(3600), "1 hour");
         assert_eq!(duration(3601), "2 hours");
         assert_eq!(duration(2 * 86_400), "2 days");
+    }
+
+    #[test]
+    fn median_minutes_are_whole_and_counted_right() {
+        assert_eq!(minutes(0.0), "0 minutes");
+        assert_eq!(minutes(1.2), "1 minute");
+        assert_eq!(minutes(12.6), "13 minutes");
     }
 
     #[test]
