@@ -41,6 +41,47 @@ pub struct Memory {
     sessions: HashMap<String, (i64, SystemTime)>,
     characters: HashMap<i64, Character>,
     progress: HashMap<i64, StoredProgress>,
+    /// account -> (until, `None` for good; reason)
+    bans: HashMap<i64, (Option<SystemTime>, String)>,
+    /// Oldest first: (reporter, target name, reason, when).
+    reports: Vec<(i64, String, String, SystemTime)>,
+    /// (account, started, seconds)
+    play: Vec<(i64, SystemTime, u32)>,
+}
+
+/// How the game is being played, for the admins.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct PlayStats {
+    /// Accounts that played in the last 24 hours.
+    pub players_day: u32,
+    pub sessions_day: u32,
+    /// Accounts that played in the last 7 days.
+    pub players_week: u32,
+    /// The median session of the last 7 days, in minutes.
+    pub median_minutes_week: f64,
+    /// Accounts whose first session was 1 to 8 days ago.
+    pub newcomers: u32,
+    /// How many of those played again a day or more after their first session.
+    pub returned: u32,
+}
+
+/// Why and for how long an account may not play.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Ban {
+    /// Seconds left; `None` for a ban without end.
+    pub seconds_left: Option<u64>,
+    pub reason: String,
+}
+
+/// A report one player made about another.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Report {
+    /// The reporter's character name, or their account's display name if they have none.
+    pub reporter: String,
+    pub target: String,
+    pub reason: String,
+    /// How long ago it was made.
+    pub seconds_ago: u64,
 }
 
 /// Accounts, sessions and characters. PostgreSQL in production; memory for tests and
@@ -424,6 +465,293 @@ impl Store {
                 .execute(pool)
                 .await?;
                 Ok(())
+            }
+        }
+    }
+
+    /// The provider and the provider's id of an account, e.g. `("github", "72444")`.
+    pub async fn identity(&self, account_id: i64) -> Result<Option<(String, String)>, StoreError> {
+        match self {
+            Store::Memory(memory) => Ok(memory
+                .lock()
+                .unwrap()
+                .accounts
+                .iter()
+                .find(|(account, _)| account.id == account_id)
+                .map(|(account, subject)| (account.provider.clone(), subject.clone()))),
+            Store::Postgres(pool) => Ok(sqlx::query_as("SELECT provider, subject FROM accounts WHERE id = $1")
+                .bind(account_id)
+                .fetch_optional(pool)
+                .await?),
+        }
+    }
+
+    /// The account whose character goes by this name, and the name as written.
+    pub async fn account_by_name(&self, name: &str) -> Result<Option<(i64, String)>, StoreError> {
+        let key = name_key(name);
+        match self {
+            Store::Memory(memory) => Ok(memory
+                .lock()
+                .unwrap()
+                .characters
+                .iter()
+                .find(|(_, c)| name_key(&c.name) == key)
+                .map(|(&id, c)| (id, c.name.clone()))),
+            Store::Postgres(pool) => Ok(sqlx::query_as("SELECT account_id, name FROM characters WHERE name_key = $1")
+                .bind(key)
+                .fetch_optional(pool)
+                .await?),
+        }
+    }
+
+    /// Bars an account from playing, for `seconds` or (with `None`) for good.
+    pub async fn ban(&self, account_id: i64, seconds: Option<u64>, reason: &str) -> Result<(), StoreError> {
+        match self {
+            Store::Memory(memory) => {
+                let until = seconds.map(|s| SystemTime::now() + Duration::from_secs(s));
+                memory.lock().unwrap().bans.insert(account_id, (until, reason.to_string()));
+            }
+            Store::Postgres(pool) => {
+                sqlx::query(
+                    "UPDATE accounts SET banned = true, ban_reason = $2, banned_until = \
+                     CASE WHEN $3::float8 IS NULL THEN NULL ELSE now() + make_interval(secs => $3::float8) END \
+                     WHERE id = $1",
+                )
+                .bind(account_id)
+                .bind(reason)
+                .bind(seconds.map(|s| s as f64))
+                .execute(pool)
+                .await?;
+            }
+        }
+        Ok(())
+    }
+
+    pub async fn unban(&self, account_id: i64) -> Result<(), StoreError> {
+        match self {
+            Store::Memory(memory) => {
+                memory.lock().unwrap().bans.remove(&account_id);
+            }
+            Store::Postgres(pool) => {
+                sqlx::query("UPDATE accounts SET banned = false, banned_until = NULL, ban_reason = NULL WHERE id = $1")
+                    .bind(account_id)
+                    .execute(pool)
+                    .await?;
+            }
+        }
+        Ok(())
+    }
+
+    /// The ban on an account, if one is in force.
+    pub async fn ban_of(&self, account_id: i64) -> Result<Option<Ban>, StoreError> {
+        match self {
+            Store::Memory(memory) => {
+                let memory = memory.lock().unwrap();
+                let Some((until, reason)) = memory.bans.get(&account_id) else { return Ok(None) };
+                let seconds_left = match until {
+                    None => None,
+                    Some(until) => match until.duration_since(SystemTime::now()) {
+                        Ok(left) => Some(left.as_secs()),
+                        Err(_) => return Ok(None),
+                    },
+                };
+                Ok(Some(Ban { seconds_left, reason: reason.clone() }))
+            }
+            Store::Postgres(pool) => {
+                let row: Option<(Option<String>, Option<f64>)> = sqlx::query_as(
+                    "SELECT ban_reason, EXTRACT(EPOCH FROM banned_until - now())::float8 FROM accounts \
+                     WHERE id = $1 AND banned AND (banned_until IS NULL OR banned_until > now())",
+                )
+                .bind(account_id)
+                .fetch_optional(pool)
+                .await?;
+                Ok(row.map(|(reason, left)| Ban {
+                    seconds_left: left.map(|s| s.max(0.0) as u64),
+                    reason: reason.unwrap_or_default(),
+                }))
+            }
+        }
+    }
+
+    /// Records what `reporter` says about the character named `target`.
+    pub async fn add_report(
+        &self,
+        reporter: i64,
+        target: Option<i64>,
+        target_name: &str,
+        reason: &str,
+    ) -> Result<(), StoreError> {
+        match self {
+            Store::Memory(memory) => {
+                let _ = target;
+                memory.lock().unwrap().reports.push((
+                    reporter,
+                    target_name.to_string(),
+                    reason.to_string(),
+                    SystemTime::now(),
+                ));
+            }
+            Store::Postgres(pool) => {
+                sqlx::query("INSERT INTO reports (reporter, target, target_name, reason) VALUES ($1, $2, $3, $4)")
+                    .bind(reporter)
+                    .bind(target)
+                    .bind(target_name)
+                    .bind(reason)
+                    .execute(pool)
+                    .await?;
+            }
+        }
+        Ok(())
+    }
+
+    /// The latest reports, newest first.
+    pub async fn recent_reports(&self, limit: u32) -> Result<Vec<Report>, StoreError> {
+        match self {
+            Store::Memory(memory) => {
+                let memory = memory.lock().unwrap();
+                let now = SystemTime::now();
+                Ok(memory
+                    .reports
+                    .iter()
+                    .rev()
+                    .take(limit as usize)
+                    .map(|(reporter, target, reason, at)| Report {
+                        reporter: memory
+                            .characters
+                            .get(reporter)
+                            .map(|c| c.name.clone())
+                            .or_else(|| {
+                                memory
+                                    .accounts
+                                    .iter()
+                                    .find(|(a, _)| a.id == *reporter)
+                                    .map(|(a, _)| a.display_name.clone())
+                            })
+                            .unwrap_or_default(),
+                        target: target.clone(),
+                        reason: reason.clone(),
+                        seconds_ago: now.duration_since(*at).map(|d| d.as_secs()).unwrap_or(0),
+                    })
+                    .collect())
+            }
+            Store::Postgres(pool) => {
+                let rows: Vec<(String, String, String, f64)> = sqlx::query_as(
+                    "SELECT coalesce(c.name, a.display_name), r.target_name, r.reason, \
+                     EXTRACT(EPOCH FROM now() - r.created_at)::float8 FROM reports r \
+                     JOIN accounts a ON a.id = r.reporter LEFT JOIN characters c ON c.account_id = r.reporter \
+                     ORDER BY r.id DESC LIMIT $1",
+                )
+                .bind(i64::from(limit))
+                .fetch_all(pool)
+                .await?;
+                Ok(rows
+                    .into_iter()
+                    .map(|(reporter, target, reason, ago)| Report {
+                        reporter,
+                        target,
+                        reason,
+                        seconds_ago: ago.max(0.0) as u64,
+                    })
+                    .collect())
+            }
+        }
+    }
+
+    /// Records that the account played for `seconds`, starting at `start_level`.
+    pub async fn record_play(&self, account_id: i64, seconds: u32, start_level: u32) -> Result<(), StoreError> {
+        match self {
+            Store::Memory(memory) => {
+                let started = SystemTime::now() - Duration::from_secs(u64::from(seconds));
+                memory.lock().unwrap().play.push((account_id, started, seconds));
+            }
+            Store::Postgres(pool) => {
+                sqlx::query(
+                    "INSERT INTO play_sessions (account_id, started_at, seconds, start_level) \
+                     VALUES ($1, now() - make_interval(secs => $2), $3, $4)",
+                )
+                .bind(account_id)
+                .bind(f64::from(seconds))
+                .bind(i32::try_from(seconds).unwrap_or(i32::MAX))
+                .bind(i32::try_from(start_level).unwrap_or(1))
+                .execute(pool)
+                .await?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Who played lately, for how long, and whether newcomers came back.
+    pub async fn play_stats(&self) -> Result<PlayStats, StoreError> {
+        const DAY: Duration = Duration::from_secs(86_400);
+        match self {
+            Store::Memory(memory) => {
+                let memory = memory.lock().unwrap();
+                let now = SystemTime::now();
+                let within = |at: SystemTime, span: Duration| now.duration_since(at).is_ok_and(|ago| ago <= span);
+                let day: Vec<_> = memory.play.iter().filter(|(_, at, _)| within(*at, DAY)).collect();
+                let week: Vec<_> = memory.play.iter().filter(|(_, at, _)| within(*at, 7 * DAY)).collect();
+                let distinct = |rows: &[&(i64, SystemTime, u32)]| {
+                    rows.iter().map(|(a, _, _)| *a).collect::<std::collections::BTreeSet<_>>().len() as u32
+                };
+                let mut minutes: Vec<f64> = week.iter().map(|(_, _, s)| f64::from(*s) / 60.0).collect();
+                minutes.sort_by(f64::total_cmp);
+                let median = match minutes.len() {
+                    0 => 0.0,
+                    n if n % 2 == 1 => minutes[n / 2],
+                    n => (minutes[n / 2 - 1] + minutes[n / 2]) / 2.0,
+                };
+                let mut firsts: HashMap<i64, SystemTime> = HashMap::new();
+                for (account, at, _) in &memory.play {
+                    let first = firsts.entry(*account).or_insert(*at);
+                    *first = (*first).min(*at);
+                }
+                let newcomers: Vec<_> =
+                    firsts.iter().filter(|(_, first)| within(**first, 8 * DAY) && !within(**first, DAY)).collect();
+                let returned = newcomers
+                    .iter()
+                    .filter(|(account, first)| {
+                        memory.play.iter().any(|(a, at, _)| a == *account && *at >= **first + DAY)
+                    })
+                    .count() as u32;
+                Ok(PlayStats {
+                    players_day: distinct(&day),
+                    sessions_day: day.len() as u32,
+                    players_week: distinct(&week),
+                    median_minutes_week: median,
+                    newcomers: newcomers.len() as u32,
+                    returned,
+                })
+            }
+            Store::Postgres(pool) => {
+                let (players_day, sessions_day, players_week, median): (i64, i64, i64, Option<f64>) = sqlx::query_as(
+                    "SELECT \
+                     count(DISTINCT account_id) FILTER (WHERE started_at > now() - interval '1 day'), \
+                     count(*) FILTER (WHERE started_at > now() - interval '1 day'), \
+                     count(DISTINCT account_id), \
+                     percentile_cont(0.5) WITHIN GROUP (ORDER BY seconds)::float8 / 60 \
+                     FROM play_sessions WHERE started_at > now() - interval '7 days'",
+                )
+                .fetch_one(pool)
+                .await?;
+                let (newcomers, returned): (i64, i64) = sqlx::query_as(
+                    "WITH firsts AS (SELECT account_id, min(started_at) AS first FROM play_sessions \
+                     GROUP BY account_id \
+                     HAVING min(started_at) BETWEEN now() - interval '8 days' AND now() - interval '1 day') \
+                     SELECT count(*), count(*) FILTER (WHERE EXISTS (SELECT 1 FROM play_sessions p \
+                     WHERE p.account_id = firsts.account_id AND p.started_at >= firsts.first + interval '1 day')) \
+                     FROM firsts",
+                )
+                .fetch_one(pool)
+                .await?;
+                let count = |n: i64| u32::try_from(n).unwrap_or(u32::MAX);
+                Ok(PlayStats {
+                    players_day: count(players_day),
+                    sessions_day: count(sessions_day),
+                    players_week: count(players_week),
+                    median_minutes_week: median.unwrap_or(0.0),
+                    newcomers: count(newcomers),
+                    returned: count(returned),
+                })
             }
         }
     }

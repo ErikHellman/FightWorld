@@ -126,6 +126,26 @@ Players sign in with Google or GitHub (or the dev login when `DEV_LOGIN=true`) a
 
 To offer Google or GitHub sign-in, see [Host a playtest](#host-a-playtest).
 
+## Moderation and new players
+
+Players under level 5 cannot hurt other players or be hurt by them, and players more than 10 levels apart cannot hurt each other; attacks and shots pass them by, and their nameplates read "safe". Monsters fight everyone. `PVP_MIN_LEVEL` and `PVP_MAX_LEVEL_GAP` change the numbers (`crates/game/src/pvp.rs`). A new character also gets a short "First steps" checklist, kept in the browser, until it reaches level 5 or the player hides it.
+
+Chat commands, listed in the game by `/help`:
+
+| Command | Who | What it does |
+|---|---|---|
+| `/report <name> <what happened>` | everyone | Stores a report for the admins |
+| `/block <name>`, `/unblock <name>`, `/blocked` | everyone | Hides a player's chat in this browser |
+| `/kick <name>` | admins | Removes the player as if they quit outside the tavern |
+| `/mute <name> [minutes]`, `/unmute <name>` | admins | Silences their chat (60 minutes by default) until the server restarts or the time is up |
+| `/ban <name> [hours] <reason>`, `/unban <name>` | admins | Keeps the account out, for good unless hours are given |
+| `/reports` | admins | The 10 latest reports |
+| `/stats` | admins | Players and sessions in the last day and week, median session length, and how many newcomers came back |
+
+Admins are named in `ADMINS` as comma-separated `provider:subject` pairs, for example `ADMINS=github:72444`. For GitHub the subject is the numeric user id (`https://api.github.com/users/<login>` shows it as `id`); for Google it is the account's `sub`; for the dev login it is the lowercased name. On Fly.io set it with `fly secrets set ADMINS=…`.
+
+The server also writes `telemetry` lines to its log (`fly logs`): `session_start` and `session_end` with the account, level and seconds played, `death` with the level and what killed the player, and `report` and `ban`. Sessions are also stored in the `play_sessions` table that `/stats` reads.
+
 The store tests also run against PostgreSQL when a database is given:
 
 ```bash
@@ -147,7 +167,7 @@ TEST_DATABASE_URL=postgres://postgres:test@localhost:5433/postgres cargo test -p
 | F (at the innkeeper) | X / □ (at the innkeeper) | Trade, or leave the game safely. On a pad the D-pad picks a ware, a bag cell or the leave button, A / ✕ buys, sells or leaves, B / ○ closes |
 | I | Y / △ | Inventory, which frees the mouse: click to wear or drink, right-click to drop. On a pad the D-pad picks a cell, A / ✕ wears or drinks, X / □ drops, B / ○ closes |
 | 1, 2 | D-pad ← / → | Drink a health or resource potion |
-| Enter | n/a | Chat with everyone: type, Enter sends, Esc cancels |
+| Enter | n/a | Chat with everyone: type, Enter sends, Esc cancels. `/help` lists the chat commands |
 | Tab | View / Share | Show or hide the leaderboard |
 | M | n/a | Minimap: small, large, hidden |
 | O | Menu / Options | Settings: volume (master, music, effects, ambience, interface), mute when the tab is hidden, screen shake, damage numbers. On a pad the D-pad picks a row, ← / → turns a volume, A / ✕ ticks a box, B / ○ closes |
@@ -204,7 +224,7 @@ With a server running with `DEV_LOGIN=true`, a crowd of scripted players joins a
 cargo run -p fightworld-server --example crowd -- --url http://localhost:8080 --bots 12
 ```
 
-They play every class in turn as `Crowd1`, `Crowd2`, …, fight whoever is nearest (you too), roll out of telegraphed heavy moves and, as Knights, block shots. `--near <name>` gathers them round that player instead of the plaza. New characters start at level 1, so the crowd uses each class's attack, first skill and dodge until it levels. Ctrl-C stops them; their characters stand for the 10-second reconnect grace, then fall.
+Start that server with `PVP_MIN_LEVEL=1`, or the level-1 bots cannot hurt each other (see [Moderation and new players](#moderation-and-new-players)). They play every class in turn as `Crowd1`, `Crowd2`, …, fight whoever is nearest (you too), roll out of telegraphed heavy moves and, as Knights, block shots. `--near <name>` gathers them round that player instead of the plaza. New characters start at level 1, so the crowd uses each class's attack, first skill and dodge until it levels. Ctrl-C stops them; their characters stand for the 10-second reconnect grace, then fall.
 
 Add `?stats` to the game's address (`http://localhost:8080/?stats`) for a corner readout: frames a second, the slowest and 95th-percentile frame of the last 5 seconds, frames over 50 ms since joining, and what the renderer draws. `fightworldStats()` in the browser console returns the same numbers.
 

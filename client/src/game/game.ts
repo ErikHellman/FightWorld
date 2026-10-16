@@ -54,6 +54,10 @@ import { SnapshotBuffer } from "./interpolation";
 import { forward, nextAim } from "./orbit";
 import { ActionPredictor, type SelfView, blowAt, slotOf } from "./actions";
 import { EventDelay, playsNow } from "./eventDelay";
+import { mayFight, shelterNotice } from "./pvp";
+import type { PvpRules } from "../protocol/PvpRules";
+import { BlockList, localCommand } from "../ui/blockList";
+import { FIRST_STEPS_UNTIL_LEVEL, FirstSteps, type StepId, createFirstStepsPanel, gained } from "../ui/firstSteps";
 import { type MoveEnv, type Press, Predictor, SLOT_DODGE, type Vec2, moveDef, moveEnvFromWorld } from "./prediction";
 
 const INTERP_DELAY_MS = 100;
@@ -92,7 +96,11 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, sound: Soun
   const shop = createShopPanel(hudRoot, (msg) => conn.send(msg), icons);
   const chat = createChat(
     hudRoot,
-    (text) => conn.send({ type: "Chat", text }),
+    (text) => {
+      const answer = localCommand(text, blocks, entities.get(myId)?.info.name ?? null);
+      if (answer) for (const line of answer) chat.notice(line);
+      else conn.send({ type: "Chat", text });
+    },
     () => {
       if (stopped) return;
       input.typing = false;
@@ -104,6 +112,21 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, sound: Soun
   let minimap: Minimap | null = null;
   const log = createWorldLog(hudRoot);
   const store = browserStore();
+  const blocks = new BlockList(store);
+  /** Who may fight whom among players; told in Welcome. */
+  let pvp: PvpRules = { min_level: 1, max_gap: Number.MAX_SAFE_INTEGER };
+  /** The newcomer's checklist, for characters still learning. */
+  let firstSteps: ReturnType<typeof createFirstStepsPanel> | null = null;
+  const takeStep = (id: StepId) => firstSteps?.take(id);
+  /** Marks the players the viewer cannot fight at their levels. */
+  const markSheltered = () => {
+    const mine = entities.get(myId)?.info.level;
+    if (mine === undefined) return;
+    for (const [id, entity] of entities) {
+      if (id === myId || entity.info.body.type !== "Player") continue;
+      overlay.setSheltered(id, !mayFight(pvp, mine, entity.info.level));
+    }
+  };
   let settings: Settings = loadSettings(store, window.matchMedia("(prefers-reduced-motion: reduce)").matches);
   const settingsPanel = createSettingsPanel(hudRoot, settings, (next) => {
     const ticked = next.shake !== settings.shake || next.allNumbers !== settings.allNumbers || next.muteHidden !== settings.muteHidden;
@@ -145,6 +168,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, sound: Soun
     settingsButton.remove();
     statsOverlay?.dispose();
     chat.dispose();
+    firstSteps?.dispose();
     board.dispose();
     minimap?.dispose();
     icons.dispose();
@@ -439,6 +463,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, sound: Soun
         // Snapshots carry the dead flag, and the world log tells who fell to whom; this is only the sound.
         combatSound?.died(event.id, kindOf(event.id));
         if (event.id === myId) lossesDue = true;
+        if (event.killer === myId && kindOf(event.id)) takeStep("slay");
         break;
       case "Respawned":
         // The snapshot that shows them alive again plays the rising.
@@ -476,6 +501,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, sound: Soun
         actions = new ActionPredictor(msg.kit);
         maxResource = msg.max_resource;
         items = msg.items;
+        pvp = msg.pvp;
         break;
       case "World":
         env = moveEnvFromWorld(msg.world);
@@ -503,7 +529,11 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, sound: Soun
         sky = { seconds: msg.seconds, raining: msg.raining, heardAt: performance.now() };
         dayClock?.sync(sky.seconds, sky.heardAt);
         break;
+      case "Notice":
+        chat.notice(msg.text);
+        break;
       case "Chat":
+        if (blocks.has(msg.from)) break;
         chat.add(msg.from, msg.text);
         if (msg.from !== entities.get(myId)?.info.name) sound.play("ui.chat");
         break;
@@ -530,15 +560,30 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, sound: Soun
           x: 0,
           z: 0,
         });
-        if (info.id === myId) renderPanel();
+        if (info.id === myId) {
+          renderPanel();
+          const told = shelterNotice(pvp, info.level, null);
+          if (told) chat.notice(told);
+          if (!firstSteps && info.level < FIRST_STEPS_UNTIL_LEVEL) {
+            firstSteps = createFirstStepsPanel(hudRoot, new FirstSteps(store, info.name));
+          }
+        }
+        markSheltered();
         break;
       }
       case "Changed": {
         const entity = entities.get(msg.info.id);
         if (!entity || !world) break;
         const before = heldFor(entity.info);
+        const levelBefore = entity.info.level;
         entity.info = msg.info;
         overlay.rename(msg.info.id, plateName(msg.info.name, msg.info.level));
+        if (msg.info.id === myId && msg.info.level !== levelBefore) {
+          const told = shelterNotice(pvp, msg.info.level, levelBefore);
+          if (told) chat.notice(told);
+          if (msg.info.level >= 2) takeStep("level");
+        }
+        markSheltered();
         const after = heldFor(msg.info);
         // Only new gear in hand needs a fresh view (it picks up where the old one stood);
         // rebuilding for a level-up would replay the death animation and drop action animations.
@@ -552,6 +597,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, sound: Soun
       case "Inventory":
         for (const id of inventorySounds(inventory, msg.inventory, items, { bags: panel.open, shop: shop.open, died: lossesDue })) sound.play(id);
         lossesDue = false;
+        if (inventory && !indoors && gained(inventory, msg.inventory)) takeStep("loot");
         hud?.setInventory(msg.inventory, items);
         inventory = msg.inventory;
         renderPanel();
@@ -691,6 +737,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, sound: Soun
     const inside = tavern !== null && inRoom(tavern, p.x, p.z);
     if (inside !== indoors) {
       indoors = inside;
+      if (inside) takeStep("tavern");
       // Walking out with the shop open closes it and hands the mouse back, as F does.
       if (!inside && shop.open) closeMenus();
       // The camera turns, so a key still held would walk back through the door.
@@ -706,6 +753,7 @@ export function startGame(canvas: HTMLCanvasElement, assets: Assets, sound: Soun
     if (!dead) me.view.object.rotation.y = Math.atan2(aim.x, aim.z);
     const meMoving = !dead && predictor.speedFactor > 0 && (move.x !== 0 || move.z !== 0);
     me.view.setMoving(meMoving);
+    if (meMoving) takeStep("move");
     world.follow(p.x, p.z, shake.update(frameDt, now / 1000));
     sound.listen(p.x, p.z, world.yaw);
     const menuOpen = panel.open || shop.open || settingsPanel.open || chat.typing;

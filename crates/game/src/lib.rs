@@ -16,6 +16,7 @@ pub mod monsters;
 pub mod movement;
 pub mod noise;
 pub mod progress;
+pub mod pvp;
 pub mod rng;
 pub mod tavern;
 pub mod terrain;

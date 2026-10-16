@@ -51,6 +51,11 @@ export class Overlay {
     plate.fill.style.width = `${Math.max(0, Math.min(1, hpFraction)) * 100}%`;
   }
 
+  /** Marks a player the viewer cannot fight, nor be hurt by. */
+  setSheltered(id: number, sheltered: boolean): void {
+    this.plates.get(id)?.root.classList.toggle("sheltered", sheltered);
+  }
+
   rename(id: number, name: string): void {
     const label = this.plates.get(id)?.root.querySelector("span");
     if (label) label.textContent = name;

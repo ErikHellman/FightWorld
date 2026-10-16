@@ -10,7 +10,8 @@ use fightworld_game::monsters::defs::{LootTier, monster};
 use fightworld_game::movement::{PLAYER_SPEED, TICK_DT, TICK_RATE};
 use fightworld_game::world::{MoveInput, Order, Progress, World, name_key};
 use fightworld_protocol::{
-    Body, Character, EntityId, Event, ItemInfo, LeaderboardEntry, LogEntry, LogName, LogNameKind, ServerMsg, encode,
+    Body, Character, EntityId, Event, ItemInfo, LeaderboardEntry, LogEntry, LogName, LogNameKind, PvpRules, ServerMsg,
+    encode,
 };
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::MissedTickBehavior;
@@ -55,6 +56,11 @@ pub enum Command {
         reason: &'static str,
         forfeit: bool,
     },
+    /// Silences the account's chat for `seconds`; 0 lets it speak again.
+    Mute {
+        account_id: i64,
+        seconds: u32,
+    },
     /// Saves everyone now and answers once the saves are written.
     SaveAll {
         reply: oneshot::Sender<()>,
@@ -73,6 +79,8 @@ pub struct GameOptions {
     pub linger_seconds: f32,
     /// The stored characters the leaderboard starts from, by account.
     pub standings: Vec<(i64, LeaderboardEntry)>,
+    /// Who may fight whom among players.
+    pub pvp: PvpRules,
 }
 
 /// Capacity of each client's outgoing queue.
@@ -151,6 +159,8 @@ struct Game {
     board: Board,
     /// The leaderboard everyone was last told of.
     board_sent: Vec<LeaderboardEntry>,
+    /// Accounts whose chat is silenced, until the tick given. Kept across rejoins.
+    mutes: HashMap<i64, u32>,
 }
 
 /// Starts the task that owns the world. Dropping every sender stops it.
@@ -179,6 +189,7 @@ impl Game {
         let mut world = World::new(map);
         world.set_spawning(options.monsters);
         world.set_linger(options.linger_seconds);
+        world.set_pvp(options.pvp);
         let mut board = Board::default();
         for (account_id, entry) in &options.standings {
             board.upsert(*account_id, LeaderboardEntry { online: false, ..entry.clone() });
@@ -196,6 +207,7 @@ impl Game {
             raining: false,
             board,
             board_sent,
+            mutes: HashMap::new(),
         }
     }
 
@@ -234,7 +246,17 @@ impl Game {
                 }
             }
             Command::Chat { conn, text } => {
+                let now = self.world.tick_count();
                 if let Some(id) = self.playing(conn)
+                    && let Some(account_id) = self.clients.get(&id).map(|c| c.account_id)
+                    && let Some(&until) = self.mutes.get(&account_id)
+                    && until > now
+                {
+                    let minutes = (until - now).div_ceil(60 * TICK_RATE);
+                    let text =
+                        format!("You are muted for {minutes} more minute{}.", if minutes == 1 { "" } else { "s" });
+                    self.send_to(id, &ServerMsg::Notice { text });
+                } else if let Some(id) = self.playing(conn)
                     && let Some(client) = self.clients.get_mut(&id)
                     && let Some(text) = clean_message(&text)
                     // Whoever talks too fast is not told; what they said is simply not passed on.
@@ -245,6 +267,18 @@ impl Game {
                 }
             }
             Command::Kick { account_id, reason, forfeit } => self.kick(account_id, reason, forfeit),
+            Command::Mute { account_id, seconds } => {
+                if seconds == 0 {
+                    self.mutes.remove(&account_id);
+                } else {
+                    let until = self.world.tick_count().saturating_add(seconds.saturating_mul(TICK_RATE));
+                    self.mutes.insert(account_id, until);
+                    if let Some(id) = self.character_of(account_id) {
+                        let text = "A moderator muted you.".to_string();
+                        self.send_to(id, &ServerMsg::Notice { text });
+                    }
+                }
+            }
             Command::SaveAll { reply } => {
                 for id in self.clients.keys().copied().collect::<Vec<_>>() {
                     self.save(id);
@@ -323,6 +357,7 @@ impl Game {
             max_resource: MAX_RESOURCE,
             kit: World::kit_info(character.appearance.class),
             items: self.items.clone(),
+            pvp: self.world.pvp(),
         };
         let board = ServerMsg::Leaderboard { entries: self.board.top(BOARD_SIZE) };
         let mut messages = vec![encode(&welcome), self.world_msg.clone(), encode(&self.sky()), encode(&board)];
@@ -418,6 +453,19 @@ impl Game {
                 _ => None,
             })
             .collect();
+        for event in &events {
+            if let Event::Died { id, killer } = event
+                && let Some(client) = self.clients.get(id)
+            {
+                let level = self.world.standing(*id).map_or(0, |(level, _, _)| level);
+                let by = match killer.and_then(|k| self.world.info(k)) {
+                    Some(info) if matches!(info.body, Body::Player { .. }) => "player".to_string(),
+                    Some(info) => info.name,
+                    None => "nothing".to_string(),
+                };
+                tracing::info!(target: "telemetry", event = "death", account = client.account_id, level, by = by.as_str());
+            }
+        }
         if !events.is_empty() {
             self.broadcast(&ServerMsg::Events { events });
         }
@@ -498,6 +546,7 @@ impl Game {
             self.broadcast(&self.sky());
         }
         self.recent.retain(|_, (_, _, left)| now.wrapping_sub(*left) < SAVE_EVERY_TICKS);
+        self.mutes.retain(|_, until| *until > now);
         for id in deaths {
             self.save(id);
         }
@@ -612,7 +661,12 @@ mod tests {
         let (saves, _) = mpsc::channel(64);
         Game::new(
             WorldMap::empty(WORLD_RADIUS),
-            &GameOptions { monsters: false, linger_seconds: 0.5, standings: Vec::new() },
+            &GameOptions {
+                monsters: false,
+                linger_seconds: 0.5,
+                standings: Vec::new(),
+                pvp: fightworld_game::pvp::OPEN,
+            },
             saves,
         )
     }
@@ -807,7 +861,7 @@ mod tests {
         let standings = vec![(7, old("Old Hand", 9)), (1, old("Ada", 4))];
         Game::new(
             WorldMap::empty(WORLD_RADIUS),
-            &GameOptions { monsters: false, linger_seconds: 0.5, standings },
+            &GameOptions { monsters: false, linger_seconds: 0.5, standings, pvp: fightworld_game::pvp::OPEN },
             saves,
         )
     }

@@ -12,7 +12,7 @@ mod spawner;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use fightworld_protocol::{
-    Action, Appearance, ClassId, EntityId, EntityInfo, EntityState, Event, MonsterKind, SelfState, SkillInfo,
+    Action, Appearance, ClassId, EntityId, EntityInfo, EntityState, Event, MonsterKind, PvpRules, SelfState, SkillInfo,
 };
 
 use crate::clock::{Clock, START_SECONDS};
@@ -160,6 +160,8 @@ pub struct World {
     departed: Vec<EntityId>,
     /// How long disconnected characters stay.
     linger_seconds: f32,
+    /// Who may fight whom among players.
+    pvp: PvpRules,
 }
 
 impl World {
@@ -189,6 +191,7 @@ impl World {
             dirty: BTreeSet::new(),
             departed: Vec::new(),
             linger_seconds: LINGER_SECONDS,
+            pvp: crate::pvp::OPEN,
         }
     }
 
@@ -203,6 +206,27 @@ impl World {
     /// Lets the world fill itself with monsters. Off by default.
     pub fn set_spawning(&mut self, on: bool) {
         self.spawning = on;
+    }
+
+    /// Who may fight whom among players. Everyone, by default.
+    pub fn set_pvp(&mut self, rules: PvpRules) {
+        self.pvp = rules;
+    }
+
+    pub fn pvp(&self) -> PvpRules {
+        self.pvp
+    }
+
+    /// Whether `target` is out of `attacker`'s reach under the PvP rules: both are players
+    /// whose levels the rules keep apart. Monsters, and whatever monsters hit, are never spared.
+    pub(super) fn spares(&self, attacker: EntityId, target: EntityId) -> bool {
+        if !(self.pilots.contains_key(&attacker) && self.pilots.contains_key(&target)) {
+            return false;
+        }
+        match (self.fighters.get(&attacker), self.fighters.get(&target)) {
+            (Some(a), Some(b)) => !crate::pvp::may_fight(self.pvp, a.level, b.level),
+            _ => false,
+        }
     }
 
     pub fn clock(&self) -> Clock {

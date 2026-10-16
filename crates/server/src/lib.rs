@@ -16,6 +16,7 @@ pub mod api;
 pub mod auth;
 pub mod config;
 pub mod game_loop;
+pub mod moderation;
 pub mod oauth;
 pub mod progress;
 pub mod saver;
@@ -33,6 +34,8 @@ pub struct AppState {
     pub store: Store,
     pub dev_login: bool,
     pub providers: Arc<Vec<Provider>>,
+    /// Accounts that may moderate, as `provider:subject`.
+    pub admins: Arc<Vec<String>>,
     pub public_url: String,
     /// Cookies get the `Secure` attribute when the site is served over HTTPS.
     pub secure_cookies: bool,
@@ -74,8 +77,12 @@ pub async fn build(config: Config) -> Result<App, String> {
             (r.account_id, entry)
         })
         .collect();
-    let options =
-        GameOptions { monsters: config.world_seed.is_some(), linger_seconds: config.linger_seconds, standings };
+    let options = GameOptions {
+        monsters: config.world_seed.is_some(),
+        linger_seconds: config.linger_seconds,
+        standings,
+        pvp: config.pvp,
+    };
     let game = game_loop::spawn_game(map, options, saver::spawn_saver(store.clone()));
     let http = reqwest::Client::builder().build().map_err(|error| format!("http client: {error}"))?;
     let state = AppState {
@@ -83,6 +90,7 @@ pub async fn build(config: Config) -> Result<App, String> {
         store,
         dev_login: config.dev_login,
         providers: Arc::new(config.providers),
+        admins: Arc::new(config.admins),
         secure_cookies: config.public_url.starts_with("https://"),
         public_url: config.public_url,
         http,

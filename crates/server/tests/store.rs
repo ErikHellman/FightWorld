@@ -175,3 +175,51 @@ async fn the_highest_characters_are_listed_best_first() {
         assert!(store.top_characters(0).await.unwrap().is_empty());
     }
 }
+
+#[tokio::test]
+async fn bans_keep_an_account_out_until_lifted_or_over() {
+    for store in stores().await {
+        let account = store.upsert_account("dev", &unique("sub"), "Dee").await.unwrap();
+        assert_eq!(store.ban_of(account.id).await.unwrap(), None);
+        store.ban(account.id, None, "cheating").await.unwrap();
+        let ban = store.ban_of(account.id).await.unwrap().expect("banned");
+        assert_eq!((ban.seconds_left, ban.reason.as_str()), (None, "cheating"));
+        store.ban(account.id, Some(3600), "").await.unwrap();
+        let left = store.ban_of(account.id).await.unwrap().expect("banned").seconds_left.expect("for a while");
+        assert!((3590..=3600).contains(&left), "{left}");
+        store.unban(account.id).await.unwrap();
+        assert_eq!(store.ban_of(account.id).await.unwrap(), None);
+    }
+}
+
+#[tokio::test]
+async fn reports_name_both_sides_newest_first() {
+    for store in stores().await {
+        let reporter = store.upsert_account("dev", &unique("sub"), "Eve").await.unwrap();
+        let target = store.upsert_account("dev", &unique("sub"), "Fin").await.unwrap();
+        let (eve, fin) = (unique("Eve"), unique("Fin"));
+        store.save_character(reporter.id, &character(&eve)).await.unwrap();
+        store.save_character(target.id, &character(&fin)).await.unwrap();
+        assert_eq!(store.account_by_name(&fin.to_uppercase()).await.unwrap(), Some((target.id, fin.clone())));
+        store.add_report(reporter.id, Some(target.id), &fin, "first").await.unwrap();
+        store.add_report(reporter.id, Some(target.id), &fin, "second").await.unwrap();
+        let reports = store.recent_reports(2).await.unwrap();
+        assert_eq!(reports.iter().map(|r| r.reason.as_str()).collect::<Vec<_>>(), vec!["second", "first"]);
+        assert_eq!((reports[0].reporter.as_str(), reports[0].target.as_str()), (eve.as_str(), fin.as_str()));
+    }
+}
+
+#[tokio::test]
+async fn play_is_counted_for_the_stats() {
+    for store in stores().await {
+        let before = store.play_stats().await.unwrap();
+        let account = store.upsert_account("dev", &unique("sub"), "Gus").await.unwrap();
+        store.record_play(account.id, 600, 1).await.unwrap();
+        store.record_play(account.id, 1200, 2).await.unwrap();
+        let after = store.play_stats().await.unwrap();
+        assert_eq!(after.sessions_day, before.sessions_day + 2);
+        assert_eq!(after.players_day, before.players_day + 1);
+        assert!(after.median_minutes_week > 0.0);
+        assert_eq!(store.identity(account.id).await.unwrap().map(|(p, _)| p), Some("dev".to_string()));
+    }
+}

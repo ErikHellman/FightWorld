@@ -79,7 +79,11 @@ impl World {
 
     /// Living, damageable fighters other than `owner` that satisfy `reach`.
     fn targets(&self, owner: EntityId, reach: impl Fn(&Fighter) -> bool) -> Vec<EntityId> {
-        self.fighters.iter().filter(|(id, f)| **id != owner && f.targetable() && reach(f)).map(|(&id, _)| id).collect()
+        self.fighters
+            .iter()
+            .filter(|(id, f)| **id != owner && f.targetable() && reach(f) && !self.spares(owner, **id))
+            .map(|(&id, _)| id)
+            .collect()
     }
 
     pub(super) fn apply(&mut self, job: Job) {
@@ -336,7 +340,7 @@ impl World {
             let mut crossed: Vec<(f32, EntityId, f32, f32)> = self
                 .fighters
                 .iter()
-                .filter(|(id, f)| **id != owner && f.targetable() && !already.contains(id))
+                .filter(|(id, f)| **id != owner && f.targetable() && !already.contains(id) && !self.spares(owner, **id))
                 .filter(|(_, f)| dist_to_segment(f.x, f.z, ax, az, bx, bz) <= shot.radius + f.radius)
                 .map(|(&id, f)| ((f.x - ax).hypot(f.z - az), id, f.x, f.z))
                 .collect();
@@ -398,7 +402,12 @@ impl World {
                     let target = self
                         .fighters
                         .iter()
-                        .filter(|(fid, f)| **fid != owner && f.targetable() && !f.statuses.has(StatusKind::Stealth))
+                        .filter(|(fid, f)| {
+                            **fid != owner
+                                && f.targetable()
+                                && !f.statuses.has(StatusKind::Stealth)
+                                && !self.spares(owner, **fid)
+                        })
                         .map(|(_, f)| ((f.x - x).hypot(f.z - z), f.x, f.z))
                         .filter(|(distance, _, _)| *distance <= TURRET_RANGE)
                         .min_by(|a, b| a.0.total_cmp(&b.0));
