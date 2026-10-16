@@ -28,6 +28,8 @@ export interface Dot {
   x: number;
   z: number;
   monster: boolean;
+  /** A member of the viewer's party. */
+  ally?: boolean;
 }
 
 export interface Minimap {
@@ -139,9 +141,9 @@ export function createMinimap(root: HTMLElement, world: WorldData): Minimap {
       for (const dot of dots) {
         if (inRoom(world.tavern, dot.x, dot.z)) continue;
         const p = toMap(dot.x, dot.z, extent, size);
-        c.fillStyle = dot.monster ? "#e5484d" : "#ffffff";
+        c.fillStyle = dot.monster ? "#e5484d" : dot.ally ? "#7ee081" : "#ffffff";
         c.beginPath();
-        c.arc(p.x, p.y, dot.monster ? 2 : 3, 0, Math.PI * 2);
+        c.arc(p.x, p.y, dot.monster ? 2 : dot.ally ? 3.5 : 3, 0, Math.PI * 2);
         c.fill();
       }
       const me = toMap(x, z, extent, size);

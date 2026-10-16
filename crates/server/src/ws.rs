@@ -101,12 +101,25 @@ async fn handle_socket(socket: WebSocket, state: AppState, account_id: i64, char
         if let ClientMsg::Chat { text } = &msg
             && text.trim_start().starts_with('/')
         {
-            if last_command.is_none_or(|at| at.elapsed() >= COMMAND_GAP) {
+            // Party chat is talk, paced by the game's chat budget, not by the command gap.
+            let talk = text.trim_start().to_lowercase().starts_with("/p ");
+            if !talk && last_command.is_some_and(|at| at.elapsed() < COMMAND_GAP) {
+                continue;
+            }
+            if !talk {
                 last_command = Some(Instant::now());
-                let lines = moderation::run(&state, account_id, text.trim()).await;
-                if let Some(out) = notices.upgrade() {
-                    for text in lines {
-                        let _ = out.try_send(encode(&ServerMsg::Notice { text }));
+            }
+            match moderation::run(&state, account_id, text.trim()).await {
+                Some(lines) => {
+                    if let Some(out) = notices.upgrade() {
+                        for text in lines {
+                            let _ = out.try_send(encode(&ServerMsg::Notice { text }));
+                        }
+                    }
+                }
+                None => {
+                    if state.game.send(Command::Slash { conn, text: text.trim().to_string() }).await.is_err() {
+                        break;
                     }
                 }
             }

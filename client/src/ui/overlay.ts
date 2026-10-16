@@ -51,6 +51,11 @@ export class Overlay {
     plate.fill.style.width = `${Math.max(0, Math.min(1, hpFraction)) * 100}%`;
   }
 
+  /** Marks a member of the viewer's party. */
+  setAlly(id: number, ally: boolean): void {
+    this.plates.get(id)?.root.classList.toggle("ally", ally);
+  }
+
   /** Marks a player the viewer cannot fight, nor be hurt by. */
   setSheltered(id: number, sheltered: boolean): void {
     this.plates.get(id)?.root.classList.toggle("sheltered", sheltered);

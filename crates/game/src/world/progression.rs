@@ -7,6 +7,7 @@ use fightworld_protocol::{Body, EntityId, EntityInfo, Event};
 use super::World;
 use crate::combat::defs::{MAX_RESOURCE, RESOURCE_REGEN};
 use crate::movement::TICK_DT;
+use crate::party::PARTY_XP_RANGE;
 use crate::progress::{COMBAT_MEMORY, gain_xp, monster_xp_base, player_max_hp, player_power, player_xp_base, xp_share};
 
 /// Who has hurt a fighter lately, and how much.
@@ -46,11 +47,35 @@ impl World {
             Some(brain) => monster_xp_base(brain.def.loot, v.level),
             None => player_xp_base(v.level),
         };
-        let victim_level = v.level;
+        let (victim_level, vx, vz) = (v.level, v.x, v.z);
         let total: f32 = log.by.values().sum();
         for (&player, &dealt) in &log.by {
             let Some(own_level) = self.fighters.get(&player).map(|f| f.level) else { continue };
-            self.grant_xp(player, xp_share(base, dealt, total, victim_level, own_level));
+            let share = xp_share(base, dealt, total, victim_level, own_level);
+            // A party pools what its members earn and splits it among those close by, so a healer
+            // or a tank earns as much as whoever landed the blows, and nobody earns more than alone.
+            let mates: Vec<EntityId> = match self.party_of(player) {
+                Some(party) => self
+                    .parties
+                    .iter()
+                    .filter(|&(&id, &p)| {
+                        p == party
+                            && (id == player
+                                || self
+                                    .fighters
+                                    .get(&id)
+                                    .is_some_and(|f| f.alive() && (f.x - vx).hypot(f.z - vz) <= PARTY_XP_RANGE))
+                    })
+                    .map(|(&id, _)| id)
+                    .collect(),
+                None => vec![player],
+            };
+            let each = share / mates.len() as u32;
+            let extra = share % mates.len() as u32;
+            for mate in mates {
+                // The remainder stays with whoever earned it.
+                self.grant_xp(mate, each + if mate == player { extra } else { 0 });
+            }
         }
     }
 

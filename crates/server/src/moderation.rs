@@ -14,6 +14,8 @@ const REPORTS_SHOWN: u32 = 10;
 const MAX_MUTE_MINUTES: u32 = 7 * 24 * 60;
 
 const PLAYER_HELP: &[&str] = &[
+    "/invite <name>: ask a player into your party (up to 4). /accept or /decline an invitation.",
+    "/p <message>: talk to your party. /party: who is in it. /leave: leave it.",
     "/report <name> <what happened>: tell the moderators about a player.",
     "/block <name>, /unblock <name>, /blocked: hide a player's chat on this device.",
 ];
@@ -86,12 +88,19 @@ fn store_failed(error: StoreError) -> Vec<String> {
     vec!["Something went wrong on the server. Try again later.".into()]
 }
 
-/// Carries out a chat command from `account_id` and returns what to tell them.
-pub async fn run(state: &AppState, account_id: i64, text: &str) -> Vec<String> {
-    match run_inner(state, account_id, text).await {
+/// Commands the game itself answers (parties).
+const GAME_COMMANDS: &[&str] = &["invite", "accept", "decline", "leave", "party", "p"];
+
+/// Carries out a chat command from `account_id` and returns what to tell them; `None` when the
+/// command is the game's to answer.
+pub async fn run(state: &AppState, account_id: i64, text: &str) -> Option<Vec<String>> {
+    if GAME_COMMANDS.contains(&split(text).0.as_str()) {
+        return None;
+    }
+    Some(match run_inner(state, account_id, text).await {
         Ok(lines) => lines,
         Err(error) => store_failed(error),
-    }
+    })
 }
 
 async fn run_inner(state: &AppState, account_id: i64, text: &str) -> Result<Vec<String>, StoreError> {

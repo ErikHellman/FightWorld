@@ -162,6 +162,8 @@ pub struct World {
     linger_seconds: f32,
     /// Who may fight whom among players.
     pvp: PvpRules,
+    /// The party each grouped player belongs to. Party members cannot hurt each other and share XP.
+    parties: BTreeMap<EntityId, u32>,
 }
 
 impl World {
@@ -192,6 +194,7 @@ impl World {
             departed: Vec::new(),
             linger_seconds: LINGER_SECONDS,
             pvp: crate::pvp::OPEN,
+            parties: BTreeMap::new(),
         }
     }
 
@@ -217,11 +220,35 @@ impl World {
         self.pvp
     }
 
-    /// Whether `target` is out of `attacker`'s reach under the PvP rules: both are players
-    /// whose levels the rules keep apart. Monsters, and whatever monsters hit, are never spared.
+    /// Puts a player in a party, or (with `None`) takes them out of one.
+    pub fn set_party(&mut self, id: EntityId, party: Option<u32>) {
+        match party {
+            Some(party) if self.pilots.contains_key(&id) => {
+                self.parties.insert(id, party);
+            }
+            _ => {
+                self.parties.remove(&id);
+            }
+        }
+    }
+
+    pub fn party_of(&self, id: EntityId) -> Option<u32> {
+        self.parties.get(&id).copied()
+    }
+
+    /// Whether two players are in the same party.
+    pub fn allies(&self, a: EntityId, b: EntityId) -> bool {
+        a != b && self.party_of(a).is_some_and(|p| self.party_of(b) == Some(p))
+    }
+
+    /// Whether `target` is out of `attacker`'s reach: both are players, and they are in one party
+    /// or the PvP rules keep their levels apart. Monsters, and whatever monsters hit, are never spared.
     pub(super) fn spares(&self, attacker: EntityId, target: EntityId) -> bool {
         if !(self.pilots.contains_key(&attacker) && self.pilots.contains_key(&target)) {
             return false;
+        }
+        if self.allies(attacker, target) {
+            return true;
         }
         match (self.fighters.get(&attacker), self.fighters.get(&target)) {
             (Some(a), Some(b)) => !crate::pvp::may_fight(self.pvp, a.level, b.level),
@@ -264,6 +291,7 @@ impl World {
             d.owner != id
         });
         self.fighters.remove(&id);
+        self.parties.remove(&id);
         self.dirty.remove(&id);
         self.changed.remove(&id);
         true

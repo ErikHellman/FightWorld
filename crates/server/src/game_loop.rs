@@ -8,6 +8,7 @@ use fightworld_game::leaderboard::{BOARD_SIZE, Board};
 use fightworld_game::map::WorldMap;
 use fightworld_game::monsters::defs::{LootTier, monster};
 use fightworld_game::movement::{PLAYER_SPEED, TICK_DT, TICK_RATE};
+use fightworld_game::party::{INVITE_SECONDS, PARTY_SIZE};
 use fightworld_game::world::{MoveInput, Order, Progress, World, name_key};
 use fightworld_protocol::{
     Body, Character, EntityId, Event, ItemInfo, LeaderboardEntry, LogEntry, LogName, LogNameKind, PvpRules, ServerMsg,
@@ -55,6 +56,11 @@ pub enum Command {
         account_id: i64,
         reason: &'static str,
         forfeit: bool,
+    },
+    /// A chat command the game answers: the party commands.
+    Slash {
+        conn: u64,
+        text: String,
     },
     /// Silences the account's chat for `seconds`; 0 lets it speak again.
     Mute {
@@ -161,6 +167,16 @@ struct Game {
     board_sent: Vec<LeaderboardEntry>,
     /// Accounts whose chat is silenced, until the tick given. Kept across rejoins.
     mutes: HashMap<i64, u32>,
+    /// Parties by number.
+    parties: HashMap<u32, Party>,
+    next_party: u32,
+    /// Open invitations, by the invited player: who asked, and the tick it lapses.
+    invites: HashMap<EntityId, (EntityId, u32)>,
+}
+
+/// Players who fight together. The first member leads.
+struct Party {
+    members: Vec<EntityId>,
 }
 
 /// Starts the task that owns the world. Dropping every sender stops it.
@@ -208,6 +224,9 @@ impl Game {
             board,
             board_sent,
             mutes: HashMap::new(),
+            parties: HashMap::new(),
+            next_party: 1,
+            invites: HashMap::new(),
         }
     }
 
@@ -267,6 +286,11 @@ impl Game {
                 }
             }
             Command::Kick { account_id, reason, forfeit } => self.kick(account_id, reason, forfeit),
+            Command::Slash { conn, text } => {
+                if let Some(id) = self.playing(conn) {
+                    self.slash(id, &text);
+                }
+            }
             Command::Mute { account_id, seconds } => {
                 if seconds == 0 {
                     self.mutes.remove(&account_id);
@@ -372,6 +396,9 @@ impl Game {
         if !self.log.is_empty() {
             messages.push(encode(&ServerMsg::Log { entries: self.log.iter().cloned().collect() }));
         }
+        if let Some(party) = self.party_id(id).and_then(|p| self.parties.get(&p)) {
+            messages.push(encode(&ServerMsg::Party { leader: party.members[0], members: party.members.clone() }));
+        }
         if let Some(out) = self.clients.get(&id).and_then(|c| c.out.as_ref()) {
             for message in messages {
                 let _ = out.try_send(message);
@@ -429,6 +456,7 @@ impl Game {
             self.publish_events();
             self.process_departures();
         } else {
+            self.leave_party(id);
             self.clients.remove(&id);
             if self.world.remove_player(id) {
                 self.broadcast(&ServerMsg::Despawned { id });
@@ -501,6 +529,8 @@ impl Game {
         let departed = self.world.drain_departed();
         let any = !departed.is_empty();
         for (id, progress) in departed {
+            self.leave_party(id);
+            self.invites.retain(|invited, (by, _)| *invited != id && *by != id);
             if let Some(client) = self.clients.remove(&id) {
                 self.queue_save(&client, &progress);
                 self.board.record(client.account_id, progress.level, progress.xp, progress.kills);
@@ -547,6 +577,7 @@ impl Game {
         }
         self.recent.retain(|_, (_, _, left)| now.wrapping_sub(*left) < SAVE_EVERY_TICKS);
         self.mutes.retain(|_, until| *until > now);
+        self.invites.retain(|_, (_, until)| *until > now);
         for id in deaths {
             self.save(id);
         }
@@ -556,6 +587,168 @@ impl Game {
             }
         }
         self.send_snapshots();
+    }
+
+    /// Tells one player something.
+    fn notify(&mut self, id: EntityId, text: impl Into<String>) {
+        self.send_to(id, &ServerMsg::Notice { text: text.into() });
+    }
+
+    fn name_of(&self, id: EntityId) -> String {
+        self.world.info(id).map(|info| info.name).unwrap_or_default()
+    }
+
+    /// The player in the world going by this name.
+    fn find_player(&self, name: &str) -> Option<EntityId> {
+        let key = name_key(name);
+        self.clients.iter().find(|(_, c)| c.name_key == key).map(|(&id, _)| id)
+    }
+
+    /// The party a player is in. The game keeps its own count: the world forgets a player as
+    /// soon as they depart.
+    fn party_id(&self, id: EntityId) -> Option<u32> {
+        self.parties.iter().find(|(_, p)| p.members.contains(&id)).map(|(&n, _)| n)
+    }
+
+    /// Tells every member who is in their party now.
+    fn publish_party(&mut self, party: u32) {
+        let Some(members) = self.parties.get(&party).map(|p| p.members.clone()) else { return };
+        let msg = ServerMsg::Party { leader: members[0], members: members.clone() };
+        for id in members {
+            self.send_to(id, &msg);
+        }
+    }
+
+    /// Takes a player out of their party; a party left with one member ends.
+    fn leave_party(&mut self, id: EntityId) {
+        let Some(party) = self.party_id(id) else { return };
+        self.world.set_party(id, None);
+        self.send_to(id, &ServerMsg::Party { leader: id, members: Vec::new() });
+        let name = self.name_of(id);
+        let Some(members) = self.parties.get_mut(&party).map(|p| {
+            p.members.retain(|m| *m != id);
+            p.members.clone()
+        }) else {
+            return;
+        };
+        if members.len() < 2 {
+            self.parties.remove(&party);
+            for m in members {
+                self.world.set_party(m, None);
+                self.send_to(m, &ServerMsg::Party { leader: m, members: Vec::new() });
+                self.notify(m, format!("{name} left. Your party is over."));
+            }
+        } else {
+            for &m in &members {
+                self.notify(m, format!("{name} left the party."));
+            }
+            self.publish_party(party);
+        }
+    }
+
+    /// The party commands.
+    fn slash(&mut self, id: EntityId, text: &str) {
+        let text = text.trim_start_matches('/');
+        let (command, rest) = match text.split_once(char::is_whitespace) {
+            Some((c, rest)) => (c.to_lowercase(), rest.trim()),
+            None => (text.to_lowercase(), ""),
+        };
+        let now = self.world.tick_count();
+        match command.as_str() {
+            "invite" => {
+                let Some(target) = self.find_player(rest) else {
+                    return self.notify(id, format!("Nobody called {rest} is in the world."));
+                };
+                if target == id {
+                    return self.notify(id, "You cannot invite yourself.");
+                }
+                if self.party_id(target).is_some() {
+                    return self.notify(id, format!("{} is already in a party.", self.name_of(target)));
+                }
+                let size = self.party_id(id).and_then(|p| self.parties.get(&p)).map_or(1, |p| p.members.len());
+                if size >= PARTY_SIZE {
+                    return self.notify(id, format!("Your party is full ({PARTY_SIZE} players)."));
+                }
+                self.invites.insert(target, (id, now + INVITE_SECONDS * TICK_RATE));
+                let (me, them) = (self.name_of(id), self.name_of(target));
+                self.notify(target, format!("{me} invites you to their party. Type /accept or /decline."));
+                self.notify(id, format!("You invited {them}."));
+            }
+            "accept" => {
+                let Some((by, _)) = self.invites.remove(&id) else {
+                    return self.notify(id, "Nobody has invited you, or the invitation lapsed.");
+                };
+                if !self.clients.contains_key(&by) {
+                    return self.notify(id, "Whoever invited you has left.");
+                }
+                if self.party_id(id).is_some() {
+                    return self.notify(id, "Leave your party first with /leave.");
+                }
+                let party = match self.party_id(by) {
+                    Some(party) => party,
+                    None => {
+                        let party = self.next_party;
+                        self.next_party += 1;
+                        self.parties.insert(party, Party { members: vec![by] });
+                        self.world.set_party(by, Some(party));
+                        party
+                    }
+                };
+                let Some(p) = self.parties.get_mut(&party) else { return };
+                if p.members.len() >= PARTY_SIZE {
+                    return self.notify(id, "That party is full.");
+                }
+                p.members.push(id);
+                let members = p.members.clone();
+                self.world.set_party(id, Some(party));
+                let name = self.name_of(id);
+                for m in members {
+                    self.notify(m, format!("{name} joined the party."));
+                }
+                self.publish_party(party);
+            }
+            "decline" => match self.invites.remove(&id) {
+                Some((by, _)) => {
+                    let name = self.name_of(id);
+                    self.notify(by, format!("{name} declined your invitation."));
+                    self.notify(id, "Declined.");
+                }
+                None => self.notify(id, "Nobody has invited you."),
+            },
+            "leave" => {
+                if self.party_id(id).is_none() {
+                    return self.notify(id, "You are not in a party.");
+                }
+                self.leave_party(id);
+                self.notify(id, "You left the party.");
+            }
+            "party" => {
+                let Some(p) = self.party_id(id).and_then(|p| self.parties.get(&p)) else {
+                    return self.notify(id, "You are not in a party. /invite <name> starts one.");
+                };
+                let names: Vec<String> = p.members.iter().map(|&m| self.name_of(m)).collect();
+                self.notify(id, format!("Your party: {} (led by {}).", names.join(", "), names[0]));
+            }
+            "p" => {
+                let Some(members) = self.party_id(id).and_then(|p| self.parties.get(&p)).map(|p| p.members.clone())
+                else {
+                    return self.notify(id, "You are not in a party.");
+                };
+                let account = self.clients.get(&id).map(|c| c.account_id);
+                if account.and_then(|a| self.mutes.get(&a)).is_some_and(|until| *until > now) {
+                    return self.notify(id, "You are muted.");
+                }
+                let Some(text) = clean_message(rest) else { return };
+                if !self.clients.get_mut(&id).is_some_and(|c| c.chat.spend()) {
+                    return;
+                }
+                let msg = ServerMsg::PartyChat { from: self.name_of(id), text };
+                for m in members {
+                    self.send_to(m, &msg);
+                }
+            }
+            _ => self.notify(id, format!("There is no /{command} command. Type /help for the list.")),
+        }
     }
 
     fn save(&self, id: EntityId) {
@@ -1143,5 +1336,94 @@ mod tests {
     #[test]
     fn a_client_that_never_catches_up_is_dropped() {
         assert_eq!(snapshot_action(0, MAX_STARVED_TICKS), SnapshotAction::Drop);
+    }
+
+    fn slash(game: &mut Game, id: EntityId, text: &str) {
+        let conn = game.clients[&id].conn;
+        game.handle(Command::Slash { conn, text: text.into() });
+    }
+
+    fn notices(told: &[ServerMsg]) -> Vec<String> {
+        told.iter()
+            .filter_map(|msg| match msg {
+                ServerMsg::Notice { text } => Some(text.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The latest party message: (leader, members).
+    fn party(told: &[ServerMsg]) -> Option<(EntityId, Vec<EntityId>)> {
+        told.iter().rev().find_map(|msg| match msg {
+            ServerMsg::Party { leader, members } => Some((*leader, members.clone())),
+            _ => None,
+        })
+    }
+
+    #[test]
+    fn an_accepted_invitation_makes_a_party_that_talks_among_itself() {
+        let mut game = game();
+        let (ada, mut a) = join_as(&mut game, 1, "Ada");
+        let (bo, mut b) = join_as(&mut game, 2, "Bo");
+        let (_, mut c) = join_as(&mut game, 3, "Cy");
+        received(&mut a);
+        received(&mut b);
+        received(&mut c);
+        slash(&mut game, ada, "/invite bo");
+        assert_eq!(notices(&received(&mut b)), vec!["Ada invites you to their party. Type /accept or /decline."]);
+        slash(&mut game, bo, "/accept");
+        assert_eq!(party(&received(&mut a)), Some((ada, vec![ada, bo])));
+        assert!(game.world.allies(ada, bo));
+        slash(&mut game, bo, "/p go left");
+        let heard = |told: &[ServerMsg]| {
+            told.iter().any(|m| matches!(m, ServerMsg::PartyChat { from, text } if from == "Bo" && text == "go left"))
+        };
+        assert!(heard(&received(&mut a)));
+        assert!(!heard(&received(&mut c)), "outsiders hear nothing");
+        slash(&mut game, bo, "/leave");
+        assert_eq!(party(&received(&mut a)), Some((ada, vec![])), "a party of one is over");
+        assert!(!game.world.allies(ada, bo));
+    }
+
+    #[test]
+    fn a_departing_member_leaves_the_party_and_parties_hold_four() {
+        let mut game = game();
+        let ids: Vec<(EntityId, mpsc::Receiver<Vec<u8>>)> = ["Ada", "Bo", "Cy", "Di", "Ed"]
+            .iter()
+            .enumerate()
+            .map(|(i, n)| join_as(&mut game, i as i64 + 1, n))
+            .collect();
+        let lead = ids[0].0;
+        for (id, _) in &ids[1..4] {
+            let name = game.world.info(*id).unwrap().name;
+            slash(&mut game, lead, &format!("/invite {name}"));
+            slash(&mut game, *id, "/accept");
+        }
+        slash(&mut game, lead, "/invite ed");
+        let mut lead_rx = ids.into_iter().next().unwrap().1;
+        assert!(notices(&received(&mut lead_rx)).contains(&"Your party is full (4 players).".to_string()));
+        game.kick(1, "You signed out.", true);
+        let party_id = game.party_id(2).expect("the others are still together");
+        assert_eq!(game.parties[&party_id].members.len(), 3);
+        assert_eq!(game.parties[&party_id].members[0], 2, "the next member leads");
+    }
+
+    #[test]
+    fn invitations_lapse_and_unknown_commands_say_so() {
+        let mut game = game();
+        let (ada, mut a) = join_as(&mut game, 1, "Ada");
+        let (bo, mut b) = join_as(&mut game, 2, "Bo");
+        slash(&mut game, ada, "/invite bo");
+        for _ in 0..INVITE_SECONDS * TICK_RATE {
+            game.step();
+            // Both keep reading, or the starved connections would be dropped.
+            received(&mut a);
+            received(&mut b);
+        }
+        received(&mut a);
+        slash(&mut game, bo, "/accept");
+        assert!(game.world.party_of(bo).is_none());
+        slash(&mut game, ada, "/dance");
+        assert_eq!(notices(&received(&mut a)), vec!["There is no /dance command. Type /help for the list."]);
     }
 }
