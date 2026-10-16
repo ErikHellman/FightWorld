@@ -4,8 +4,10 @@ import { DISTANCE, LOOK_HEIGHT, Orbit, aboveGround, orbitOffset, roomFit } from 
 import type { WorldData } from "../protocol/WorldData";
 import { deckHeight } from "../world/bridges";
 import { Heightfield } from "../world/heightfield";
+import { cryptBox, cryptRoom } from "../world/crypt";
 import { inRoom } from "../world/tavern";
 import { buildBridges } from "./bridges";
+import { buildCrypt } from "./crypt";
 import type { EntityView } from "./entityView";
 import { updateFade } from "./fade";
 import { buildFlowers } from "./flowers";
@@ -19,11 +21,13 @@ import { buildTerrain } from "./terrain";
 import { buildWater } from "./water";
 
 const INDOORS = 0x1d140d;
+/** The Crypt is colder and darker than the tavern. */
+const CRYPT_DARK = 0x07090d;
 const MIN_ZOOM = 0.5;
 const MAX_ZOOM = 2;
-/** The tavern's floor is flat, far from any terrain. */
+/** The tavern's and the Crypt's floors are flat, far from any terrain. */
 const FLOOR_Y = 0;
-/** How far the camera keeps from the tavern's walls. */
+/** How far the camera keeps from a room's walls. */
 const CAMERA_MARGIN = 0.8;
 
 export interface GameScene {
@@ -38,8 +42,8 @@ export interface GameScene {
   readonly yaw: number;
   /** Turn the camera to a heading, as when stepping through a door. */
   setYaw(yaw: number): void;
-  /** A dark, warmly lit look for inside the tavern, or the open sky outside it. */
-  setIndoors(on: boolean): void;
+  /** A dark, warmly lit look for inside the tavern (colder and darker in the Crypt), or the open sky outside. */
+  setIndoors(on: boolean, crypt?: boolean): void;
   /** How the open sky looks now, and how hard it rains, from 0 to 1. */
   setSky(look: SkyLook, rain: number): void;
   /** Where a world point appears on screen, in CSS pixels. */
@@ -68,9 +72,11 @@ export function createScene(
   const noon = look.sun + look.ambient;
   let rain = 0;
   let indoors = false;
+  let underground = false;
   const background = new THREE.Color(look.sky);
   const outdoorFog = new THREE.Fog(look.sky, GRAPHICS[quality].fogNear, GRAPHICS[quality].fogFar);
   const indoorFog = new THREE.Fog(INDOORS, 30, 70);
+  const cryptFog = new THREE.Fog(CRYPT_DARK, 18, 50);
   scene.background = background;
   scene.fog = outdoorFog;
   const hemisphere = new THREE.HemisphereLight(0xffffff, 0x6b8f4e, look.ambient);
@@ -82,9 +88,12 @@ export function createScene(
   const hf = new Heightfield(world);
   // What stands on a bridge stands on its deck.
   const heightAt = (x: number, z: number) =>
-    inRoom(world.tavern, x, z) ? FLOOR_Y : (deckHeight(world.bridges, x, z) ?? hf.heightAt(x, z));
+    inRoom(world.tavern, x, z) || cryptRoom(world.crypt, x, z) !== null
+      ? FLOOR_Y
+      : (deckHeight(world.bridges, x, z) ?? hf.heightAt(x, z));
   const water = buildWater(hf, world);
   const tavern = buildTavern(world.tavern, props, innkeeper);
+  const crypt = buildCrypt(world.crypt, props, heightAt);
   scene.add(
     buildTerrain(hf, world),
     water.mesh,
@@ -92,6 +101,8 @@ export function createScene(
     buildFlowers(world, heightAt),
     buildBridges(world, props),
     tavern.group,
+    crypt.room,
+    crypt.door,
   );
   const rainfall = buildRain();
   const nightLights = buildNightLights(world, heightAt);
@@ -100,12 +111,12 @@ export function createScene(
   const focus = new THREE.Vector3();
 
   const applySky = () => {
-    background.setHex(indoors ? INDOORS : look.sky);
+    background.setHex(indoors ? (underground ? CRYPT_DARK : INDOORS) : look.sky);
     outdoorFog.color.setHex(look.sky);
-    scene.fog = indoors ? indoorFog : outdoorFog;
-    hemisphere.intensity = indoors ? 0.45 : look.ambient;
-    sun.intensity = indoors ? 0.35 : look.sun;
-    sun.color.setHex(indoors ? 0xfff2cc : look.sunColor);
+    scene.fog = indoors ? (underground ? cryptFog : indoorFog) : outdoorFog;
+    hemisphere.intensity = indoors ? (underground ? 0.25 : 0.45) : look.ambient;
+    sun.intensity = indoors ? (underground ? 0.12 : 0.35) : look.sun;
+    sun.color.setHex(indoors ? (underground ? 0x9fb8ff : 0xfff2cc) : look.sunColor);
     water.setLight(Math.min(1, 0.25 + (0.75 * (look.sun + look.ambient)) / noon));
   };
 
@@ -152,7 +163,10 @@ export function createScene(
       focus.set(x, y, z);
       const look = y + LOOK_HEIGHT;
       const o = orbitOffset(orbit.yaw, orbit.pitch, DISTANCE * zoom);
-      const fit = inRoom(world.tavern, x, z) ? roomFit(world.tavern, x, z, o.x, o.z, CAMERA_MARGIN) : 1;
+      const slot = cryptRoom(world.crypt, x, z);
+      crypt.show(slot);
+      const room = inRoom(world.tavern, x, z) ? world.tavern : slot !== null ? cryptBox(world.crypt, slot) : null;
+      const fit = room ? roomFit(room, x, z, o.x, o.z, CAMERA_MARGIN) : 1;
       const cx = x + o.x * fit;
       const cz = z + o.z * fit;
       camera.position.set(cx, aboveGround(look + o.y * fit, heightAt(cx, cz)), cz);
@@ -173,8 +187,9 @@ export function createScene(
     setYaw: (yaw) => {
       orbit.yaw = yaw;
     },
-    setIndoors: (on) => {
+    setIndoors: (on, below = false) => {
       indoors = on;
+      underground = on && below;
       applySky();
     },
     setSky: (next, raining) => {

@@ -74,7 +74,7 @@ impl World {
     }
 
     /// Gold where a body fell, items scattered around it.
-    fn scatter(&mut self, x: f32, z: f32, gold: u32, stacks: Vec<ItemStack>) {
+    pub(super) fn scatter(&mut self, x: f32, z: f32, gold: u32, stacks: Vec<ItemStack>) {
         if gold > 0 {
             self.put_on_ground(x, z, gold, None);
         }

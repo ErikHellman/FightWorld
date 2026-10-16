@@ -668,6 +668,9 @@ impl Game {
         for (id, inventory) in self.world.drain_inventories() {
             self.send_to(id, &ServerMsg::Inventory { inventory });
         }
+        for (id, text) in self.world.drain_notices() {
+            self.notify(id, text);
+        }
         self.process_departures();
         let now = self.world.tick_count();
         if now.is_multiple_of(BOARD_EVERY_TICKS) {
@@ -946,6 +949,7 @@ impl Game {
 
 #[cfg(test)]
 mod tests {
+    use fightworld_game::crypt::CRYPT;
     use fightworld_game::map::WORLD_RADIUS;
     use fightworld_game::tavern::TAVERN;
     use fightworld_protocol::{Appearance, ClassId, Gender, LeaderboardEntry, MonsterKind};
@@ -1246,6 +1250,19 @@ mod tests {
         assert!(told.contains(&ServerMsg::Rejected { reason: FAREWELL.into() }), "{told:?}");
         // A second request from the same, now finished, connection does nothing.
         game.handle(Command::Quit { conn: joined.conn });
+    }
+
+    #[test]
+    fn the_crypt_door_takes_a_player_into_a_room_of_their_own_and_tells_them_what_waits() {
+        let mut game = game();
+        let (ada, mut a) = join_as(&mut game, 1, "Ada");
+        let (bo, mut b) = join_as(&mut game, 2, "Bo");
+        game.world.place(ada, CRYPT.entrance.x, CRYPT.entrance.z, 0.0);
+        game.step();
+        assert!(game.world.crypt_room(ada).is_some());
+        assert_eq!(notices(&received(&mut a)), vec![fightworld_game::world::crypt_intro()]);
+        assert!(notices(&received(&mut b)).is_empty(), "only the one who went in is told");
+        assert_eq!(game.world.crypt_room(bo), None);
     }
 
     #[test]

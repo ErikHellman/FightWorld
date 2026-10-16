@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { DamageEvent } from "../feel/hits";
 import type { MonsterKind } from "../protocol/MonsterKind";
 import { FLAG } from "../ui/status";
+import { CRYPT } from "../world/cryptFixture";
 import { TAVERN } from "../world/tavernFixture";
 import type { AreaMap } from "./area";
 import type { MusicState } from "./conductor";
@@ -26,6 +27,7 @@ const MAP: AreaMap = {
     { kind: "Farm", x: 95, z: 70, radius: 38 },
   ],
   tavern: TAVERN,
+  crypt: CRYPT,
 };
 
 /** Everyone is on stage. */

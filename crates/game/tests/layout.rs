@@ -1,5 +1,6 @@
 use fightworld_game::collision::ColliderGrid;
 use fightworld_game::creeks::{self, Creek, dist_to_creeks};
+use fightworld_game::crypt;
 use fightworld_game::layout;
 use fightworld_game::models::{MODELS, PROCEDURAL_PREFIX, model_index};
 use fightworld_game::rng::Rng;
@@ -74,8 +75,11 @@ fn buildings_do_not_overlap_each_other() {
 #[test]
 fn forest_ring_surrounds_the_world() {
     let (p, _, _) = build(3);
-    // The tavern's room lies beyond the forest and is no part of the ring.
-    let ring: Vec<&Placement> = p.iter().filter(|p| p.x.hypot(p.z) > RADIUS && !in_room(p.x, p.z)).collect();
+    // The tavern's room and the Crypt's lie beyond the forest and are no part of the ring.
+    let ring: Vec<&Placement> = p
+        .iter()
+        .filter(|p| p.x.hypot(p.z) > RADIUS && !in_room(p.x, p.z) && crypt::room_of(p.x, p.z).is_none())
+        .collect();
     assert!(ring.len() > 1200, "only {} ring trees", ring.len());
     let mut sectors = [0u32; 72];
     for t in &ring {

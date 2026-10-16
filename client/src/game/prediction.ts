@@ -1,9 +1,11 @@
 import type { Bridge } from "../protocol/Bridge";
+import type { CryptData } from "../protocol/CryptData";
 import type { Motion } from "../protocol/Motion";
 import type { SkillInfo } from "../protocol/SkillInfo";
 import type { TavernData } from "../protocol/TavernData";
 import type { WorldData } from "../protocol/WorldData";
 import { keepOffSides, onBridge } from "../world/bridges";
+import { cryptExit, cryptRoom, keepInCrypt } from "../world/crypt";
 import { distToCreeks } from "../world/math";
 import { inRoom, keepInside, passage } from "../world/tavern";
 
@@ -27,6 +29,7 @@ export interface MoveEnv {
   wadeHalfWidth: number;
   wadeSpeedFactor: number;
   tavern: TavernData;
+  crypt: CryptData;
   bridges: Bridge[];
 }
 
@@ -45,6 +48,7 @@ export function moveEnvFromWorld(world: WorldData): MoveEnv {
     wadeHalfWidth: world.wade_half_width,
     wadeSpeedFactor: world.wade_speed_factor,
     tavern: world.tavern,
+    crypt: world.crypt,
     bridges: world.bridges,
   };
 }
@@ -84,6 +88,8 @@ export function stepPosition(env: MoveEnv, pos: Vec2, dirX: number, dirZ: number
   const hit = resolve(env.colliders, pos.x + d.x * v * dt, pos.z + d.z * v * dt, env.playerRadius);
   const p = keepOffSides(env.bridges, pos.x, pos.z, hit.x, hit.z, env.playerRadius);
   if (inRoom(env.tavern, pos.x, pos.z)) return keepInside(env.tavern, p.x, p.z, env.playerRadius);
+  const room = cryptRoom(env.crypt, pos.x, pos.z);
+  if (room !== null) return keepInCrypt(env.crypt, room, p.x, p.z, env.playerRadius);
   const distance = Math.hypot(p.x, p.z);
   if (distance > env.radius) return { x: (p.x / distance) * env.radius, z: (p.z / distance) * env.radius };
   return p;
@@ -150,9 +156,12 @@ const busy = (s: MotionState) => s.lock > 0 || s.pending !== null || s.dash !== 
 /** What Fighter::interrupt loses: the wind-up, the dash and the remembered press. */
 const stopped = (s: MotionState): MotionState => ({ ...s, pending: null, dash: null, buffered: null });
 
-/** Mirrors inn::use_door: a doorway moves the player, turns them, and interrupts their move. */
+/**
+ * Mirrors inn::use_door: a doorway moves the player, turns them, and interrupts their move. The
+ * door into the Crypt is not predicted: the server picks the room, and its answer snaps us there.
+ */
 function throughDoor(env: MoveEnv, pos: Vec2, s: MotionState): { pos: Vec2; state: MotionState } {
-  const door = passage(env.tavern, pos.x, pos.z);
+  const door = passage(env.tavern, pos.x, pos.z) ?? cryptExit(env.crypt, pos.x, pos.z);
   if (!door) return { pos, state: s };
   return { pos: { x: door.to_x, z: door.to_z }, state: { ...stopped(s), facing: door.to_facing } };
 }

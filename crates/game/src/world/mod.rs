@@ -3,6 +3,7 @@
 mod champions;
 mod combat;
 mod drops;
+mod dungeon;
 mod fighter;
 mod inn;
 mod leaving;
@@ -28,12 +29,14 @@ use crate::talents::Talents;
 use crate::weather::Weather;
 use combat::{Deployable, Projectile};
 use drops::GroundDrop;
+use dungeon::Dungeon;
 use fighter::{Fighter, Job, Start, advance_actions, carry_knock, charge_obstacles, start_action};
 use monsters::Brain;
 use progression::DamageLog;
 
 pub use champions::{CHAMPION_LEVELS, CHAMPION_SECONDS};
 pub use drops::{DROP_SECONDS, Order, PICKUP_RANGE, POTION_COOLDOWN};
+pub use dungeon::{CryptRun, crypt_intro};
 pub use leaving::{LINGER_SECONDS, LOW_HEALTH, Progress};
 pub use monsters::WANDER_RADIUS;
 
@@ -171,6 +174,8 @@ pub struct World {
     pvp: PvpRules,
     /// The party each grouped player belongs to. Party members cannot hurt each other and share XP.
     parties: BTreeMap<EntityId, u32>,
+    /// The Crypt's rooms in use, and who may open one when.
+    dungeon: Dungeon,
 }
 
 impl World {
@@ -204,6 +209,7 @@ impl World {
             linger_seconds: LINGER_SECONDS,
             pvp: crate::pvp::OPEN,
             parties: BTreeMap::new(),
+            dungeon: Dungeon::default(),
         }
     }
 
@@ -250,13 +256,16 @@ impl World {
         a != b && self.party_of(a).is_some_and(|p| self.party_of(b) == Some(p))
     }
 
-    /// Whether `target` is out of `attacker`'s reach: both are players, and they are in one party
-    /// or the PvP rules keep their levels apart. Monsters, and whatever monsters hit, are never spared.
+    /// Whether `target` is out of `attacker`'s reach: both are players, and they are in one party,
+    /// or in the Crypt (where everyone in a room is on one side), or the PvP rules keep their levels
+    /// apart. Monsters, and whatever monsters hit, are never spared.
     pub(super) fn spares(&self, attacker: EntityId, target: EntityId) -> bool {
         if !(self.pilots.contains_key(&attacker) && self.pilots.contains_key(&target)) {
             return false;
         }
-        if self.allies(attacker, target) {
+        if self.allies(attacker, target)
+            || self.fighters.get(&target).is_some_and(|f| crate::crypt::room_of(f.x, f.z).is_some())
+        {
             return true;
         }
         match (self.fighters.get(&attacker), self.fighters.get(&target)) {
@@ -344,6 +353,7 @@ impl World {
         self.forget_old_damage();
         self.respawn_due();
         self.step_lingering();
+        self.run_crypt();
         self.remove_corpses();
         self.spawn_monsters();
         self.run_champions();

@@ -30,12 +30,18 @@ impl World {
         if self.spawn_cooldown > 0.0 {
             return;
         }
-        let living = self.brains.keys().filter(|id| self.fighters.get(id).is_some_and(Fighter::alive)).count();
+        // The Crypt's monsters are not the world's: they neither fill it nor hold back its kinds.
+        let living = self
+            .brains
+            .iter()
+            .filter(|(id, b)| b.crypt.is_none() && self.fighters.get(id).is_some_and(Fighter::alive))
+            .count();
         if living >= population_target(self.pilots.len(), night) {
             return;
         }
         let World { rng, brains, respawn_delays, .. } = self;
-        let present = |kind: MonsterKind| brains.values().filter(|b| b.def.kind == kind).count() as u32;
+        let present =
+            |kind: MonsterKind| brains.values().filter(|b| b.def.kind == kind && b.crypt.is_none()).count() as u32;
         let Some(kind) = choose_kind(rng, night, present, |kind| respawn_delays.contains_key(&kind)) else {
             self.spawn_cooldown = spawn_interval(night);
             return;

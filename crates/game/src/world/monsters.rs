@@ -9,6 +9,7 @@ use super::{Roster, World};
 use crate::combat::poise::Poise;
 use crate::combat::status::StatusKind;
 use crate::creeks::dist_to_segment;
+use crate::crypt;
 use crate::map::WorldMap;
 use crate::monsters::defs::{
     Habitat, MAX_LEVEL, MonsterDef, damage_factor, max_hp_at, monster, pushed, stagger_seconds,
@@ -38,6 +39,8 @@ pub(super) struct Brain {
     pub stroll: Option<(f32, f32)>,
     /// Seconds before it strolls again.
     pub rest: f32,
+    /// The Crypt's room it belongs to; `None` for the world's own monsters.
+    pub crypt: Option<usize>,
 }
 
 /// Whether a monster can hunt this player: alive and not hidden.
@@ -117,7 +120,7 @@ impl World {
         (f.x, f.z, f.power) = (x, z, damage_factor(level));
         f.pushable = pushed(def);
         self.fighters.insert(id, f);
-        self.brains.insert(id, Brain { def, home: (x, z), target: None, stroll: None, rest: 0.0 });
+        self.brains.insert(id, Brain { def, home: (x, z), target: None, stroll: None, rest: 0.0, crypt: None });
         self.spawned.push(id);
         id
     }
@@ -140,21 +143,24 @@ impl World {
     }
 
     /// The target a monster keeps while there is still someone to hunt, or else the nearest
-    /// huntable player within its aggro range.
+    /// huntable player within its aggro range. Monsters hunt only on their own side of the Crypt's
+    /// doors: the world's in the world, a room's in that room, where they know where everyone is.
     fn choose_target(&self, id: EntityId) -> Option<EntityId> {
         let brain = self.brains.get(&id)?;
         let me = self.fighters.get(&id)?;
+        let reachable = |f: &Fighter| huntable(f) && crypt::room_of(f.x, f.z) == brain.crypt;
         if let Some(target) = brain.target
-            && self.fighters.get(&target).is_some_and(huntable)
+            && self.fighters.get(&target).is_some_and(reachable)
         {
             return Some(target);
         }
+        let aggro = if brain.crypt.is_some() { f32::INFINITY } else { brain.def.aggro };
         self.pilots
             .keys()
             .filter_map(|pid| Some((*pid, self.fighters.get(pid)?)))
-            .filter(|(_, f)| huntable(f))
+            .filter(|(_, f)| reachable(f))
             .map(|(pid, f)| ((f.x - me.x).hypot(f.z - me.z), pid))
-            .filter(|(distance, _)| *distance <= brain.def.aggro)
+            .filter(|(distance, _)| *distance <= aggro)
             .min_by(|a, b| a.0.total_cmp(&b.0))
             .map(|(_, pid)| pid)
     }
@@ -250,8 +256,10 @@ impl World {
             .filter(|id| self.fighters.get(id).is_some_and(|f| f.dead_for.is_some_and(|left| left <= 1e-4)))
             .collect();
         for id in gone {
+            // A fallen Crypt monster holds back none of the world's.
             if let Some(brain) = self.brains.get(&id)
                 && brain.def.respawn_delay > 0.0
+                && brain.crypt.is_none()
             {
                 self.respawn_delays.insert(brain.def.kind, brain.def.respawn_delay);
             }

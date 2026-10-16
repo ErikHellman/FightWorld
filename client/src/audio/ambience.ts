@@ -8,6 +8,8 @@ export interface AmbienceState {
   night: number;
   rain: number;
   indoors: boolean;
+  /** In one of the Crypt's rooms: no sky, no tavern, only the torches. */
+  underground?: boolean;
 }
 
 /** A looping bed that can be turned up and down. */
@@ -21,9 +23,12 @@ export interface BedLike {
 const RAIN_HUSH = 0.7;
 /** How loud the rain is on the tavern's roof. */
 const ROOF = 0.3;
+/** How loud the Crypt's torches crackle. */
+const TORCHES = 0.4;
 
 /** How loud each bed plays, 0 to 1. */
 export function bedLevels(s: AmbienceState): Record<BedId, number> {
+  if (s.underground) return { "amb.day": 0, "amb.night": 0, "amb.rain": 0, "amb.tavern": 0, "amb.fire": TORCHES };
   if (s.indoors) return { "amb.day": 0, "amb.night": 0, "amb.rain": s.rain * ROOF, "amb.tavern": 1, "amb.fire": 1 };
   const dry = 1 - RAIN_HUSH * s.rain;
   return { "amb.day": (1 - s.night) * dry, "amb.night": s.night * dry, "amb.rain": s.rain, "amb.tavern": 0, "amb.fire": 0 };

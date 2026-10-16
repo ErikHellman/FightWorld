@@ -227,9 +227,17 @@ While anyone is online the world fills with monsters, about 40 with one player a
 - **Forest edge:** Plant Warriors.
 - **Anywhere:** the Black Knight, rare and roaming.
 
-Every 20 minutes while anyone is online, a champion arrives out of sight of every player: a Skeleton Golem or a Black Knight three levels above its kind, named "Champion …". Everyone is told which direction it came from, and it is marked in orange on the minimap, where it was last seen, until it falls. Only one is abroad at a time, and a joiner hears of the one already out (`crates/game/src/world/champions.rs`). Instanced dungeons are not built yet.
+Every 20 minutes while anyone is online, a champion arrives out of sight of every player: a Skeleton Golem or a Black Knight three levels above its kind, named "Champion …". Everyone is told which direction it came from, and it is marked in orange on the minimap, where it was last seen, until it falls. Only one is abroad at a time, and a joiner hears of the one already out (`crates/game/src/world/champions.rs`).
 
 Monsters are stronger the farther from the village they live and a level higher at night. They notice players who come close, or who hit them, and fight until one side is dead or the player disappears. Every monster is slower than a player. A day lasts 24 minutes, six of them night. Monster numbers live in `crates/game/src/monsters/defs.rs`, spawning numbers in `crates/game/src/monsters/spawn.rs`. The flat test world (no `WORLD_SEED`) has no monsters.
+
+### The Crypt
+
+The western crypt in the graveyard has a door: walk into it and you go down into the Crypt, a walled room far beyond the world that belongs to you and your party alone. Each party (or a player on their own) that goes in gets a room of its own; party members who come to the door while their party's room is open join it, and nobody else ever can, so groups never meet inside. Monsters inside fight only those in their room, nothing outside reaches in, and players inside cannot hurt each other. The minimap is hidden there, the room is lit by cold torches, and the music is the graveyard's.
+
+A run is three waves of graveyard monsters at the level of the highest player inside, then the Crypt Golem, a Skeleton Golem two levels above them; each player beyond the first adds one monster to every wave and half again to the Golem's health. The first wave rises 4 seconds after someone steps in and each next one 5 seconds after the last falls. When the Golem falls the room is cleared for good, and a hoard of boss loot spills where it stood besides the Golem's own (the legendary chance applies to both). XP is shared as in the world. The door out is in the south wall and leads back to the graveyard, with the usual 3 seconds of protection; dying inside rises outside as anywhere else, and quitting or a dropped connection inside costs what it costs outside the tavern.
+
+There are 8 rooms in each world; when all are in use the door says so. A room that has stood empty for 30 seconds is shut: its monsters and whatever lies on its floor go. A character may come back into a room it has been in while that room is open, but going into any other room has to wait 10 minutes from the last time it went in, so the same character cannot clear one room after another. Inside, the server says what is coming in the chat. The numbers live in `crates/game/src/crypt.rs`, the runs in `crates/game/src/world/dungeon.rs` and the rooms' furniture in `crates/game/src/layout.rs`.
 
 ## Develop
 

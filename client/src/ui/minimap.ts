@@ -1,5 +1,6 @@
 import type { WorldData } from "../protocol/WorldData";
 import { Heightfield } from "../world/heightfield";
+import { cryptRoom } from "../world/crypt";
 import { inRoom } from "../world/tavern";
 
 export type MapMode = "small" | "large" | "hidden";
@@ -35,7 +36,7 @@ export interface Dot {
 }
 
 export interface Minimap {
-  /** Draws the map with the player at (x, z) looking along (dirX, dirZ), and whoever else is near; hidden in the tavern. */
+  /** Draws the map with the player at (x, z) looking along (dirX, dirZ), and whoever else is near; hidden in the tavern and the Crypt. */
   draw(x: number, z: number, dirX: number, dirZ: number, dots: Dot[]): void;
   /** Small, large, hidden, and round again. */
   cycle(): void;
@@ -135,7 +136,7 @@ export function createMinimap(root: HTMLElement, world: WorldData): Minimap {
     draw: (x, z, dirX, dirZ, dots) => {
       const size = SIZES[mode];
       // Indoors it would cover the innkeeper's wares.
-      canvas.hidden = size === 0 || inRoom(world.tavern, x, z);
+      canvas.hidden = size === 0 || inRoom(world.tavern, x, z) || cryptRoom(world.crypt, x, z) !== null;
       if (canvas.hidden) return;
       c.setTransform(ratio, 0, 0, ratio, 0, 0);
       c.clearRect(0, 0, size, size);
