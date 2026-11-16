@@ -28,6 +28,10 @@ kill_timeout = "30s"
   PORT = "8080"
   # Fly's proxy puts the player's address here; the limit on new guests per address reads it.
   CLIENT_IP_HEADER = "Fly-Client-IP"
+  # Crash reports and analytics for the server go to the fightworld-server project on Vaka. The
+  # ingest key can only send to that project. Remove it to turn reporting off.
+  VAKA_KEY = "vk_569f001191b7733cdd760e8298e535a8"
+  VAKA_ENVIRONMENT = "production"
 
 [http_service]
   internal_port = 8080

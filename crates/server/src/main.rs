@@ -1,11 +1,25 @@
 use std::net::SocketAddr;
 
 use fightworld_server::config::Config;
+use fightworld_server::vaka::{self, TelemetryLayer};
 use fightworld_server::{App, build};
+use tracing_subscriber::filter::LevelFilter;
+use tracing_subscriber::prelude::*;
 
 #[tokio::main]
 async fn main() {
-    tracing_subscriber::fmt::init();
+    // Before anything else, so a panic anywhere is reported. Dropped at the end of `main`, which
+    // ends the Vaka session and sends what is left.
+    let vaka_guard = vaka::init();
+    // The log as before, plus Vaka: error lines become Vaka errors, the rest breadcrumbs, and
+    // telemetry lines analytics events.
+    tracing_subscriber::registry()
+        .with(tracing_subscriber::fmt::layer())
+        .with(vaka_sdk::tracing_layer::VakaLayer::default())
+        .with(TelemetryLayer)
+        .with(LevelFilter::INFO)
+        .init();
+    tracing::info!("vaka={}, release={}", vaka_guard.is_some(), vaka::release());
     let port: u16 = std::env::var("PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(8080);
     let config = Config::from_env();
     let providers: Vec<&str> = config.providers.iter().map(|p| p.id.as_str()).collect();
@@ -33,12 +47,14 @@ async fn main() {
             config.static_dir,
             std::path::absolute(&config.static_dir).unwrap_or_else(|_| config.static_dir.clone()).display()
         );
+        vaka::flush();
         std::process::exit(1);
     }
     let App { router, worlds } = match build(config).await {
         Ok(app) => app,
         Err(error) => {
             tracing::error!("could not start: {error}");
+            vaka::flush();
             std::process::exit(1);
         }
     };
@@ -58,6 +74,7 @@ async fn main() {
         .await
         .expect("server error");
     tracing::info!("stopped");
+    drop(vaka_guard);
 }
 
 /// Resolves on Ctrl-C, or on SIGTERM, which is what Docker sends to stop a container.

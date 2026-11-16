@@ -51,11 +51,15 @@ function heading(parent: HTMLElement, text: string): void {
   parent.append(h);
 }
 
-/** Volumes, checkboxes, graphics and keys for the player's preferences; every change is handed to `onChange` at once. */
+/**
+ * Volumes, checkboxes, graphics and keys for the player's preferences; every change is handed to
+ * `onChange` at once. With `onFeedback` the panel also offers to send feedback.
+ */
 export function createSettingsPanel(
   root: HTMLElement,
   initial: Settings,
   onChange: (settings: Settings) => void,
+  onFeedback?: () => void,
 ): SettingsPanel {
   const settings: Settings = { ...initial, volume: { ...initial.volume }, keys: copyKeys(initial.keys) };
   const changed = () => onChange({ ...settings, volume: { ...settings.volume }, keys: copyKeys(settings.keys) });
@@ -210,7 +214,20 @@ export function createSettingsPanel(
   showKeys();
 
   const help = document.createElement("p");
-  panel.append(help, versionTag());
+  panel.append(help);
+  if (onFeedback) {
+    heading(panel, "Feedback");
+    const feedback = document.createElement("button");
+    feedback.type = "button";
+    feedback.className = "settings-reset";
+    feedback.textContent = "Send feedback";
+    feedback.addEventListener("click", () => {
+      feedback.blur();
+      onFeedback();
+    });
+    panel.append(feedback);
+  }
+  panel.append(versionTag());
   root.append(panel);
 
   let device: Device = "keyboard";

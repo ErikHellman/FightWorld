@@ -11,11 +11,15 @@ import type { Gender } from "./protocol/Gender";
 import type { Me } from "./protocol/Me";
 import type { ProviderInfo } from "./protocol/ProviderInfo";
 import type { WorldInfo } from "./protocol/WorldInfo";
+import { feedbackAvailable, openFeedback, setTag, startTelemetry, track } from "./telemetry";
 import { authErrorMessage, authNoticeMessage } from "./ui/messages";
 import { padMenu } from "./ui/padMenu";
 import { type Preview, createPreview } from "./ui/preview";
 import { versionTag } from "./ui/version";
 import { isFull, pickWorld, rememberWorld, rememberedWorld, worldLabel } from "./ui/worlds";
+
+// First, so that whatever goes wrong from here on is reported.
+startTelemetry();
 
 const CLASSES: ClassId[] = ["Knight", "Barbarian", "Rogue", "Ranger", "Engineer", "Mage", "Druid"];
 
@@ -36,6 +40,9 @@ const worldPick = $("world-pick");
 const worldSelect = $<HTMLSelectElement>("world");
 const playButton = $<HTMLButtonElement>("play");
 
+const feedbackButton = $<HTMLButtonElement>("feedback");
+feedbackButton.hidden = !feedbackAvailable();
+feedbackButton.addEventListener("click", () => openFeedback());
 menu.append(versionTag());
 
 const assets = loadAssets();
@@ -53,6 +60,8 @@ let stopPad = () => {};
 let worlds: WorldInfo[] = [];
 /** Counts up each time the player gives up on coming back, so a pending retry knows to stop. */
 let reconnects = 0;
+/** Whether this visit has counted its sign-in yet. */
+let signInTracked = false;
 
 for (const cls of CLASSES) classSelect.add(new Option(cls, cls));
 
@@ -172,6 +181,12 @@ function chosenWorld(): number {
 
 async function refresh(): Promise<void> {
   current = await fetchMe();
+  if (current && !signInTracked) {
+    signInTracked = true;
+    track("signed_in", { provider: current.provider, has_character: current.character !== null });
+    setTag("provider", current.provider);
+  }
+  if (current?.character) setTag("class", current.character.appearance.class);
   if (!current) await showSignIn();
   else if (!current.character) await showCreate(null);
   else await showLobby(current);
@@ -185,7 +200,9 @@ createForm.addEventListener("submit", (e) => {
   if (old && !confirm(`Creating a new character replaces ${old.name}: their level, gold and gear are lost. Continue?`))
     return;
   void attempt(async () => {
-    await saveCharacter({ name: nameInput.value, gender: genderSelect.value as Gender, appearance: formAppearance() });
+    const appearance = formAppearance();
+    await saveCharacter({ name: nameInput.value, gender: genderSelect.value as Gender, appearance });
+    track("character_created", { class: appearance.class, replaced: old !== undefined && old !== null });
     await refresh();
   });
 });
@@ -227,6 +244,7 @@ $("play").addEventListener("click", () =>
   void attempt(async () => {
     const world = chosenWorld();
     rememberWorld(browserStore(), world);
+    track("enter_world", { world, class: current?.character?.appearance.class ?? "unknown" });
     await play(world, null);
   }),
 );
@@ -252,7 +270,9 @@ async function play(world: number, retrying: { since: number; tries: number } | 
   const loaded = await assets;
   stopPad();
   menu.hidden = true;
+  setTag("world", String(world));
   startGame(canvas, loaded, sound, world, (end: GameEnd) => {
+    track("game_end", { joined: end.joined, rejected: end.rejected, restart: end.restart });
     if (!worthRetrying(end, retrying !== null)) backToMenu(end.reason);
     // A game that got in and later restarts again starts a new run of tries.
     else if (retrying && !end.joined) void reconnect(world, retrying.since, retrying.tries + 1);

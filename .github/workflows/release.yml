@@ -24,7 +24,12 @@ jobs:
       - uses: superfly/flyctl-actions/setup-flyctl@master
       # The image is built on Fly's remote builder. --ha=false keeps the app on one Machine.
       # FIGHTWORLD_VERSION is the tag (or commit) the menus show; the Docker build has no .git to read it from.
-      - run: flyctl deploy --remote-only --ha=false --image-label "$VERSION" --build-arg "FIGHTWORLD_VERSION=$VERSION"
+      # VAKA_TOKEN (optional) lets the client build upload its source maps to Vaka.
+      - run: |
+          secrets=()
+          if [ -n "$VAKA_TOKEN" ]; then secrets=(--build-secret "VAKA_TOKEN=$VAKA_TOKEN"); fi
+          flyctl deploy --remote-only --ha=false --image-label "$VERSION" --build-arg "FIGHTWORLD_VERSION=$VERSION" "${secrets[@]}"
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+          VAKA_TOKEN: ${{ secrets.VAKA_TOKEN }}
           VERSION: ${{ github.event.release.tag_name || github.sha }}
