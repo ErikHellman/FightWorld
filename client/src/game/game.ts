@@ -32,6 +32,7 @@ import type { EntityView, Held } from "../render/entityView";
 import { fpsText, pickQuality } from "../render/graphics";
 import { type GameScene, createScene } from "../render/scene";
 import { skyAt } from "../render/sky";
+import { feedbackAvailable, openFeedback, setRedraw } from "../telemetry";
 import { keyLabel, label, setKeys } from "../ui/bindings";
 import { createChat } from "../ui/chat";
 import { createTouchControls } from "../ui/touchControls";
@@ -166,6 +167,11 @@ export function startGame(
   );
   setKeys(settings.keys);
   input.keys = settings.keys;
+  /** The settings make way, so the screenshot shows the game; the cursor stays free for the dialog. */
+  function sendFeedback(): void {
+    settingsPanel.close();
+    openFeedback();
+  }
   const settingsPanel = createSettingsPanel(hudRoot, settings, (next) => {
     const ticked =
       next.shake !== settings.shake ||
@@ -185,7 +191,7 @@ export function startGame(
       input.onDeviceChange(input.device);
       firstSteps?.refresh();
     }
-  });
+  }, feedbackAvailable() ? sendFeedback : undefined);
   const touch = createTouchControls(
     hudRoot,
     (button, down) => input.touchButton(button, down),
@@ -222,6 +228,7 @@ export function startGame(
   // Tear everything down so a later login starts from a clean canvas.
   const end = firstOnly((how: Omit<GameEnd, "joined">) => {
     stopped = true;
+    stopRedraw();
     input.dispose();
     overlay.dispose();
     hud?.dispose();
@@ -247,6 +254,8 @@ export function startGame(
     onEnded({ ...how, joined });
   });
   let world: GameScene | null = null;
+  // The feedback screenshot draws the world once more, so the picture has it in.
+  const stopRedraw = setRedraw(() => world?.render(performance.now() / 1000));
   let tavern: TavernData | null = null;
   let crypt: CryptData | null = null;
   let day: DayLengths | null = null;

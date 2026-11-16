@@ -24,6 +24,7 @@ pub mod progress;
 pub mod saver;
 pub mod secrets;
 pub mod store;
+pub mod vaka;
 pub mod worlds;
 pub mod ws;
 

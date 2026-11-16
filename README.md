@@ -170,6 +170,15 @@ Admins are named in `ADMINS` as comma-separated `provider:subject` pairs, for ex
 
 The server also writes `telemetry` lines to its log (`fly logs`): `session_start` and `session_end` with the account, level and seconds played, `death` with the level and what killed the player, `report` and `ban`, and `guest_created` and `guest_linked` (a guest who signed in to keep their character). Sessions are also stored in the `play_sessions` table that `/stats` reads.
 
+### Crash reports, analytics and feedback (Vaka)
+
+The game reports to [Vaka](https://vaka.fly.dev) in two projects: `fightworld-web` for the browser and `fightworld-server` for the server. Both are filed under the same release, the tag or commit in `FIGHTWORLD_VERSION`.
+
+- **Browser** (`client/src/telemetry.ts`): uncaught errors with breadcrumbs, pageviews, page-load performance for one visit in ten, and the events `signed_in`, `character_created`, `enter_world` and `game_end`. Nothing is sent from `localhost`.
+- **Feedback**: players send it from the menu, or from **Send feedback** at the foot of the in-game settings, with an optional email and a screenshot of the game they can leave out. After an uncaught error the game asks what happened, at most once every ten minutes.
+- **Server** (`crates/server/src/vaka.rs`): panics, `error!` lines as errors, the rest of the log as breadcrumbs, and every `telemetry` line above as an analytics event with its fields. It reports only when `VAKA_KEY` is set, which `fly.toml` does; local runs and tests send nothing.
+- **Source maps**: give the repository a `VAKA_TOKEN` secret (a Vaka API token with write access) and each release uploads the client's source maps, so browser stack traces point at the TypeScript. Without it, crash reports show minified code.
+
 The store tests also run against PostgreSQL when a database is given:
 
 ```bash
