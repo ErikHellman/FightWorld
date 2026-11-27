@@ -309,3 +309,7 @@ cargo run --release -p fightworld-game --example balance > docs/balance-report.m
 ## UI style
 
 The menus, panels and HUD follow the KayKit look: cream surfaces, thick brown outlines and a solid lip under anything raised. The colours and shapes are the custom properties at the top of `client/src/style.css`; use those rather than new hex values. Item pictures are drawn in the browser from each item's own model (`client/src/ui/itemIcons.ts`). The font is Fredoka (SIL Open Font License), bundled through `@fontsource-variable/fredoka`.
+
+## License
+
+FightWorld is licensed under the [Apache License 2.0](LICENSE). Copyright 2026 Erik Hellman. The bundled art, sounds and font keep their own licences, listed under [Assets](#assets) and [UI style](#ui-style).
