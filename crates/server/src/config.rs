@@ -24,7 +24,7 @@ pub struct Config {
     pub guest_play: bool,
     /// Guest accounts one address may create per hour.
     pub guests_per_hour: u32,
-    /// The request header a reverse proxy puts the player's address in, e.g. `Fly-Client-IP`
+    /// The request header a reverse proxy puts the player's address in, e.g. `X-Real-IP`
     /// or `X-Forwarded-For` (its last entry is used). `None` uses the connection's address.
     pub client_ip_header: Option<String>,
     /// How many worlds the server runs, from 1 to `worlds::MAX_WORLDS`.

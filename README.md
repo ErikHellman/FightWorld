@@ -48,73 +48,13 @@ A provider shows on the sign-in screen only when both of its values are set. Aft
 
 The logo artwork is in `client/public/brand`: the `.svg` files are the masters, `logo-small.svg` is the shield-only version for 16 px, and `logo-wordmark.svg` adds the name.
 
-## Deploy to Fly.io
+### Restarts
 
-`fly.toml` runs the Docker image on one [Fly.io](https://fly.io) Machine, served over HTTPS, and keeps characters in Fly Managed Postgres. You need [flyctl](https://fly.io/docs/flyctl/install/) and a Fly.io account (`fly auth login`).
+Every world runs in a single server process (see [Worlds](#worlds)), so run exactly one server against a database. Two would be two separate worlds sharing the same characters.
 
-Every world runs in a single server process (see [Worlds](#worlds)), so the app must run on exactly one Machine. Two Machines would be two separate servers, with players sent to either at random and the same character able to play on both at once.
+Each restart (a new build, `docker compose up -d` after a change) tells players online "The server is restarting. You'll be back in a moment.", saves them where they stand (nobody pays the price of quitting), and disconnects them with WebSocket close code 1012. Their game then shows "Reconnecting…" and keeps trying to come back with the same character into the same world, waiting from 1 up to 10 seconds between tries, for up to two minutes. What is not saved still starts over: the monsters, anything lying on the ground, parties, mutes, the champion and the world log, and characters return to where a saved character starts. Without a database the restart also forgets every account, so players land at the sign-in screen instead. The server waits at most 5 seconds for the saves and 3 more for the goodbyes after SIGTERM, so give it at least 10 seconds before it is killed.
 
-1. Choose an app name; it must be unique across Fly.io. In `fly.toml`, set `app` to it and `PUBLIC_URL` to `https://<app>.fly.dev`. Then create the app:
-
-   ```bash
-   fly apps create <app>
-   ```
-
-2. Create the database in the app's region. Managed Postgres is only offered in some regions, which is why `fly.toml` uses `ams` (Amsterdam) and not `arn` (Stockholm). The smallest plan is plenty for a playtest; see [pricing](https://fly.io/docs/about/pricing/).
-
-   ```bash
-   fly mpg create --name <app>-db --region ams --pg-major-version 17
-   ```
-
-3. Attach the database, using the cluster ID from `fly mpg list`. This stores its address as the `DATABASE_URL` secret. Keep the cluster's PgBouncer pool mode at **Session** (the default): the server runs its migrations under an advisory lock and uses prepared statements, and neither works in Transaction mode.
-
-   ```bash
-   fly mpg attach <cluster-id> -a <app>
-   ```
-
-4. Set up at least one sign-in provider as in [Google sign-in](#google-sign-in) and [GitHub sign-in](#github-sign-in), using `https://<app>.fly.dev` as `PUBLIC_URL`, and store its values as secrets:
-
-   ```bash
-   fly secrets set --stage GITHUB_CLIENT_ID=… GITHUB_CLIENT_SECRET=…
-   ```
-
-5. Deploy. `--ha=false` stops Fly creating a second Machine on the first deploy.
-
-   ```bash
-   fly deploy --ha=false --build-arg FIGHTWORLD_VERSION=$(git describe --always --dirty)
-   ```
-
-   The build arg names the commit in the version line at the foot of every menu and panel. Without it the line still shows when the build was made.
-
-6. Run `fly logs` and look for `database=true` and your providers in the startup line, then `fly open`.
-
-Later deploys are just `fly deploy --build-arg FIGHTWORLD_VERSION=$(git describe --always --dirty)`. Each one restarts the server. Players online are told "The server is restarting. You'll be back in a moment.", saved where they stand (nobody pays the price of quitting), and disconnected with WebSocket close code 1012. Their game then shows "Reconnecting…" and keeps trying to come back with the same character into the same world, waiting from 1 up to 10 seconds between tries, for up to two minutes; most deploys are back well within that. What is not saved still starts over: the monsters, anything lying on the ground, parties, mutes, the champion and the world log, and characters return to where a saved character starts. A player who was mid-fight comes back with what they had at that moment. Without a database the restart also forgets every account, so players land at the sign-in screen instead. `kill_timeout` in `fly.toml` (30 s) leaves ample time for the saves; the server waits at most 5 seconds for them and 3 more for the goodbyes. If `fly status` ever shows more than one Machine, run `fly scale count 1`.
-
-### Deploy from GitHub
-
-`.github/workflows/release.yml` runs `fly deploy` each time a GitHub release is published, and can also be started by hand from the Actions tab. It needs a deploy token for the app, stored as the `FLY_API_TOKEN` secret of the `production` environment. Do the steps above once by hand first. The app's own secrets (`DATABASE_URL`, sign-in providers) stay in Fly and are not needed in GitHub.
-
-```bash
-gh api -X PUT repos/{owner}/{repo}/environments/production
-```
-
-```bash
-fly tokens create deploy -a <app> -n github-actions -x 8760h | gh secret set FLY_API_TOKEN --env production
-```
-
-The token lasts a year; run the same command again to replace it. To release, set `version` in `Cargo.toml` to the new number (and run `cargo update --workspace` so `Cargo.lock` follows), merge that to `main`, then tag and publish:
-
-```bash
-gh release create v0.2.2 --generate-notes
-```
-
-Things to know:
-
-- **Idle stop.** When nobody has been connected for a few minutes, Fly stops the Machine, and it starts again on the next visit after a few seconds. Characters are saved on the way down; the monsters and anything on the ground start over. To keep the world running, set `auto_stop_machines = "off"` and `auto_start_machines = false` in `fly.toml`.
-- **Your own domain.** Run `fly certs add play.example.com` and follow its DNS instructions. Then set `PUBLIC_URL` in `fly.toml` to the new address, change the redirect URLs at each sign-in provider to match, and run `fly deploy`.
-- **Machine size.** `shared-cpu-1x` with 512 MB is meant for a small playtest. If the Machine's metrics in the Fly dashboard show CPU throttling, or the game stutters with many players, run `fly scale vm shared-cpu-2x` (or a `performance` size) and `fly scale memory 1024`.
-- **Another Postgres host.** Any PostgreSQL works: run `fly secrets set DATABASE_URL=postgres://…`. The server connects over TLS when the database offers it; add `?sslmode=require` to refuse unencrypted connections. With `require` it does not check the server's certificate.
-- **Without a database** the server keeps characters in memory, and every idle stop or deploy wipes them.
+Any PostgreSQL works as `DATABASE_URL`. The server connects over TLS when the database offers it; add `?sslmode=require` to refuse unencrypted connections (it does not check the server's certificate). Behind PgBouncer keep the pool mode at **Session**: the server runs its migrations under an advisory lock and uses prepared statements, and neither works in Transaction mode.
 
 ## The world
 
@@ -141,7 +81,7 @@ To offer Google or GitHub sign-in, see [Host a playtest](#host-a-playtest).
 The lobby offers a guest the sign-in providers under **Keep your character**. Signing in from the guest session moves the guest account onto that Google or GitHub identity, character and all. If the identity already has an account, the player is signed in to that one instead and the guest character stays behind; the menu says which happened.
 
 - `GUEST_PLAY=false` removes the button and the `/auth/guest` route. It is on by default.
-- One address may start 5 guests an hour (`GUESTS_PER_HOUR` in `crates/server/src/config.rs`); the count is kept in memory and forgotten on restart. IPv6 addresses count per /64. Behind a reverse proxy set `CLIENT_IP_HEADER` to the header that carries the player's address (`Fly-Client-IP` on Fly.io, which `fly.toml` sets; `X-Forwarded-For` behind Caddy or nginx, whose last entry is used).
+- One address may start 5 guests an hour (`GUESTS_PER_HOUR` in `crates/server/src/config.rs`); the count is kept in memory and forgotten on restart. IPv6 addresses count per /64. Behind a reverse proxy set `CLIENT_IP_HEADER` to the header that carries the player's address (`X-Forwarded-For` behind Caddy or nginx, whose last entry is used).
 - Every hour, and at startup, the server deletes guest accounts created over 30 days ago that have not played for 30 days and whose character is below level 5, with their characters and sessions (`crates/server/src/guest.rs`). Their session has expired by then, so nobody could have reached them. Guests at level 5 or above stay, so the leaderboard keeps them.
 - Moderation treats guests like everyone else: `/ban`, `/kick`, `/mute` and `/report` work by character name, and `ADMINS` could name one as `guest:<subject>`. A banned guest can start a new guest, but only as often as the limit above allows; turn `GUEST_PLAY` off if that is being abused.
 
@@ -166,9 +106,9 @@ Chat commands, listed in the game by `/help`:
 | `/reports` | admins | The 10 latest reports |
 | `/stats` | admins | Players and sessions in the last day and week, median session length, and how many newcomers came back |
 
-Admins are named in `ADMINS` as comma-separated `provider:subject` pairs, for example `ADMINS=github:72444`. For GitHub the subject is the numeric user id (`https://api.github.com/users/<login>` shows it as `id`); for Google it is the account's `sub`; for the dev login it is the lowercased name; for a guest it is a random token. On Fly.io set it with `fly secrets set ADMINS=…`.
+Admins are named in `ADMINS` as comma-separated `provider:subject` pairs, for example `ADMINS=github:72444`. For GitHub the subject is the numeric user id (`https://api.github.com/users/<login>` shows it as `id`); for Google it is the account's `sub`; for the dev login it is the lowercased name; for a guest it is a random token.
 
-The server also writes `telemetry` lines to its log (`fly logs`): `session_start` and `session_end` with the account, level and seconds played, `death` with the level and what killed the player, `report` and `ban`, and `guest_created` and `guest_linked` (a guest who signed in to keep their character). Sessions are also stored in the `play_sessions` table that `/stats` reads.
+The server also writes `telemetry` lines to its log: `session_start` and `session_end` with the account, level and seconds played, `death` with the level and what killed the player, `report` and `ban`, and `guest_created` and `guest_linked` (a guest who signed in to keep their character). Sessions are also stored in the `play_sessions` table that `/stats` reads.
 
 ### Crash reports, analytics and feedback (Vaka)
 
@@ -176,8 +116,8 @@ The game reports to [Vaka](https://vaka.fly.dev) in two projects: `fightworld-we
 
 - **Browser** (`client/src/telemetry.ts`): uncaught errors with breadcrumbs, pageviews, page-load performance for one visit in ten, and the events `signed_in`, `character_created`, `enter_world` and `game_end`. Nothing is sent from `localhost`.
 - **Feedback**: players send it from the menu, or from **Send feedback** at the foot of the in-game settings, with an optional email and a screenshot of the game they can leave out. After an uncaught error the game asks what happened, at most once every ten minutes.
-- **Server** (`crates/server/src/vaka.rs`): panics, `error!` lines as errors, the rest of the log as breadcrumbs, and every `telemetry` line above as an analytics event with its fields. It reports only when `VAKA_KEY` is set, which `fly.toml` does; local runs and tests send nothing.
-- **Source maps**: give the repository a `VAKA_TOKEN` secret (a Vaka API token with write access) and each release uploads the client's source maps, so browser stack traces point at the TypeScript. Without it, crash reports show minified code.
+- **Server** (`crates/server/src/vaka.rs`): panics, `error!` lines as errors, the rest of the log as breadcrumbs, and every `telemetry` line above as an analytics event with its fields. It reports only when `VAKA_KEY` is set; local runs and tests send nothing.
+- **Source maps**: pass a Vaka API token with write access to the Docker build as the `VAKA_TOKEN` build secret (`docker build --secret id=VAKA_TOKEN,env=VAKA_TOKEN …`) and the build uploads the client's source maps, so browser stack traces point at the TypeScript. Without it, crash reports show minified code.
 
 The store tests also run against PostgreSQL when a database is given:
 

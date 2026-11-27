@@ -181,7 +181,7 @@ impl Store {
 
     /// Connects and brings the schema up to date.
     pub async fn postgres(url: &str) -> Result<Self, StoreError> {
-        // Hosted poolers (Fly Managed Postgres runs PgBouncer) drop connections idle for 10 minutes
+        // Hosted poolers such as PgBouncer drop connections idle for 10 minutes
         // and close older ones when they restart, so connections are replaced before that.
         let pool = PgPoolOptions::new()
             .max_connections(5)
